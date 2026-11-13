@@ -7,6 +7,8 @@
 
 GlobalVar GlobalState* st;
 
+v3 g_pos;
+
 DrawBatch make_draw_batch(Allocator alloc, Gfx_Pipeline pip) {
 	DrawBatch res = {
 		.draws = array_make<DrawCall>(alloc),
@@ -625,6 +627,7 @@ void r_init() {
 	var& g = *st;
 	g.scale = 1;
 	gfx_init();
+	
 
 	///////////////////////////////////
 	// Descriptors
@@ -683,6 +686,11 @@ void r_init() {
 				.size = sizeof(m4x4) * MaxSkinMatrices,
 				.out_cpu_ptr = (void**)&g.gpu_skin_matrices,
 			},
+			{
+				.binding = Bindings::Lights,
+				.size = sizeof(GpuLight) * MaxLights,
+				.out_cpu_ptr = (void**)&g.gpu_lights,
+			},
 		};
 		gfx_make_binding_buffers(slice(buffers));
 		gfx_flush_descriptors();
@@ -722,6 +730,9 @@ void r_init() {
 		g.meshes_ids[Mesh_Dummy] = make_mesh_idle({.name = "dummy.glb"});
 		g.fonts_ids[Font_Dummy] = make_font_idle({"Roboto-Bold.ttf", 32});
 	}
+	
+	array_push(g.materials, {});
+	g.gpu_materials[0] = {};
 
 	// Shaders
 	{
@@ -845,8 +856,8 @@ void r_end() {
 		gpu_st.projection = g.proj;
 		gpu_st.view = g.view;
 		gpu_st.ambient_color = g.ambient_color;
-		u32 idx = 0;
-		Loop(i, g.materials.count) {
+		u32 idx = 1;
+		LoopOff(i, 1, g.materials.count) {
 			var& mat = g.materials[i];
 			mat.idx = idx;
 			MaterialProps props = mat.props;
@@ -860,6 +871,19 @@ void r_end() {
 		}
 		gpu_st.cubemap = texture_descriptor_idx(g.cur_cubemap);
 		MemCopyArray(g.gpu_skin_matrices, g.skin_matrices.data, g.bones.count);
+		u32 it = 0;
+		LoopOff(i, 1, MaxLights) {
+			var light = g.lights.data[i];
+			if(!light.active) continue;
+			g.gpu_lights[it++] = {
+				.color = light.color,
+				.pos = light.pos,
+				.intensity = light.intensity,
+				.rad = light.rad,
+			};
+		}
+		gpu_st.lights_count = it;
+		gpu_st.cam_pos = g.cam.pos;
 	}
 
 	///////////////////////////////////
@@ -877,12 +901,11 @@ void r_end() {
 				u32 base = drawcall_count;
 				for(var draw : batch.draws) {
 					m4x4 model = m4x4_transform(draw.pos, draw.scale, draw.rot);
-					var mat = g.materials[draw.mat.idx];
 					var& drawcall = g.gpu_drawcalls[drawcall_count++];
 					drawcall = {
 						.model = model,
 						.color = draw.color.v,
-						.mat = mat.idx,
+						.mat = g.materials[draw.mat.idx].idx,
 						.type = draw.type,
 						.flags = draw.flags,
 					};
@@ -1019,11 +1042,25 @@ void draw_mesh(MeshId mesh, MaterialId mat, v3 pos, u32 flags) {
 	};
 	array_push(g.batches[batch_idx].draws, cmd);
 }
+void draw_mesh(MeshEnum mesh, MaterialEnum mat, v3 pos, u32 flags) { draw_mesh(st->meshes_ids[mesh], st->materials_ids[mat], pos, flags); }
+
+void draw_mesh(MeshId mesh, Shader shader, Color col, v3 pos) {
+	var& g = *st;
+	DrawCall cmd = {
+		.pos = pos,
+		.scale = v3(1),
+		.rot = quat_identity,
+		.mesh = mesh,
+		.type = shader.type,
+		.color = col,
+	};
+	array_push(g.batches[shader.pip].draws, cmd);
+}
+void draw_mesh(MeshEnum mesh, Shader shader, Color col, v3 pos) { draw_mesh(st->meshes_ids[mesh], shader, col, pos); }
 
 void draw_mesh_trs(MeshId mesh, MaterialId mat, v3 pos, v4 rot, v3 scale, u32 flags) {
 	var& g = *st;
 	var material = g.materials[mat.idx];
-	u32 batch_idx = material.pip_state;
 	DrawCall cmd = {
 		.pos = pos,
 		.scale = scale,
@@ -1033,8 +1070,24 @@ void draw_mesh_trs(MeshId mesh, MaterialId mat, v3 pos, v4 rot, v3 scale, u32 fl
 		.type = material.type,
 		.flags = flags,
 	};
-	array_push(g.batches[batch_idx].draws, cmd);
+	array_push(g.batches[material.pip_state].draws, cmd);
 }
+void draw_mesh_trs(MeshEnum mesh, MaterialEnum mat, v3 pos, v4 rot, v3 scale) { draw_mesh_trs(st->meshes_ids[mesh], st->materials_ids[mat], pos, rot, scale); }
+
+void draw_mesh_trs(MeshId mesh, Shader shader, Color col, v3 pos, v4 rot, v3 scale, u32 flags) {
+	var& g = *st;
+	DrawCall cmd = {
+		.pos = pos,
+		.scale = scale,
+		.rot = rot,
+		.mesh = mesh,
+		.type = shader.type,
+		.flags = flags,
+		.color = col,
+	};
+	array_push(g.batches[shader.pip].draws, cmd);
+}
+void draw_mesh_trs(MeshEnum mesh, Shader shader, Color col, v3 pos, v4 rot, v3 scale) { draw_mesh_trs(st->meshes_ids[mesh], shader, col, pos, rot, scale); }
 
 void draw_thing(ThingId id) {
 	var& g = *st;
@@ -2165,6 +2218,14 @@ void dev_update() {
 				ImGui::DragFloat3("euler pos", g.euler.v, 0.1);
 
 				imgui_image(g.textures_ids[Texture_Dummy], v2(100));
+				
+				var& l = pool_get(g.lights, g.light);
+				v4 rgba = rgba_from_u32(l.color);
+				ImGui::ColorEdit3("light col", rgba.v);
+				l.color = u32_from_rgba(rgba);
+				ImGui::DragFloat3("light pos", l.pos.v, 0.1);
+				ImGui::DragFloat("light range", &l.rad);
+				ImGui::DragFloat3("t pose pos", g_pos.v, 0.1);
 			}
 		}
 	}
@@ -2441,7 +2502,7 @@ void dev_update() {
 								imgui_draw_rect(draw, item_rect, ColorGreyLight);
 								
 								if(rng2_contains(item_rect, os_mouse_pos())) ImGuiBeginToolTip() {
-									imgui_text("vert count: %u, frag count: %u", zone.vert_invocations, zone.frag_invocations);
+									imgui_text("vert count: %u, frag count: %u, %.3fm", zone.vert_invocations, zone.frag_invocations, f64(zone.frag_invocations) / Million(1));
 								}
 
 								// Text
@@ -3956,25 +4017,6 @@ void watch_update() {
 	}
 }
 
-b32 iter_next(ThingIter& it) {
-	if(it.idx >= it.count) return false;
-	u32 dense_idx = it.dense[it.idx];
-	it.id = {dense_idx, it.gens[dense_idx]};
-	it.idx++;
-	return true;
-}
-
-ThingIter things_begin() {
-	var& g = *st;
-	ThingIter res = {
-		.data = g.things.data,
-		.count = g.things_set.count,
-		.dense = g.things_set.dense,
-		.gens = g.things.gens,
-	};
-	return res;
-}
-
 ThingDesc default_thing_desc() {
 	var& g = *st;
 	ThingDesc res = {
@@ -4392,14 +4434,12 @@ ThingId make_thing(ThingDesc desc) {
 		.vel = desc.vel,
 	};
 	ThingId id = pool_push(g.things, e);
-	sparse_set_push(g.things_set, id.idx);
 	return id;
 }
 
 void destroy_thing(ThingId id) {
 	var& g = *st;
 	pool_remove(g.things, id);
-	sparse_set_remove(g.things_set, id.idx);
 }
 
 void select_obj() {
@@ -4436,8 +4476,9 @@ void save_game_state() {
 	{
 		dstr_push(data, "Things {\n");
 		u32 idx = 0;
-		LoopIter(it, things_begin()) {
-			Thing& e = get_thing(it.id);
+		LoopOff(i, 1, MaxThings) {
+			var& e = g.things.data[i];
+			if(!e.active) continue;
 			e.serialized_idx = idx;
 			dstr_push(data, "{\n");
 			dstr_pushf(data, "pos %s\n", write_v3(scratch, e.pos));
@@ -4490,11 +4531,12 @@ void save_game_state() {
 void load_game_state() {
 	var& g = *st;
 	Scratch scratch;
-	LoopIter(it, things_begin()) {
-		destroy_thing(it.id);
+	LoopOff(i, 1, MaxThings) {
+		if(!g.things.data[i].active) continue;
+		destroy_thing(pool_get_handle(g.things, i));
 	}
 	pool_clear(g.things);
-	g.things_set.count = 0;
+	g.things_count = 0;
 	String str = os_file_path_read_all_str(scratch, push_strf(scratch, "%s/saved", os_cur_directory(), String("saved")));
 	Slice tokens = tokens_from_str(scratch, str);
 	Parser p = parser_make(tokens);
@@ -4586,6 +4628,9 @@ void init_game() {
 				.write_enabled = true,
 			}
 		});
+
+		g.shader = {pip_state, ShaderType::Texture};
+		// g.color_shader = {pip_state, ShaderType::E_Color};
 		
 		set_cubemap(make_texture({.name = "night_cubemap", .is_cube = true}));
 
@@ -4702,6 +4747,28 @@ void init_game() {
 		g.cam.dir = spherical_coord(1, g.cam.yaw, g.cam.pitch);
 		g.view = m4x4_look_at(g.cam.pos, g.cam.dir, v3_up);
 	}
+	
+	//x -1300 1200
+	//y 0 				800
+	//z -600 	500
+
+	g.light = pool_push(g.lights, {
+		.color = WHITE.v,
+		.rad = 1000,
+		.intensity = 1,
+		.active = true,
+		.pos = v3(2,2,0),
+	});
+	Loop(i, 25) {
+		Light light = {
+			.pos = v3_rand(v3(-1300, 0, -600), v3(1200, 800, 500)),
+			.intensity = rand_f32(0.3f, 1),
+			.color = u32_from_rgb(v3_rand(v3(), v3(1))),
+			.rad = 1000,
+			.active = true,
+		};
+		pool_push(g.lights, light);
+	}
 }
 
 void update_game() {
@@ -4755,11 +4822,11 @@ void update_game() {
 		select_obj();
 	}
 	
-	Loop(i, g.things_set.count) {
-		var id = pool_get_handle(g.things, g.things_set.dense[i]);
-		var& t = get_thing(id);
+	LoopOff(i, 1, MaxThings) {
+		var& t = g.things.data[i];
+		if(!t.active) continue;
 		t.pos += t.vel * time_dt;
-		draw_thing(id);
+		draw_thing(pool_get_handle(g.things, i));
 	}
 	for(u32 i = 0; i < g.lines.count; i += 2) {
 		draw_line(g.lines[i], g.lines[i+1], ColorWhite);
@@ -4860,6 +4927,9 @@ void update_game() {
 	draw_grid(v3(0), 40, 2, u32_from_rgba(v4(0.8)));
 
 	// draw_mesh(g.meshes_ids[Mesh_T], g.materials_ids[Material_Container], v3(-2,0,2), DrawCallFlag_Skeleton);
+	draw_mesh(g.meshes_ids[Mesh_T], g.materials_ids[Material_Container], g_pos, DrawCallFlag_Skeleton);
+	// draw_mesh(g.meshes_ids[Mesh_T], g.materials_ids[Material_Container], g_pos);
+
 	// draw_mesh(g.meshes_ids[Mesh_Cube], g.materials_ids[Material_Container], v3(2,0,3));
 	// draw_mesh(g.meshes_ids[Mesh_CubeTest], g.materials_ids[Material_Orange], v3(2,0,5));
 	
@@ -4868,5 +4938,19 @@ void update_game() {
 		draw_mesh(g.model.meshes[i], g.model.materials[i], v3());
 	}
 	// draw_mesh(g.mesh, g.materials_ids[Material_Orange], v3());
+
+	// draw_mesh(g.meshes_ids[Mesh_Cube],a, DrawCall)
+	// pool_get(g.lights, g.light).pos = g.cam.pos;
+	// draw_mesh_trs(Mesh_Cube, g.shader, GREEN, pool_get(g.lights, g.light).pos, quat_identity, v3(0.2));
+	draw_mesh_trs(Mesh_Cube, g.shader, GREEN, pool_get(g.lights, g.light).pos, quat_identity, v3(1));
+	LoopOff(i, 1, MaxLights) {
+		var& light = g.lights.data[i];
+		if(!light.active) continue;
+		// light.rad = 1000;
+
+		draw_mesh_trs(Mesh_Cube, g.shader, light.color, light.pos, quat_identity, v3(1));
+	}
+
+
 
 }

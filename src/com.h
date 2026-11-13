@@ -11,7 +11,6 @@
 // console
 // obj mouse selection
 // that scene + lighting
-// efficient image allocation?
 
 #define CONST const
 #include "shader_header.h"
@@ -38,6 +37,7 @@ struct _ImGuiPushClipRect {
 
 MakeId(OpaqueId);
 MakeId(ThingId);
+MakeId(LightId);
 struct TextureId {u32 idx;};
 struct MeshId {u32 idx;};
 struct MaterialId {u32 idx;};
@@ -50,7 +50,7 @@ const u32 MaxMeshes     = 256;
 const u32 MaxTextures   = 256;
 const u32 MaxCubemaps   = 16;
 const u32 MaxFonts      = 16;
-const u32 MaxLights     = 16;
+const u32 MaxLights     = 64;
 const u32 MaxDebugLines = KB(2);
 const u32 MaxSkinMatrices = 16;
 const u32 MaxBones 							= 16;
@@ -133,6 +133,14 @@ union Color {
 	Color() = default;
 	Color(u32 col) : v(col) {}
 	Color(u8 r, u8 g, u8 b, u8 a):r(r),g(g),b(b),a(a) {}
+};
+
+struct Light {
+	v3 pos;
+	u32 color;
+	f32 intensity;
+	f32 rad;
+	b32 active;
 };
 
 enum AnimPath {
@@ -555,16 +563,9 @@ Introspect struct Thing {
 	MaterialId mat;
 	Color color;
 	f32 elapsed;
-	u8 buf0[64];
-	f32 modify0;
-	u8 buf1[64];
-	f32 modify1;
-	u8 buf2[64];
-	f32 modify2;
-	u8 buf3[64];
-	f32 modify3;
 	f32 angle;
 	u32 serialized_idx;
+	b32 active;
 };
 
 typedef u32 ThingState;
@@ -627,6 +628,11 @@ struct ThingIter {
 struct Model {
 	Slice<MeshId> meshes;
 	Slice<MaterialId> materials;
+};
+
+struct Shader {
+	u32 pip;
+	ShaderType type;
 };
 
 struct GlobalState {
@@ -697,8 +703,14 @@ struct GlobalState {
 
 	b32 fps_camera;
 
+	u32 things_count;
 	Pool<Thing, MaxThings, ThingId> things;
-	SparseSetIdx<MaxThings> things_set;
+	u32 lights_count;
+	Pool<Light, MaxLights, LightId> lights;
+	
+	Shader shader;
+	Shader color_shader;
+	LightId light;
 
 	f32 scale;
 	f32 old_scale;
@@ -806,7 +818,13 @@ void drawcall_set_mesh(GpuDrawCall& draw, Gfx_Mesh mesh);
 void r_end();
 
 void draw_mesh(MeshId mesh, MaterialId mat, v3 pos, u32 flags = 0);
+void draw_mesh(MeshEnum mesh, MaterialEnum mat, v3 pos, u32 flags = 0);
+void draw_mesh(MeshId mesh, Shader shader, Color col, v3 pos);
+void draw_mesh(MeshEnum mesh, Shader shader, Color col, v3 pos);
 void draw_mesh_trs(MeshId mesh, MaterialId mat, v3 pos, v4 rot, v3 scale, u32 flags = 0);
+void draw_mesh_trs(MeshEnum mesh, MaterialEnum mat, v3 pos, v4 rot, v3 scale);
+void draw_mesh_trs(MeshId mesh, Shader shader, Color col, v3 pos, v4 rot, v3 scale, u32 flags = 0);
+void draw_mesh_trs(MeshEnum mesh, Shader shader, Color col, v3 pos, v4 rot, v3 scale);
 void draw_thing(ThingId id);
 
 void draw_line(v3 a, v3 b, Color color);
@@ -922,8 +940,6 @@ void watch_add(String watch_name, WatchOp op);
 void watch_directory_add(String watch_name, WatchOp op, OS_WatchFlags flags = OS_WatchFlag_Modify);
 void watch_update();
 
-b32 iter_next(ThingIter& it);
-ThingIter things_begin();
 ThingDesc default_thing_desc();
 MaterialProps default_material_props();
 Thing& get_thing(ThingId id);
@@ -944,3 +960,4 @@ void save_game_state();
 void load_game_state();
 void init_game();
 void update_game();
+

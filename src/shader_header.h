@@ -31,8 +31,9 @@ struct GpuState {
 	alignas(16) m4x4 view;
 	alignas(16) m4x4 mat;
 	alignas(16) v4 ambient_color;
-	u64 p;
+	alignas(16) v3 cam_pos;
 	alignas(8) v2 res;
+	u64 p;
 	f32 time;
 	u32 lights_count;
 	u32 cubemap;
@@ -50,6 +51,9 @@ struct Vertex {
 CONST u32 DrawCallFlag_Skeleton = 1<<1;
 CONST u32 DrawCallFlag_Indexed = 1<<2;
 CONST u32 DrawCallFlag_CpuVertices = 1<<3;
+CONST u32 LightType_Point = 0;
+CONST u32 LightType_Dir = 1;
+CONST u32 LightType_Spot = 2;
 
 struct DrawCallMesh {
 	u32 count;
@@ -80,9 +84,13 @@ struct Glue(Gpu, Material) {
 
 struct Glue(Gpu, Light) {
 	alignas(16) v3 pos;
+	alignas(16) v3 dir;
+	u32 type;
 	u32 color;
 	f32 intensity;
 	f32 rad;
+	f32 inner_angle;
+	f32 outer_angle;
 };
 
 CONST u32 GpuUI_RectFlag_IsFont = 1<<0;

@@ -18,37 +18,15 @@
 v2 make_screen_uv(u32 vert_id) { return v2(vert_id & 2, (vert_id << 1) & 2); }
 v4 make_screen_pos(v2 uv) { return v4(uv * 2.0 - 1.0, 0, 1); }
 
-f32 i8_to_f32(i8 v) {
-	return max(f32(v) / I8_MAX, -1);
-	// return f32(v) / 128;
-}
-f32 u8_to_f32(u8 v) {
-	return max(f32(v) / U8_MAX, 0);
-}
-f32 i16_to_f32(i16 v) {
-	return max(f32(v) / I16_MAX, -1);
-}
-f32 u16_to_f32(u16 v) {
-	return max(f32(v) / U16_MAX, 0);
-}
+f32 i8_to_f32(i8 v) { return f32(v) / I8_MAX; }
+f32 u8_to_f32(u8 v) { return f32(v) / U8_MAX; }
+f32 i16_to_f32(i16 v) { return f32(v) / I16_MAX; }
+f32 u16_to_f32(u16 v) { return f32(v) / U16_MAX; }
 
-
-// v2 v2u16_to_v2(v2u16 v) { return v2(f32(v.x) / U16_MAX, f32(v.y) / U16_MAX); }
-// v2 v2u8_to_v2(v2u8 v) { return v2(f32(v.x) / U8_MAX, f32(v.y) / U8_MAX); }
-v2 v2i8_to_v2(v2i8 v) {
-	return v2(i8_to_f32(v.x), i8_to_f32(v.y));
-}
-v2 v2u8_to_v2(v2u8 v) {
-	return v2(u8_to_f32(v.x), u8_to_f32(v.y));
-}
-v2 v2i16_to_v2(v2i16 v) {
-	return v2(i16_to_f32(v.x), i16_to_f32(v.y));
-}
-v2 v2u16_to_v2(v2u16 v) {
-	return v2(u16_to_f32(v.x), u16_to_f32(v.y));
-}
-
-// v2 v2i16_to_v2(v2i16 v) { return v2(f32(v.x) / (U16_MAX/2), f32(v.y) / (U16_MAX/2)); }
+v2 v2i8_to_v2(v2i8 v) { return v2(i8_to_f32(v.x), i8_to_f32(v.y)); }
+v2 v2u8_to_v2(v2u8 v) { return v2(u8_to_f32(v.x), u8_to_f32(v.y)); }
+v2 v2i16_to_v2(v2i16 v) { return v2(i16_to_f32(v.x), i16_to_f32(v.y)); }
+v2 v2u16_to_v2(v2u16 v) { return v2(u16_to_f32(v.x), u16_to_f32(v.y)); }
 
 VS_Entry VSOutput vs_main(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u32 inst_id: SV_InstanceID) {
 	u32 drawcall_idx = push.idx + draw_id;
@@ -79,23 +57,22 @@ VS_Entry VSOutput vs_main(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u
 		}break;
 		case ShaderType::Texture: {
 			v4 pos = v4(in.pos, 1);
+			v3 norm = in.norm;
 			if(flag_any(draw.flags, DrawCallFlag_Skeleton)) {
 				m4x4 skin =
-					in.weights.x * skin_matrices[in.joints.x] +
-					in.weights.y * skin_matrices[in.joints.y] +
-					in.weights.z * skin_matrices[in.joints.z] +
-					in.weights.w * skin_matrices[in.joints.w];
+					u8_to_f32(in.weights.x) * skin_matrices[in.joints.x] +
+					u8_to_f32(in.weights.y) * skin_matrices[in.joints.y] +
+					u8_to_f32(in.weights.z) * skin_matrices[in.joints.z] +
+					u8_to_f32(in.weights.w) * skin_matrices[in.joints.w];
 				pos = skin * pos;
+				norm = m3x3(skin) * norm;
 				// printf("%i %i %i %i", in.joints.x, in.joints.y,in.joints.z,in.joints.w);
 			}
-			o.pos = st.projection_view * draw.model * pos;
-			// o.uv = in.uv;
-			// o.uv.x = f16tof32(in.uv.x);
-			// o.uv.y = f16tof32(in.uv.y);
-			// o.uv = f16tof32(in.uv);
+			pos = draw.model * pos;
+			o.pos = st.projection_view * pos;
 			o.uv = in.uv;
-			// o.uv = v2i8_to_v2(in.uv);
-			// o.uv = v2i16_to_v2(in.uv);
+			o.pos_ws = pos.xyz;
+			o.norm_ws = m3x3(draw.model) * norm;
 		}break;
 		case ShaderType::VertColor: {
 			o.pos = st.projection_view * draw.model * v4(in.pos, 1.0);
@@ -118,6 +95,91 @@ VS_Entry VSOutput vs_main(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u
 	return o;
 }
 
+struct LightResult {
+	v3 diffuse;
+	v3 specular;
+};
+
+v3 do_diffuse(v3 col, v3 l, v3 n) {
+	f32 dif = max(dot(n, l), 0);
+	return col * dif;
+}
+
+v3 do_specular(v3 col, f32 specular_power, v3 v, v3 l, v3 n) {
+	v3 r = reflect(-l, n);
+	f32 dif = max(dot(r, v), 0);
+	return col * pow(dif, specular_power);
+}
+
+f32 do_attenuation(f32 rad, f32 dist) {
+	return max(1 - dist / rad, 0.0);
+}
+
+f32 do_spotcone(Light light, v3 l) {
+	f32 theta = dot(light.dir, -l);
+	f32 inner = cos(light.inner_angle);
+	f32 outer = cos(light.outer_angle);
+	return smoothstep(outer, inner, theta);
+}
+
+LightResult do_point_light(Light light, f32 specular_power, v3 v, v3 p, v3 n) {
+	LightResult res;
+	v3 l = light.pos - p;
+	f32 dist = length(l);
+	l = l / dist;
+	f32 attenuation = do_attenuation(light.rad, dist);
+	v3 col = rgb_from_u32(light.color);
+	res.diffuse = do_diffuse(col, l, n) * attenuation * light.intensity;
+	res.specular = do_specular(col, specular_power, v, l, n) * attenuation * light.intensity;
+	return res;
+}
+
+LightResult do_dir_light(Light light, f32 specular_power, v3 v, v3 p, v3 n) {
+	LightResult res;
+	v3 l = normalize(-light.dir);
+	v3 col = rgb_from_u32(light.color);
+	res.diffuse = do_diffuse(col, l, n) * light.intensity;
+	res.specular = do_specular(col, specular_power, v, l, n) * light.intensity;
+	return res;
+}
+
+LightResult do_spot_light(Light light, f32 specular_power, v3 v, v3 p, v3 n) {
+	LightResult res;
+	v3 l = light.pos - p;
+	f32 distance = length( l );
+	l = l / distance;
+	f32 attenuation = do_attenuation(light.rad, distance);
+	f32 spot_intensity = do_spotcone(light, l);
+	v3 col = rgb_from_u32(light.color);
+	res.diffuse = do_diffuse(col, l, n) * attenuation * spot_intensity * light.intensity;
+	res.specular = do_specular(col, specular_power, v, l, n ) * attenuation * spot_intensity * light.intensity;
+	return res;
+}
+
+v3 do_light(f32 specular_power, v3 p, v3 n) {
+	v3 v = normalize(st.cam_pos - p);
+	LightResult total_res = {};
+	Loop(i, st.lights_count) {
+		Light light = lights[i];
+		LightResult res = {};
+		if(light.type != LightType_Dir && length(light.pos - p) > light.rad) continue;
+		switch(light.type) {
+			case LightType_Point: {
+				res = do_point_light(light, specular_power, v, p, n);
+			}break;
+			case LightType_Dir:{
+				res = do_dir_light(light, specular_power, v, p, n);
+			}break;
+			case LightType_Spot: {
+				res = do_spot_light(light, specular_power, v, p, n);
+			}break;
+		}
+		total_res.diffuse += res.diffuse;
+		total_res.specular += res.specular;
+	}
+	return total_res.diffuse + total_res.specular;
+}
+
 FS_Entry v4 fs_main(VSOutput in) {
 	v4 o = {};
 	DrawCall draw = drawcalls[in.id];
@@ -131,7 +193,25 @@ FS_Entry v4 fs_main(VSOutput in) {
 		}break;
 		case ShaderType::Texture: {
 			u32 tex = materials[draw.mat].tex;
-			o = sample_texture(tex, in.uv);
+			if(tex != 0) {
+				o = sample_texture(tex, in.uv);
+			} else {
+				o = rgba_from_u32(drawcalls[in.id].color);
+				break;
+			}
+			// Light light = lights[0];
+			// v3 n = normalize(in.norm_ws);
+			// v3 p = in.pos_ws;
+			// v3 delta = light.pos - p;
+			// f32 dist = length(delta);
+			// v3 L = delta / dist;
+			// f32 diffuse = max(dot(n, L), 0);
+			// f32 attenuation = max(1 - dist / light.rad, 0.0);
+			// v3 light_contribution = rgba_from_u32(light.color).xyz * light.intensity * diffuse * attenuation;
+			// o.rgb *= light_contribution;
+
+			v3 res = do_light(10, in.pos_ws, normalize(in.norm_ws));
+			o.rgb *= res;
 		}break;
 		case ShaderType::VertColor: {
 			o = in.color;

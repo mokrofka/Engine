@@ -975,16 +975,6 @@ NO_DEBUG f32 Log2(f32 x);
 NO_DEBUG f32 Log10(f32 x);
 NO_DEBUG void Sincos(f32 rad, f32* a, f32* b);
 
-inline i8 f32_to_i8(f32 v) { return Round(v*I8_MAX); }
-inline u8 f32_to_u8(f32 v) { return v*U8_MAX; }
-inline i16 f32_to_i16(f32 v) { return Round(v*I16_MAX); }
-inline u16 f32_to_u16(f32 v) { return v*U16_MAX; }
-inline v2i8 v2_to_v2i8(v2 v) { return {f32_to_i8(v.x), f32_to_i8(v.y)}; }
-inline v2u8 v2_to_v2u8(v2 v) { return {f32_to_u8(v.x), f32_to_u8(v.y)}; }
-inline v2i16 v2_to_v2i16(v2 v) { return {f32_to_i16(v.x), f32_to_i16(v.y)}; }
-inline v2u16 v2_to_v2u16(v2 v) { return {f32_to_u16(v.x), f32_to_u16(v.y)}; }
-inline v3i8 v3_to_v3i8(v3 v) { return {f32_to_i8(v.x), f32_to_i8(v.y), f32_to_i8(v.z)}; }
-
 NO_DEBUG f32 sind(f32 x);
 NO_DEBUG f32 cosd(f32 x);
 
@@ -1000,10 +990,20 @@ f64 mod_trunc(f64 x, f64 m);
 NO_DEBUG f32 frac(f32 x);
 f32 frac_to(f32 x, f32 step);
 
-////////////////////////////////////////////////////////////////////////
-// Color
+i8 f32_to_i8(f32 v);
+u8 f32_to_u8(f32 v);
+i16 f32_to_i16(f32 v);
+u16 f32_to_u16(f32 v);
+v2i8 v2_to_v2i8(v2 v);
+v2u8 v2_to_v2u8(v2 v);
+v2i16 v2_to_v2i16(v2 v);
+v2u16 v2_to_v2u16(v2 v);
+v3i8 v3_to_v3i8(v3 v);
+
 v4 rgba_from_u32(u32 hex);
+v3 rgb_from_u32(u32 hex);
 u32 u32_from_rgba(v4 rgba);
+u32 u32_from_rgb(v3 rgb);
 
 ////////////////////////////////////////////////////////////////////////
 // Hash

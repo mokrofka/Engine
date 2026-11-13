@@ -40,6 +40,7 @@ typedef float4x4 m4x4;
 #define Glue(a, b) b
 
 v4 operator*(m4x4 mat, v4 vec) { return mul(mat, vec); }
+v3 operator*(m3x3 mat, v3 vec) { return mul(mat, vec); }
 m4x4 operator*(m4x4 a, m4x4 b) { return mul(a, b); }
 
 CONST u32 MaxMaterials = KB(1);
@@ -64,6 +65,8 @@ struct IndirectDrawCall {
 
 struct VSOutput {
 	v4 pos: SV_Position;
+	v3 pos_ws;
+	v3 norm_ws;
 	v3 norm;
 	v2 uv;
 	v4 color;
@@ -96,7 +99,7 @@ VkBind(Bindings.Samplers)       SamplerState samplers[];
 VkBind(Bindings.CubeTextures)   TextureCube cube_texture[];
 VkBind(Bindings.State)          StructuredBuffer<GpuState> state;
 VkBind(Bindings.Materials)      StructuredBuffer<Material> materials;
-VkBind(Bindings.Lights)    StructuredBuffer<Light> lights;
+VkBind(Bindings.Lights)    					StructuredBuffer<Light> lights;
 VkBind(Bindings.DrawCtx)        StructuredBuffer<DrawCall> drawcalls;
 // VkBind(Bindings.SoftwareRender) StructuredBuffer<u32> software_render;
 VkBind(Bindings.UI_RectBinding) StructuredBuffer<UI_Rect> ui_rects;
@@ -105,22 +108,15 @@ VkBind(Bindings.CpuVertices)    StructuredBuffer<Vertex> cpu_vertices;
 VkBind(Bindings.Indices)        StructuredBuffer<u32> indices;
 VkBind(Bindings.SkinMatrices)   StructuredBuffer<m4x4> skin_matrices;
 
+f32 clamp01(f32 x)          { return clamp(x, 0, 1); }
+f32 square(f32 x)           { return x * x; }
+f32 cube(f32 x)             { return x * x * x; }
 bool flag_has(u64 x, u64 f) { return (x & f) == (f); }
-
-v2 flip_uv_y(v2 uv) { return v2(uv.x, -uv.y); }
-
-f32 max3(f32 a, f32 b, f32 c)         { return max(max(a,b), c); }
-f32 min3(f32 a, f32 b, f32 c)         { return min(min(a,b), c); }
-f32 clamp01(f32 x)                    { return clamp(x, 0, 1); }
-f32 square(f32 x)                     { return x * x; }
-f32 cube(f32 x)                       { return x * x * x; }
-bool flag_any(u64 x, u64 f)											{ return bool(x & f); }
+bool flag_any(u64 x, u64 f)	{ return bool(x & f); }
 
 f32 deg2rad(f32 degrees) { return degrees * PI / 180; }
 f32 rad2deg(f32 radians) { return radians * 180 / PI; }
-
-f32 Lerp(f32 a, f32 t, f32 b)      { return (1 - t)*a + t*b; }
-f32 Unlerp(f32 a, f32 x, f32 b)    { return (x - a) / (b - a); }
+f32 unlerp(f32 a, f32 b, f32 x)    { return (x - a) / (b - a); }
 
 v4 v4_hadamard(v4 a, v4 b) { return v4(a.x*b.x, a.y*b.y, a.z*b.z, a.w*b.w); }
 v4 v4_hadamard_div(v4 a, v4 b) { return v4(a.x/b.x, a.y/b.y, a.z/b.z, a.w/b.w); }
@@ -130,6 +126,13 @@ v4 rgba_from_u32(u32 hex) {
 																((hex >>  8) & 0xff) / 255.0f,
 																((hex >> 16) & 0xff) / 255.0f,
 																((hex >> 24) & 0xff) / 255.0f);
+	return result;
+}
+
+v3 rgb_from_u32(u32 hex) {
+	v3 result = v3(((hex >>  0) & 0xff) / 255.0f,
+																((hex >>  8) & 0xff) / 255.0f,
+																((hex >> 16) & 0xff) / 255.0f);
 	return result;
 }
 

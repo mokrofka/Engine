@@ -504,8 +504,16 @@ f64 mod_trunc(f64 x, f64 m) { return x - Trunc(x / m) * m; };
 f32 frac(f32 x) { return x - Floor(x); }
 f32 frac_to(f32 x, f32 step) { return x - floor_to(x, step); }
 
-////////////////////////////////////////////////////////////////////////
-// Color
+i8 f32_to_i8(f32 v) { return v*I8_MAX; }
+u8 f32_to_u8(f32 v) { return v*U8_MAX; }
+i16 f32_to_i16(f32 v) { return v*I16_MAX; }
+u16 f32_to_u16(f32 v) { return v*U16_MAX; }
+v2i8 v2_to_v2i8(v2 v) { return {f32_to_i8(v.x), f32_to_i8(v.y)}; }
+v2u8 v2_to_v2u8(v2 v) { return {f32_to_u8(v.x), f32_to_u8(v.y)}; }
+v2i16 v2_to_v2i16(v2 v) { return {f32_to_i16(v.x), f32_to_i16(v.y)}; }
+v2u16 v2_to_v2u16(v2 v) { return {f32_to_u16(v.x), f32_to_u16(v.y)}; }
+v3i8 v3_to_v3i8(v3 v) { return {f32_to_i8(v.x), f32_to_i8(v.y), f32_to_i8(v.z)}; }
+
 v4 rgba_from_u32(u32 hex) {
 	v4 res = v4(
 		((hex >> 0) & 0xff) / 255.0f,
@@ -514,12 +522,26 @@ v4 rgba_from_u32(u32 hex) {
 		((hex >> 24) & 0xff) / 255.0f);
 	return res;
 }
+v3 rgb_from_u32(u32 hex) {
+	v3 res = v3(
+		((hex >> 0) & 0xff) / 255.0f,
+		((hex >> 8) & 0xff) / 255.0f,
+		((hex >> 16) & 0xff) / 255.0f);
+	return res;
+}
 u32 u32_from_rgba(v4 rgba) {
 	u32 res =
 		((u32)((u8)(rgba.x * 255.0f))) << 0 |
 		((u32)((u8)(rgba.y * 255.0f))) << 8 |
 		((u32)((u8)(rgba.z * 255.0f))) << 16 |
 		((u32)((u8)(rgba.w * 255.0f))) << 24;
+	return res;
+}
+u32 u32_from_rgb(v3 rgba) {
+		u32 res =
+		((u32)((u8)(rgba.x * 255.0f))) << 0 |
+		((u32)((u8)(rgba.y * 255.0f))) << 8 |
+		((u32)((u8)(rgba.z * 255.0f))) << 16;
 	return res;
 }
 
