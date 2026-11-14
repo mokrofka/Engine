@@ -18,15 +18,15 @@
 v2 make_screen_uv(u32 vert_id) { return v2(vert_id & 2, (vert_id << 1) & 2); }
 v4 make_screen_pos(v2 uv) { return v4(uv * 2.0 - 1.0, 0, 1); }
 
-f32 i8_to_f32(i8 v) { return f32(v) / I8_MAX; }
-f32 u8_to_f32(u8 v) { return f32(v) / U8_MAX; }
-f32 i16_to_f32(i16 v) { return f32(v) / I16_MAX; }
-f32 u16_to_f32(u16 v) { return f32(v) / U16_MAX; }
+f32 f32_from_i8(i8 v) { return f32(v) / I8_MAX; }
+f32 f32_from_u8(u8 v) { return f32(v) / U8_MAX; }
+f32 f32_from_i16(i16 v) { return f32(v) / I16_MAX; }
+f32 f32_from_u16(u16 v) { return f32(v) / U16_MAX; }
 
-v2 v2i8_to_v2(v2i8 v) { return v2(i8_to_f32(v.x), i8_to_f32(v.y)); }
-v2 v2u8_to_v2(v2u8 v) { return v2(u8_to_f32(v.x), u8_to_f32(v.y)); }
-v2 v2i16_to_v2(v2i16 v) { return v2(i16_to_f32(v.x), i16_to_f32(v.y)); }
-v2 v2u16_to_v2(v2u16 v) { return v2(u16_to_f32(v.x), u16_to_f32(v.y)); }
+v2 v2_from_v2i8(v2i8 v) { return v2(f32_from_i8(v.x), f32_from_i8(v.y)); }
+v2 v2_from_v2u8(v2u8 v) { return v2(f32_from_u8(v.x), f32_from_u8(v.y)); }
+v2 v2_from_v2i16(v2i16 v) { return v2(f32_from_i16(v.x), f32_from_i16(v.y)); }
+v2 v2_from_v2u16(v2u16 v) { return v2(f32_from_u16(v.x), f32_from_u16(v.y)); }
 
 VS_Entry VSOutput vs_main(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u32 inst_id: SV_InstanceID) {
 	u32 drawcall_idx = push.idx + draw_id;
@@ -60,10 +60,10 @@ VS_Entry VSOutput vs_main(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u
 			v3 norm = in.norm;
 			if(flag_any(draw.flags, DrawCallFlag_Skeleton)) {
 				m4x4 skin =
-					u8_to_f32(in.weights.x) * skin_matrices[in.joints.x] +
-					u8_to_f32(in.weights.y) * skin_matrices[in.joints.y] +
-					u8_to_f32(in.weights.z) * skin_matrices[in.joints.z] +
-					u8_to_f32(in.weights.w) * skin_matrices[in.joints.w];
+					f32_from_u8(in.weights.x) * skin_matrices[in.joints.x] +
+					f32_from_u8(in.weights.y) * skin_matrices[in.joints.y] +
+					f32_from_u8(in.weights.z) * skin_matrices[in.joints.z] +
+					f32_from_u8(in.weights.w) * skin_matrices[in.joints.w];
 				pos = skin * pos;
 				norm = m3x3(skin) * norm;
 				// printf("%i %i %i %i", in.joints.x, in.joints.y,in.joints.z,in.joints.w);

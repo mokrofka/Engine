@@ -37,24 +37,17 @@ void destroy_attachment(Attachment& a) {
 		gfx_destroy_view(a.sampled);
 	}
 }
-v2u resolve_size(RenderTargetDesc d) {
-	switch(d.size_mode) {
-		InvalidDefaultCase;
-		case Size_Swapchain: return os_win_size();
-		case Size_Absolute:  return d.size;
-	}
-}
 RenderTarget make_render_target(RenderTargetDesc desc) {
 	_DefSet(desc.samples, Gfx_DefaultSampleCount);
-	RenderTarget res = {.desc = desc, .size = resolve_size(desc)};
+	RenderTarget res = {.desc = desc};
 	if(desc.color) {
-		res.color = make_attachment(res.size, st->gfx.swapchain.format, desc.samples, false);
+		res.color = make_attachment(res.desc.size, st->gfx.swapchain.format, desc.samples, false);
 	}
 	if(desc.samples > 1) {
-		res.resolve = make_attachment(res.size, st->gfx.swapchain.format, 1, false);
+		res.resolve = make_attachment(res.desc.size, st->gfx.swapchain.format, 1, false);
 	}
 	if(desc.depth) {
-		res.depth = make_attachment(res.size, Gfx_Format_DepthStencil, desc.samples, false);
+		res.depth = make_attachment(res.desc.size, Gfx_Format_DepthStencil, desc.samples, false);
 	}
 	return res;
 }
@@ -70,23 +63,24 @@ void destroy_render_target(RenderTarget rt) {
 	}
 }
 void resize_render_target(RenderTarget& rt) {
-	v2u ns = resolve_size(rt.desc);
-	if(ns.x == rt.size.x && ns.y == rt.size.y) return;
 	destroy_render_target(rt);
 	rt = make_render_target(rt.desc);
 }
 void begin_render_pass(RenderPassDesc p) {
-	gfx_begin_pass({
-		.colors = {p.target->color.view},
-		.resolves = {p.target->resolve.view},
+	Gfx_Pass pass = {
 		.depth_stencil = p.target->depth.view,
-		.colors_load = {p.color_load},
-		.colors_store = {p.color_store},
+		.color_load = p.color_load,
+		.color_store = p.color_store,
 		.depth_load = p.depth_load,
 		.depth_store = p.depth_store,
-		.colors_clear = {p.color_clear},
+		.color_clear = p.color_clear,
 		.depth_clear = p.depth_clear,
-	});
+	};
+	if(!p.only_depth) {
+		pass.color = {p.target->color.view};
+		pass.resolve = {p.target->resolve.view};
+	}
+	gfx_begin_pass(pass);
 }
 
 TextureDesc load_texture(String name) {
@@ -700,7 +694,7 @@ void r_init() {
 	// Misc
 	{
 		ProfBlock("render targers");
-		g.world_rt = make_render_target({.color = true, .depth = true});
+		g.world_rt = make_render_target({.color = true, .depth = true, .size = os_win_size()});
 	}
 	g.sampler = gfx_make_sampler({});
 	{
@@ -738,6 +732,7 @@ void r_init() {
 	{
 		ProfBlock("load shaders");
 		g.uber_pip = make_pipeline("uber", {});
+		g.z_pass_pip = make_pipeline("uber", {.only_vert = true, .only_depth = true});
 		g.ui_rect_pip = make_pipeline("ui_rect", {});
 	}
 	Info("Renderer initialized");
@@ -783,6 +778,7 @@ void r_end() {
 		v2u win_size = os_win_size();
 		win_size.x *= g.scale;
 		win_size.y *= g.scale;
+		g.world_rt.desc.size = win_size;
 		resize_render_target(g.world_rt);
 	}
 	
@@ -885,17 +881,22 @@ void r_end() {
 		gpu_st.lights_count = it;
 		gpu_st.cam_pos = g.cam.pos;
 	}
+	
+	struct PassStory {
+		Array<Region, 10> regions;
+		Array<Gfx_PipelineState, 10> states;
+	} pass_story = {};
 
 	///////////////////////////////////
 	// World
 	u32 drawcall_count = 0;
 	{
 		GfxBeginBlock("world");
-		begin_render_pass({&g.world_rt});
+		begin_render_pass({&g.world_rt, .depth_store = Gfx_StoreOp_Store, .only_depth = true});
 		{
 			gfx_apply_viewport(rng2_make(v2(), os_win_size() * g.scale), true);
 			gfx_apply_scissor(rng2_make(v2(), os_win_size()));
-			bind_pipeline(g.uber_pip);
+			bind_pipeline(g.z_pass_pip);
 			for(var& batch : g.batches) {
 				apply_pip_state(batch.state);
 				u32 base = drawcall_count;
@@ -916,8 +917,21 @@ void r_end() {
 				if(count) {
 					gfx_push_ctx({base});
 					gfx_draw_indirect({base, count}, g.cpu_drawcall_buf, OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
+					array_push(pass_story.regions, {base,count});
+					array_push(pass_story.states, batch.state);
 				}
 				array_clear(batch.draws);
+			}
+			gfx_end_pass();
+
+			begin_render_pass({&g.world_rt, .depth_load = Gfx_LoadOp_Load});
+			bind_pipeline(g.uber_pip);
+			Loop(i, pass_story.regions.count) {
+				apply_pip_state(pass_story.states[i]);
+				gfx_apply_depth_compare(Gfx_CompareOp_Equal);
+				gfx_apply_depth_write(false);
+				gfx_push_ctx({u32(pass_story.regions[i].base)});
+				gfx_draw_indirect(pass_story.regions[i], g.cpu_drawcall_buf, OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
 			}
 
 			// Debug drawing
@@ -1008,7 +1022,7 @@ void r_end() {
 		apply_pip_state({.sample_count = 1});
 		g.gpu_drawcalls[drawcall_count] = {
 			.type = ShaderType::Screen,
-			.cur_resolve_idx = g.world_rt.resolve.view.idx,
+			.cur_resolve_idx = Gfx_DefaultSampleCount > 1 ?	g.world_rt.resolve.view.idx : g.world_rt.color.view.idx,
 		};
 		gfx_push_ctx({drawcall_count++});
 		gfx_draw(0, 3);
@@ -2186,6 +2200,9 @@ void dev_init() {
 #endif
 }
 
+f32 light_rad_min = 300;
+f32 light_rad_max = 600;
+
 void dev_update() {
 #if BUILD_DEV
 	Scratch scratch;
@@ -2226,6 +2243,18 @@ void dev_update() {
 				ImGui::DragFloat3("light pos", l.pos.v, 0.1);
 				ImGui::DragFloat("light range", &l.rad);
 				ImGui::DragFloat3("t pose pos", g_pos.v, 0.1);
+				ImGui::Text("lights count %u", g.lights_count);
+				ImGui::DragInt("add lights count", &g.add_lights_count);
+				ImGui::DragFloat("min rad light", &light_rad_min);
+				ImGui::DragFloat("max rad light", &light_rad_max);
+				if(ImGui::Button("make lights")) {
+					make_lights(g.add_lights_count, v2(light_rad_min, light_rad_max));
+				}
+				if(ImGui::Button("clear lights")) {
+					pool_clear(g.lights);
+					g.lights_count = 0;
+					MemZeroArray(g.lights.data, MaxLights-1);
+				}
 			}
 		}
 	}
@@ -3103,7 +3132,7 @@ GltfInfo load_gltf(Allocator arena, String name, b32 is_glb) {
 			Loop(i, vertices.count) {
 				vertices[i] = {
 					.pos = att.pos[i],
-					.norm = v3_to_v3i8(att.norm[i]),
+					.norm = v3i8_from_v3(att.norm[i]),
 					.uv = att.texcoord[i],
 				};
 			}
@@ -3303,6 +3332,9 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 			JsObj buffer_view_obj = buffer_views[buffer_view].obj;
 			u64 off = 0; js_u64(buffer_view_obj, "byteOffset", &off);
 			res.pos = {(v3*)(bin.data+off), count};
+			v3 min; AssertOk(js_v3(accessor, "min", &min));
+			v3 max; AssertOk(js_v3(accessor, "max", &max));
+			res.aabb = {min, max};
 		}
 		{
 			u32 attribute; AssertOk(js_u32(attributes, "NORMAL", &attribute));
@@ -3516,7 +3548,7 @@ Slice<MeshDesc> gltf_mesh_descs(Allocator arena, GltfInfo2 gltf) {
 		Loop(i, vertices.count) {
 			vertices[i] = {
 				.pos = att.pos[i],
-				.norm = v3_to_v3i8(att.norm[i]),
+				.norm = v3i8_from_v3(att.norm[i]),
 				.uv = att.texcoord[i],
 			};
 		}
@@ -3532,7 +3564,7 @@ Slice<MeshDesc> gltf_mesh_descs(Allocator arena, GltfInfo2 gltf) {
 				vertices[i].weights.v[3] = att.weights[i].v[3] * 255;
 			}
 		}
-		array_push(meshes, {.vertices = vertices, .indices = indices});
+		array_push(meshes, {.vertices = vertices, .indices = indices, .aabb = att.aabb});
 	}
 	return slice(meshes);
 }
@@ -4607,6 +4639,21 @@ void load_game_state() {
 	// }
 }
 
+void make_lights(u32 count, v2 rng) {
+	var& g = *st;
+	Loop(i, count) {
+		Light light = {
+			.pos = v3_rand(v3(-1300, 0, -600), v3(1200, 800, 500)),
+			.intensity = rand_f32(0.3f, 1),
+			.color = u32_from_rgb(v3_rand(v3(), v3(1))),
+			.rad = rand_f32(rng.x, rng.y),
+			.active = true,
+		};
+		pool_push(g.lights, light);
+		g.lights_count++;
+	}
+}
+
 void init_game() {
 	ProfFunc;
 	Scratch scratch;
@@ -4759,16 +4806,8 @@ void init_game() {
 		.active = true,
 		.pos = v3(2,2,0),
 	});
-	Loop(i, 25) {
-		Light light = {
-			.pos = v3_rand(v3(-1300, 0, -600), v3(1200, 800, 500)),
-			.intensity = rand_f32(0.3f, 1),
-			.color = u32_from_rgb(v3_rand(v3(), v3(1))),
-			.rad = 1000,
-			.active = true,
-		};
-		pool_push(g.lights, light);
-	}
+	make_lights(25, v2(light_rad_min, light_rad_max));
+	g.lights_count++;
 }
 
 void update_game() {
@@ -4951,6 +4990,12 @@ void update_game() {
 		draw_mesh_trs(Mesh_Cube, g.shader, light.color, light.pos, quat_identity, v3(1));
 	}
 
+	Loop(i, MaxLights) {
+		var& light = g.lights.data[i];
+		if(!light.active) continue;
+		v4 q = quat_axis_angle(v3_up, time_dt);
+		light.pos = quat_rotate(q, light.pos);
+	}
 
 
 }

@@ -50,7 +50,7 @@ const u32 MaxMeshes     = 256;
 const u32 MaxTextures   = 256;
 const u32 MaxCubemaps   = 16;
 const u32 MaxFonts      = 16;
-const u32 MaxLights     = 64;
+const u32 MaxLights     = 256;
 const u32 MaxDebugLines = KB(2);
 const u32 MaxSkinMatrices = 16;
 const u32 MaxBones 							= 16;
@@ -210,8 +210,7 @@ struct MeshDesc {
 	String name;
 	Slice<Vertex> vertices;
 	Slice<u32> indices;
-	f32 bounds_min;
-	f32 bounds_max;
+	Rng3 aabb;
 	f32 bounds_rad;
 };
 
@@ -288,10 +287,7 @@ struct Attachment {
 	Gfx_View sampled;
 };
 
-enum SizeMode {Size_Swapchain, Size_Absolute};
-
 struct RenderTargetDesc {
-	SizeMode size_mode;
 	v2u size;
 	b32 color;
 	b32 coolor_sample;
@@ -302,7 +298,6 @@ struct RenderTargetDesc {
 
 struct RenderTarget {
 	RenderTargetDesc desc;
-	v2u size;
 	Attachment color;
 	Attachment resolve;
 	Attachment depth;
@@ -316,6 +311,7 @@ struct RenderPassDesc {
 	Gfx_LoadOp depth_load;
 	Gfx_StoreOp depth_store;
 	f32 depth_clear;
+	b32 only_depth;
 };
 
 enum PushToGpuType {
@@ -597,6 +593,7 @@ struct GltfInfo {
 };
 
 struct GltfAttributes {
+	Rng3 aabb;
 	Slice<v3> pos;
 	Slice<v3> norm;
 	Slice<v2> texcoord;
@@ -708,6 +705,8 @@ struct GlobalState {
 	u32 lights_count;
 	Pool<Light, MaxLights, LightId> lights;
 	
+	i32 add_lights_count;
+	
 	Shader shader;
 	Shader color_shader;
 	LightId light;
@@ -731,6 +730,7 @@ struct GlobalState {
 	Array<Texture, MaxTextures> textures;
 	Array<Font, MaxFonts> fonts;
 
+	Gfx_Pipeline z_pass_pip;
 	Gfx_Pipeline uber_pip;
 	Gfx_Pipeline ui_rect_pip;
 	Gfx_Pipeline cur_pip;
@@ -780,7 +780,6 @@ DrawBatch make_draw_batch(Allocator alloc, Gfx_Pipeline pip);
 
 Attachment make_attachment(v2u size, Gfx_Format fmt, u32 samples, b32 sampled);
 void destroy_attachment(Attachment& attachment);
-v2u resolve_size(RenderTargetDesc d);
 RenderTarget make_render_target(RenderTargetDesc desc);
 void destroy_render_target(RenderTarget rt);
 void resize_render_target(RenderTarget& rt);
@@ -958,6 +957,7 @@ void destroy_thing(ThingId id);
 void select_obj();
 void save_game_state();
 void load_game_state();
+void make_lights(u32 count, v2 rng);
 void init_game();
 void update_game();
 

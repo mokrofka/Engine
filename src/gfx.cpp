@@ -671,7 +671,7 @@ VkPipeline vk_make_pipeline(Gfx_PipelineDesc desc) {
 	VkFormat color_formats = vk_format(desc.pixel_format);
 	VkPipelineRenderingCreateInfo rendering_info = {
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-		.colorAttachmentCount = 1,
+		.colorAttachmentCount = desc.only_depth ? u32(0) : 1,
 		.pColorAttachmentFormats = &color_formats,
 		.depthAttachmentFormat = vk_format(desc.depth_pixel_format),
 		.stencilAttachmentFormat = desc.depth_pixel_format == Gfx_Format_DepthStencil ? vk_format(desc.depth_pixel_format) : VK_FORMAT_UNDEFINED,
@@ -744,12 +744,14 @@ VkPipeline vk_make_pipeline(Gfx_PipelineDesc desc) {
 		.module = shader.h,
 		.pName = "vs_main",
 	};
-	stages[stages_count++] = {
-		.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-		.stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-		.module = shader.h,
-		.pName = "fs_main",
-	};
+	if(!desc.only_vert) {
+		stages[stages_count++] = {
+			.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+			.stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+			.module = shader.h,
+			.pName = "fs_main",
+		};
+	}
 
 	// Pipeline
 	VkGraphicsPipelineCreateInfo pipeline_info = {
@@ -1783,17 +1785,15 @@ void gfx_draw_mesh(Gfx_Mesh mesh) {
 
 void gfx_begin_pass(Gfx_Pass pass) {
 	var& g = st->gfx;
-	Loop(i, Gfx_MaxColorAttachments) {
-		if(pass.colors_load[i] == Gfx_LoadOp_Default) {
-			pass.colors_load[i] = Gfx_LoadOp_Clear;
-			pass.colors_clear[i].v[0] = 0.3f;
-			pass.colors_clear[i].v[1] = 0.3f;
-			pass.colors_clear[i].v[2] = 0.3f;
-			pass.colors_clear[i].v[3] = 1.0f;
-		}
-		if(pass.colors_store[i] == Gfx_StoreOp_Default) {
-			pass.colors_store[i] = Gfx_StoreOp_Store;
-		}
+	if(pass.color_load == Gfx_LoadOp_Default) {
+		pass.color_load = Gfx_LoadOp_Clear;
+		pass.color_clear.v[0] = 0.3f;
+		pass.color_clear.v[1] = 0.3f;
+		pass.color_clear.v[2] = 0.3f;
+		pass.color_clear.v[3] = 1.0f;
+	}
+	if(pass.color_store == Gfx_StoreOp_Default) {
+		pass.color_store = Gfx_StoreOp_Store;
 	}
 	if(pass.depth_load == Gfx_LoadOp_Default) {
 		pass.depth_load = Gfx_LoadOp_Clear;
@@ -1813,15 +1813,14 @@ void gfx_begin_pass(Gfx_Pass pass) {
 	var b = vk_sync_begin(cmd);
 
 	if(!g.is_first_pass) {
-		if(g.prev_pass.colors[0].idx || g.prev_pass.resolves[0].idx || g.prev_pass.depth_stencil.idx) {
-			Loop(i, Gfx_MaxColorAttachments) {
-				if(g.prev_pass.colors[i].idx == 0) break;
-				if(g.prev_pass.colors_store[i] == Gfx_StoreOp_Store) {
-					var& img = pool_get(g.images, pool_get(g.views, g.prev_pass.colors[i]).img);
+		if(g.prev_pass.color.idx || g.prev_pass.resolve.idx || g.prev_pass.depth_stencil.idx) {
+			if(g.prev_pass.color.idx) {
+				if(g.prev_pass.color_store == Gfx_StoreOp_Store) {
+					var& img = pool_get(g.images, pool_get(g.views, g.prev_pass.color).img);
 					vk_sync_image(b, img, VK_Sync_ShaderRead);
 				}
-				if(g.prev_pass.resolves[i].idx) {
-					var& img = pool_get(g.images, pool_get(g.views, g.prev_pass.resolves[i]).img);
+				if(g.prev_pass.resolve.idx) {
+					var& img = pool_get(g.images, pool_get(g.views, g.prev_pass.resolve).img);
 					vk_sync_image(b, img, VK_Sync_ShaderRead);
 				}
 			}
@@ -1836,67 +1835,60 @@ void gfx_begin_pass(Gfx_Pass pass) {
 	g.is_first_pass = false;
 	g.prev_pass = pass;
 
-	VkRenderingAttachmentInfo color_infos[Gfx_MaxColorAttachments] = {};
+	VkRenderingAttachmentInfo color_info = {};
 	VkRenderingAttachmentInfo depth_info = {};
 	VkRenderingAttachmentInfo stencil_info = {};
 	VkRenderingInfo render_info = {
 		.sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
 		.layerCount = 1,
+		.renderArea.extent = {os_win_width(), os_win_height()},
 	};
-	if(pass.colors[0].idx || pass.resolves[0].idx || pass.depth_stencil.idx) {
-		var color_view = pool_get(g.views, pass.colors[0]);
-		var color_image = pool_get(g.images, color_view.img);
-		render_info.renderArea.extent = {color_image.width, color_image.height};
-		Loop(i, Gfx_MaxColorAttachments) {
-			if(pass.colors[i].idx == 0) break;
-			Gfx_View color_view_id = pass.colors[i];
-			var& color_view = pool_get(g.views, color_view_id);
+	if(pass.color.idx || pass.resolve.idx || pass.depth_stencil.idx) {
+		if(pass.color.idx) {
+			var& color_view = pool_get(g.views, pass.color);
 			var& color_image = pool_get(g.images, color_view.img);
-			if(pass.colors_load[i] != Gfx_LoadOp_Load) {
+			render_info.renderArea.extent = {color_image.width, color_image.height};
+			if(pass.color_load != Gfx_LoadOp_Load) {
 				color_image.sync = VK_Sync_Undefined;
 			}
 			vk_sync_image(b, color_image, VK_Sync_ColorAttachment);
-			if(pass.resolves[i].idx) {
-				var& resolve_image = pool_get(g.images, pool_get(g.views, pass.resolves[i]).img);
+			if(pass.resolve.idx) {
+				var& resolve_image = pool_get(g.images, pool_get(g.views, pass.resolve).img);
 				resolve_image.sync = VK_Sync_Undefined;
 				vk_sync_image(b, resolve_image, VK_Sync_ColorAttachment);
 			}
-		}
-		if(pass.depth_stencil.idx) {
-			Gfx_Image img = pool_get(g.views, pass.depth_stencil).img;
-			var& image = pool_get(g.images, img);
-			if((pass.depth_load != Gfx_LoadOp_Load) && (pass.stencil_load != Gfx_LoadOp_Load)) {
-				image.sync = VK_Sync_Undefined;
-			}
-			vk_sync_image(b, image, VK_Sync_DepthAttachment);
-		}
-		u32 color_view_count = 0;
-		Loop(i, Gfx_MaxColorAttachments) {
-			if(pass.colors[i].idx == 0) break;
-			var color_vkview = pool_get(g.views, pass.colors[i]).h;
-			var resolve_vkview = pool_get(g.views, pass.resolves[i]).h;
-			var& info = color_infos[i];
+			
+			var color_vkview = pool_get(g.views, pass.color).h;
+			var& info = color_info;
 			info = {
 				.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
 				.imageView = color_vkview,
 				.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-				.loadOp = vk_load_op(pass.colors_load[i]),
-				.storeOp = vk_store_op(pass.colors_store[i]),
-				.clearValue.color.float32[0] = pass.colors_clear[i].v[0],
-				.clearValue.color.float32[1] = pass.colors_clear[i].v[1],
-				.clearValue.color.float32[2] = pass.colors_clear[i].v[2],
-				.clearValue.color.float32[3] = pass.colors_clear[i].v[3],
+				.loadOp = vk_load_op(pass.color_load),
+				.storeOp = vk_store_op(pass.color_store),
+				.clearValue.color.float32[0] = pass.color_clear.v[0],
+				.clearValue.color.float32[1] = pass.color_clear.v[1],
+				.clearValue.color.float32[2] = pass.color_clear.v[2],
+				.clearValue.color.float32[3] = pass.color_clear.v[3],
 			};
-			if(resolve_vkview) {
+			if(pass.resolve.idx) {
+				var resolve_vkview = pool_get(g.views, pass.resolve).h;
 				info.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
 				info.resolveImageView = resolve_vkview;
 				info.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 			}
-			color_view_count++;
+			render_info.colorAttachmentCount = 1;
+			render_info.pColorAttachments = &color_info;
 		}
-		render_info.colorAttachmentCount = color_view_count;
-		render_info.pColorAttachments = color_infos;
 		if(pass.depth_stencil.idx) {
+			Gfx_Image img = pool_get(g.views, pass.depth_stencil).img;
+			var& image = pool_get(g.images, img);
+			render_info.renderArea.extent = {image.width, image.height};
+			if((pass.depth_load != Gfx_LoadOp_Load) && (pass.stencil_load != Gfx_LoadOp_Load)) {
+				image.sync = VK_Sync_Undefined;
+			}
+			vk_sync_image(b, image, VK_Sync_DepthAttachment);
+			
 			var vkview = pool_get(g.views, pass.depth_stencil).h;
 			depth_info = {
 				.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
@@ -1926,20 +1918,19 @@ void gfx_begin_pass(Gfx_Pass pass) {
 		};
 		vk_sync_image(b, img, VK_Sync_ColorAttachment);
 		VkImageView vkview = g.swapchain.views[g.current_image_idx];
-		color_infos[0] = {
+		color_info = {
 			.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
 			.imageView = vkview,
 			.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-			.loadOp = vk_load_op(pass.colors_load[0]),
-			.storeOp = vk_store_op(pass.colors_store[0]),
-			.clearValue.color.float32[0] = pass.colors_clear[0].v[0],
-			.clearValue.color.float32[1] = pass.colors_clear[0].v[1],
-			.clearValue.color.float32[2] = pass.colors_clear[0].v[2],
-			.clearValue.color.float32[3] = pass.colors_clear[0].v[3],
+			.loadOp = vk_load_op(pass.color_load),
+			.storeOp = vk_store_op(pass.color_store),
+			.clearValue.color.float32[0] = pass.color_clear.v[0],
+			.clearValue.color.float32[1] = pass.color_clear.v[1],
+			.clearValue.color.float32[2] = pass.color_clear.v[2],
+			.clearValue.color.float32[3] = pass.color_clear.v[3],
 		};
 		render_info.colorAttachmentCount = 1;
-		render_info.pColorAttachments = color_infos;
-		render_info.renderArea.extent = {os_win_width(), os_win_height()};
+		render_info.pColorAttachments = &color_info;
 	}
 	vk_sync_end(b);
 	g.CmdBeginRendering(vk_cur_cmd(), &render_info);

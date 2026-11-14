@@ -7,7 +7,6 @@ MakeId(Gfx_Shader);
 MakeId(Gfx_Pipeline);
 MakeId(Gfx_View);
 
-
 enum {
 	Gfx_NumFramesInFlight   = 2,
 	Gfx_MaxImagesInFlight   = 4,
@@ -172,16 +171,16 @@ enum Gfx_StoreOp {
 };
 
 struct Gfx_Pass {
-	Gfx_View colors[Gfx_MaxColorAttachments];
-	Gfx_View resolves[Gfx_MaxColorAttachments];
+	Gfx_View color;
+	Gfx_View resolve;
 	Gfx_View depth_stencil;
-	Gfx_LoadOp colors_load[Gfx_MaxColorAttachments];
-	Gfx_StoreOp colors_store[Gfx_MaxColorAttachments];
+	Gfx_LoadOp color_load;
+	Gfx_StoreOp color_store;
 	Gfx_LoadOp depth_load;
 	Gfx_StoreOp depth_store;
 	Gfx_LoadOp stencil_load;
 	Gfx_StoreOp stencil_store;
-	v4 colors_clear[Gfx_MaxColorAttachments];
+	v4 color_clear;
 	f32 depth_clear;
 	u8 stencil_clear;
 };
@@ -233,6 +232,8 @@ struct Gfx_PipelineDesc {
 	Gfx_Format pixel_format;
 	Gfx_Format depth_pixel_format;
 	v4 blend_color;
+	b32 only_vert;
+	b32 only_depth;
 };
 
 struct Gfx_DepthState {

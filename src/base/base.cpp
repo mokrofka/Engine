@@ -504,15 +504,15 @@ f64 mod_trunc(f64 x, f64 m) { return x - Trunc(x / m) * m; };
 f32 frac(f32 x) { return x - Floor(x); }
 f32 frac_to(f32 x, f32 step) { return x - floor_to(x, step); }
 
-i8 f32_to_i8(f32 v) { return v*I8_MAX; }
-u8 f32_to_u8(f32 v) { return v*U8_MAX; }
-i16 f32_to_i16(f32 v) { return v*I16_MAX; }
-u16 f32_to_u16(f32 v) { return v*U16_MAX; }
-v2i8 v2_to_v2i8(v2 v) { return {f32_to_i8(v.x), f32_to_i8(v.y)}; }
-v2u8 v2_to_v2u8(v2 v) { return {f32_to_u8(v.x), f32_to_u8(v.y)}; }
-v2i16 v2_to_v2i16(v2 v) { return {f32_to_i16(v.x), f32_to_i16(v.y)}; }
-v2u16 v2_to_v2u16(v2 v) { return {f32_to_u16(v.x), f32_to_u16(v.y)}; }
-v3i8 v3_to_v3i8(v3 v) { return {f32_to_i8(v.x), f32_to_i8(v.y), f32_to_i8(v.z)}; }
+i8 i8_from_f32(f32 v) { return v*I8_MAX; }
+u8 u8_from_f32(f32 v) { return v*U8_MAX; }
+i16 i16_from_f32(f32 v) { return v*I16_MAX; }
+u16 u16_from_f32(f32 v) { return v*U16_MAX; }
+v2i8 v2i8_from_v2(v2 v) { return {i8_from_f32(v.x), i8_from_f32(v.y)}; }
+v2u8 v2u8_from_v2(v2 v) { return {u8_from_f32(v.x), u8_from_f32(v.y)}; }
+v2i16 v2i16_from_v2(v2 v) { return {i16_from_f32(v.x), i16_from_f32(v.y)}; }
+v2u16 v2u16_from_v2(v2 v) { return {u16_from_f32(v.x), u16_from_f32(v.y)}; }
+v3i8 v3i8_from_v3(v3 v) { return {i8_from_f32(v.x), i8_from_f32(v.y), i8_from_f32(v.z)}; }
 
 v4 rgba_from_u32(u32 hex) {
 	v4 res = v4(
@@ -892,6 +892,35 @@ b32 ray_plane(Ray r, v3 plane_p, v3 plane_n, v3* out_hit) {
 }
 b32 screen_to_ground(m4x4 inv_view_proj, v3 pos, v2 p, f32 ground_y, v3* out_hit) {
 	return ray_plane(screen_to_ray(inv_view_proj, pos, p), v3(0, ground_y, 0), v3(0, 1, 0), out_hit);
+}
+
+Frustum frustum_from_viewproj(m4x4 m) {
+	v4 r0 = v4(m.v[0][0], m.v[0][1], m.v[0][2], m.v[0][3]);
+	v4 r1 = v4(m.v[1][0], m.v[1][1], m.v[1][2], m.v[1][3]);
+	v4 r2 = v4(m.v[2][0], m.v[2][1], m.v[2][2], m.v[2][3]);
+	v4 r3 = v4(m.v[3][0], m.v[3][1], m.v[3][2], m.v[3][3]);
+
+	Frustum f;
+	f.planes[0] = r3 + r0; // left
+	f.planes[1] = r3 - r0; // right
+	f.planes[2] = r3 + r1; // bottom
+	f.planes[3] = r3 - r1; // top
+	f.planes[4] = r2;						// near
+	f.planes[5] = r3 - r2; // far
+
+	// normalize so distances are real units
+	Loop(i, 6) {
+		f.planes[i] = v4_norm(f.planes[i]);
+	}
+	return f;
+}
+
+b32 frustum_intersects_sphere(Frustum f, v3 c, f32 r) {
+	Loop(i, 6) {
+		v4 p = f.planes[i];
+		if(p.x * c.x + p.y * c.y + p.z * c.z + p.w < -r) return false; // fully behind this plane
+	}
+	return true; // inside or intersecting (conservative)
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -3235,14 +3264,14 @@ u64 cstr_len(const void* c) {
 
 ////////////////////////////////////////////////////////////////////////
 // String <=> Integer Conversions
-u32 str_to_u64_len(u64 x) {
+u32 str_u64_len(u64 x) {
 	u32 n = 1;
 	while(n < 20 && x >= u64_pow10[n]) n++;
 	return n;
 }
 
-u32 str_to_u64(u8* dest, u64 x) {
-	u32 length = str_to_u64_len(x);
+u32 str_write_u64(u8* dest, u64 x) {
+	u32 length = str_u64_len(x);
 	u32 i = length;
 	do {
 		dest[--i] = '0' + (x % 10);
@@ -3251,30 +3280,30 @@ u32 str_to_u64(u8* dest, u64 x) {
 	return length;
 }
 
-u32 str_to_i64_len(i64 x) {
+u32 str_i64_len(i64 x) {
 	if(x < 0)
-		return 1+str_to_u64_len(-x);
+		return 1+str_u64_len(-x);
 	else
-		return str_to_u64_len(x);
+		return str_u64_len(x);
 }
 
-u32 str_to_i64(u8* dest, i64 x) {
+u32 str_write_i64(u8* dest, i64 x) {
 	if(x < 0) {
 		dest[0] = '-';
-		return 1 + str_to_u64(dest+1, -x);
+		return 1 + str_write_u64(dest+1, -x);
 	}
 	else {
-		return str_to_u64(dest, x);
+		return str_write_u64(dest, x);
 	}
 }
 
-u32 str_to_f64_len(f64 x, u32 precision) {
+u32 str_f64_len(f64 x, u32 precision) {
 	u32 len = 0;
 	if(x < 0.0) {
 		len++;
 		x = -x;
 	}
-	len += str_to_u64_len(x);
+	len += str_u64_len(x);
 	if(precision > 0) {
 		len++;
 		len += precision;
@@ -3282,17 +3311,19 @@ u32 str_to_f64_len(f64 x, u32 precision) {
 	return len;
 }
 
-u32 str_to_f64(u8* dest, f64 x, u32 precision) {
+u32 str_write_f64(u8* dest, f64 x, u32 precision) {
 	u32 len = 0;
+#if BUILD_DEBUG
 	if(is_nan(x)) { dest[0]='n'; dest[1]='a'; dest[2]='n'; return 3; }
 	if(is_inf(x)) { dest[0]='i'; dest[1]='n'; dest[2]='f'; return 3; }
+#endif
 	if(x < 0.0f) { dest[len++] = '-'; x = -x; }
 	u64 ip = x;
 	f64 fp = x - ip;
 	u64 mult = u64_pow10[precision];
 	u64 fr = fp * mult + 0.5;
 	if(fr >= mult) { fr -= mult; ip++; }
-	len += str_to_u64(dest + len, ip);
+	len += str_write_u64(dest + len, ip);
 	if(precision > 0) {
 		dest[len++] = '.';
 		LoopReverse(i, precision) {
@@ -3304,7 +3335,7 @@ u32 str_to_f64(u8* dest, f64 x, u32 precision) {
 	return len;
 }
 
-void str_to_u64_hex(u8* dest, u64 value, b32 upper) {
+void str_write_u64_hex(u8* dest, u64 value, b32 upper) {
 #define HEX_LENGTH 16
 	var* digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
 	LoopReverse(i, HEX_LENGTH) {
@@ -3313,12 +3344,12 @@ void str_to_u64_hex(u8* dest, u64 value, b32 upper) {
 	}
 }
 
-u32 str_to_u32_len(u32 x) { return str_to_u64_len(x); }
-u32 str_to_i32_len(i32 x) { return str_to_i64_len(x); }
-u32 str_to_f32_len(f32 x, u32 precision) { return str_to_f64_len(x, precision); }
-u32 str_to_u32(u8* dest, u32 x) { return str_to_u64(dest, x); }
-u32 str_to_i32(u8* dest, i32 x) { return str_to_i64(dest, x); }
-u32 str_to_f32(u8* dest, f32 x, u32 precision) { return str_to_f64(dest, x, precision); }
+u32 str_u32_len(u32 x) { return str_u64_len(x); }
+u32 str_i32_len(i32 x) { return str_i64_len(x); }
+u32 str_f32_len(f32 x, u32 precision) { return str_f64_len(x, precision); }
+u32 str_write_u32(u8* dest, u32 x) { return str_write_u64(dest, x); }
+u32 str_write_i32(u8* dest, i32 x) { return str_write_i64(dest, x); }
+u32 str_write_f32(u8* dest, f32 x, u32 precision) { return str_write_f64(dest, x, precision); }
 
 u64 u64_from_str(String str) {
 	u64 x = 0;
@@ -3377,7 +3408,7 @@ f64 f64_from_str(String str) {
 		for(;p < end; p++) {
 			u32 d = (u32)*p - '0';
 			if(d > 9) break;
-			if(e < 10000) e = e * 10 + (i32)d;
+			if(e < 10000) e = e * 10 + i32(d);
 		}
 		exp10 += eneg ? -e : e;
 	}
@@ -3401,8 +3432,6 @@ u32 u32_from_str(String str) { return u64_from_str(str); };
 i32 i32_from_str(String str) { return i64_from_str(str); };
 f32 f32_from_str(String str) { return f64_from_str(str); };
 
-////////////////////////////////////////////////////////////////////////
-// Great sprintf
 struct Writer {
 	u8* buf;
 	u32 pos;
@@ -3452,11 +3481,11 @@ u32 str_fmt(u8* buf, String fmt, VaList args) {
 				w_bytes(&w, spec_start, p - spec_start + 1);
 			}break;
 			case 'i': {
-				u32 len = is64 ? str_to_i64(tmp, va_arg(args, i64)) : str_to_i32(tmp, va_arg(args, i32));
+				u32 len = is64 ? str_write_i64(tmp, va_arg(args, i64)) : str_write_i32(tmp, va_arg(args, i32));
 				w_bytes(&w, tmp, len);
 			}break;
 			case 'u': {
-				u32 len = is64 ? str_to_u64(tmp, va_arg(args, u64)) : str_to_u32(tmp, va_arg(args, u32));
+				u32 len = is64 ? str_write_u64(tmp, va_arg(args, u64)) : str_write_u32(tmp, va_arg(args, u32));
 				w_bytes(&w, tmp, len);
 			}break;
 			case 'f': {
@@ -3470,7 +3499,7 @@ u32 str_fmt(u8* buf, String fmt, VaList args) {
 					w_bytes(&w, nan.str, nan.size); break;
 				}
 #endif
-				u32 len = str_to_f64(tmp, v, prec < 0 ? 6 : prec);
+				u32 len = str_write_f64(tmp, v, prec < 0 ? 6 : prec);
 				w_bytes(&w, tmp, len);
 			}break;
 			case 's': {
@@ -3483,7 +3512,7 @@ u32 str_fmt(u8* buf, String fmt, VaList args) {
 			}break;
 			case 'p': {
 				u64 v = va_arg(args, u64);
-				str_to_u64_hex(tmp, v, true);
+				str_write_u64_hex(tmp, v, true);
 				w_bytes(&w, tmp, HEX_LENGTH);
 			}break;
 			case '%': {
@@ -3702,14 +3731,11 @@ void str_copy(String64& dest, String str) {
 	dest.size = str.size;
 }
 
-String str_next_word(String line, u32& start) {
-	// skip spaces
-	while(start < line.size && char_is_space(line.str[start]))
-		start++;
-	u32 token_start = start;
-	while(start < line.size && !char_is_space(line.str[start]))
-		start++;
-	return String(line.str + token_start, start - token_start);
+String str_next_word(String line, u32& pos) {
+	while(pos < line.size && char_is_space(line.str[pos])) pos++;
+	u32 word_start = pos;
+	while(pos < line.size && !char_is_space(line.str[pos])) pos++;
+	return String(line.str + word_start, pos - word_start);
 }
 
 String str_trim(String str) {

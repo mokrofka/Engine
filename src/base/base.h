@@ -951,6 +951,15 @@ struct Polar2 {
 	f32 theta;
 };
 
+struct Plane {
+	v3 norm;
+	f32 dist;
+};
+
+struct Frustum {
+	v4 planes[6];
+};
+
 struct Orbit2 { v2 center; f32 radius, angle; };
 struct Orbit3 { v3 center; v3 u, v; f32 radius, angle; };
 
@@ -990,15 +999,15 @@ f64 mod_trunc(f64 x, f64 m);
 NO_DEBUG f32 frac(f32 x);
 f32 frac_to(f32 x, f32 step);
 
-i8 f32_to_i8(f32 v);
-u8 f32_to_u8(f32 v);
-i16 f32_to_i16(f32 v);
-u16 f32_to_u16(f32 v);
-v2i8 v2_to_v2i8(v2 v);
-v2u8 v2_to_v2u8(v2 v);
-v2i16 v2_to_v2i16(v2 v);
-v2u16 v2_to_v2u16(v2 v);
-v3i8 v3_to_v3i8(v3 v);
+i8 i8_from_f32(f32 v);
+u8 u8_from_f32(f32 v);
+i16 i16_from_f32(f32 v);
+u16 u16_from_f32(f32 v);
+v2i8 v2i8_from_v2(v2 v);
+v2u8 v2u8_from_v2(v2 v);
+v2i16 v2i16_from_v2(v2 v);
+v2u16 v2u16_from_v2(v2 v);
+v3i8 v3i8_from_v3(v3 v);
 
 v4 rgba_from_u32(u32 hex);
 v3 rgb_from_u32(u32 hex);
@@ -1097,6 +1106,9 @@ v3 screen_to_world(m4x4 inv_view_proj, v2 p, f32 ndc_z);
 Ray screen_to_ray(m4x4 inv_view_proj, v3 pos, v2 p);
 b32 ray_plane(Ray r, v3 plane_p, v3 plane_n, v3* out_hit);
 b32 screen_to_ground(m4x4 inv_view_proj, v3 pos, v2 p, f32 ground_y, v3* out_hit);
+
+Frustum frustum_from_viewproj(m4x4 m);
+b32 frustum_intersects_sphere(Frustum f, v3 c, f32 r);
 
 ////////////////////////////////////////////////////////////////////////
 // Vector2
@@ -1838,19 +1850,19 @@ u64 cstr_len(const void* c);
 
 ////////////////////////////////////////////////////////////////////////
 // String <=> Integer Conversions
-u32 str_to_u32_len(u32 x);
-u32 str_to_u64_len(u64 x);
-u32 str_to_u32(u8* dest, u32 x);
-u32 str_to_u64(u8* dest, u64 x);
-u32 str_to_i32_len(i32 x);
-u32 str_to_i64_len(i64 x);
-u32 str_to_i32(u8* dest, i32 x);
-u32 str_to_i64(u8* dest, i64 x);
-u32 str_to_f32_len(f32 x, u32 precision);
-u32 str_to_f64_len(f64 x, u32 precision);
-u32 str_to_f32(u8* dest, f32 value, u32 precision);
-u32 str_to_f64(u8* dest, f64 value, u32 precision);
-void str_to_u64_hex(u8* dest, u64 value, b32 upper);
+u32 str_u32_len(u32 x);
+u32 str_u64_len(u64 x);
+u32 str_write_u32(u8* dest, u32 x);
+u32 str_write_u64(u8* dest, u64 x);
+u32 str_i32_len(i32 x);
+u32 str_i64_len(i64 x);
+u32 str_write_i32(u8* dest, i32 x);
+u32 str_write_i64(u8* dest, i64 x);
+u32 str_f32_len(f32 x, u32 precision);
+u32 str_f64_len(f64 x, u32 precision);
+u32 str_write_f32(u8* dest, f32 value, u32 precision);
+u32 str_write_f64(u8* dest, f64 value, u32 precision);
+void str_write_u64_hex(u8* dest, u64 value, b32 upper);
 
 u64 u64_from_str(String str);
 i64 i64_from_str(String str);
@@ -1918,7 +1930,7 @@ StringNode* str_list_pushf(Allocator arena, StringList& list, String fmt, ...);
 ////////////////////////////////////////////////////////////////////////
 // String utils
 void str_copy(String64& dest, String str);
-String str_next_word(String line, u32& start);
+String str_next_word(String line, u32& pos);
 String str_trim(String string);
 i32 str_index_of_char(String str, u8 c);
 
