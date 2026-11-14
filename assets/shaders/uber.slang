@@ -177,7 +177,7 @@ v3 do_light(f32 specular_power, v3 p, v3 n) {
 		total_res.diffuse += res.diffuse;
 		total_res.specular += res.specular;
 	}
-	return total_res.diffuse + total_res.specular;
+	return total_res.diffuse + total_res.specular + st.ambient;
 }
 
 FS_Entry v4 fs_main(VSOutput in) {

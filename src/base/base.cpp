@@ -803,10 +803,10 @@ v3 best_fit_norm(Slice<v3> v) {
 	}
 	return v3_norm(res);
 }
-f32 v3_plane_signed_dist(v3 p, v3 n, f32 d) {
+f32 plane_signed_dist(v3 p, v3 n, f32 d) {
 	return v3_dot(p, n) - d;
 }
-f32 v3_plane_signed_dist(v3 p, v3 a, v3 b, v3 c) {
+f32 plane_signed_dist(v3 p, v3 a, v3 b, v3 c) {
 	v3 n = v3_norm(v3_cross(b - a, c - a));
 	return v3_dot(p - a, n);
 }
@@ -836,20 +836,6 @@ v3 v3_bezier3(v3 p0, v3 p1, v3 p2, v3 p3, f32 t) {
 	return v3_lerp(d, t, e);
 }
 
-// v2 ndc_to_screen(v2 ndc) {
-// 	v2 res = {
-// 		(ndc.x/2 + 0.5f) * os_win_width(),
-// 		(ndc.y/2 + 0.5f) * os_win_height()
-// 	};
-// 	return res;
-// }
-// v2 screen_to_ndc(v2 p) {
-// 	v2 res = {
-// 		p.x / os_win_width() * 2 - 1,
-// 		p.y / os_win_height() * 2 - 1,
-// 	};
-// 	return res;
-// }
 v2 ndc_to_screen(v2 ndc) {
 	v2 res = {
 		(ndc.x*0.5f + 0.5f) * os_win_width(),
@@ -895,10 +881,14 @@ b32 screen_to_ground(m4x4 inv_view_proj, v3 pos, v2 p, f32 ground_y, v3* out_hit
 }
 
 Frustum frustum_from_viewproj(m4x4 m) {
-	v4 r0 = v4(m.v[0][0], m.v[0][1], m.v[0][2], m.v[0][3]);
-	v4 r1 = v4(m.v[1][0], m.v[1][1], m.v[1][2], m.v[1][3]);
-	v4 r2 = v4(m.v[2][0], m.v[2][1], m.v[2][2], m.v[2][3]);
-	v4 r3 = v4(m.v[3][0], m.v[3][1], m.v[3][2], m.v[3][3]);
+	// v4 r0 = v4(m.v[0][0], m.v[0][1], m.v[0][2], m.v[0][3]);
+	// v4 r1 = v4(m.v[1][0], m.v[1][1], m.v[1][2], m.v[1][3]);
+	// v4 r2 = v4(m.v[2][0], m.v[2][1], m.v[2][2], m.v[2][3]);
+	// v4 r3 = v4(m.v[3][0], m.v[3][1], m.v[3][2], m.v[3][3]);
+	v4 r0 = v4(m.v[0][0], m.v[1][0], m.v[2][0], m.v[3][0]);
+	v4 r1 = v4(m.v[0][1], m.v[1][1], m.v[2][1], m.v[3][1]);
+	v4 r2 = v4(m.v[0][2], m.v[1][2], m.v[2][2], m.v[3][2]);
+	v4 r3 = v4(m.v[0][3], m.v[1][3], m.v[2][3], m.v[3][3]);
 
 	Frustum f;
 	f.planes[0] = r3 + r0; // left
@@ -910,6 +900,7 @@ Frustum frustum_from_viewproj(m4x4 m) {
 
 	// normalize so distances are real units
 	Loop(i, 6) {
+		f.planes[i].w = -f.planes[i].w;
 		f.planes[i] = v4_norm(f.planes[i]);
 	}
 	return f;
@@ -918,9 +909,21 @@ Frustum frustum_from_viewproj(m4x4 m) {
 b32 frustum_intersects_sphere(Frustum f, v3 c, f32 r) {
 	Loop(i, 6) {
 		v4 p = f.planes[i];
-		if(p.x * c.x + p.y * c.y + p.z * c.z + p.w < -r) return false; // fully behind this plane
+		if(plane_signed_dist(c, p.xyz, p.w) < -r) return false;
 	}
-	return true; // inside or intersecting (conservative)
+	return true;
+}
+
+b32 frustum_intersects_aabb(Frustum f, Rng3 aabb) {
+	Loop(i, 6) {
+		v4 p = f.planes[i];
+		v3 pv = v3(
+			p.x >= 0 ? aabb.max.x : aabb.min.x,
+			p.y >= 0 ? aabb.max.y : aabb.min.y,
+			p.z >= 0 ? aabb.max.z : aabb.min.z);
+		if(plane_signed_dist(pv, p.xyz, p.w) < 0) return false;
+	}
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////

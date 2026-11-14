@@ -37,6 +37,7 @@ struct GpuState {
 	f32 time;
 	u32 lights_count;
 	u32 cubemap;
+	f32 ambient;
 };
 
 struct Vertex {

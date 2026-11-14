@@ -1090,8 +1090,8 @@ v3 cylindrical_coord(f32 r, f32 theta, f32 z);
 
 void plane_basis(v3 n, v3* u, v3* v);
 v3 best_fit_norm(Slice<v3> v);
-f32 v3_plane_signed_dist(v3 p, v3 n, f32 d);
-f32 v3_plane_signed_dist(v3 p, v3 a, v3 b, v3 c);
+f32 plane_signed_dist(v3 p, v3 n, f32 d);
+f32 plane_signed_dist(v3 p, v3 a, v3 b, v3 c);
 
 f32 v2_falloff(v2 p, v2 center, f32 radius, f32 max);
 f32 v3_falloff(v3 p, v3 center, f32 radius, f32 max);
@@ -1109,6 +1109,7 @@ b32 screen_to_ground(m4x4 inv_view_proj, v3 pos, v2 p, f32 ground_y, v3* out_hit
 
 Frustum frustum_from_viewproj(m4x4 m);
 b32 frustum_intersects_sphere(Frustum f, v3 c, f32 r);
+b32 frustum_intersects_aabb(Frustum f, Rng3 aabb);
 
 ////////////////////////////////////////////////////////////////////////
 // Vector2

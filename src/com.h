@@ -706,6 +706,7 @@ struct GlobalState {
 	Pool<Light, MaxLights, LightId> lights;
 	
 	i32 add_lights_count;
+	f32 ambient;
 	
 	Shader shader;
 	Shader color_shader;

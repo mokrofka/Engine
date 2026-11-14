@@ -271,6 +271,7 @@ struct Gfx_Mesh {
 	u32 vert_count;
 	u32 base_index;
 	u32 index_count;
+	Rng3 aabb;
 };
 
 struct Gfx_Buffer {

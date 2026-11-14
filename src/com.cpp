@@ -243,6 +243,7 @@ MeshId make_mesh(MeshDesc desc) {
 				.base_vert = vert_base,
 				.index_count = u32(desc.indices.count),
 				.base_index = index_base,
+				.aabb = desc.aabb,
 			},
 			.counter = counter,
 		});
@@ -796,6 +797,7 @@ void r_end() {
 						.base_vert = stage.vert_base,
 						.index_count = u32(stage.desc.indices.count),
 						.base_index = stage.index_base,
+						.aabb = stage.desc.aabb,
 					},
 					.counter = counter,
 				});
@@ -880,12 +882,15 @@ void r_end() {
 		}
 		gpu_st.lights_count = it;
 		gpu_st.cam_pos = g.cam.pos;
+		gpu_st.ambient = g.ambient;
 	}
 	
 	struct PassStory {
 		Array<Region, 10> regions;
 		Array<Gfx_PipelineState, 10> states;
 	} pass_story = {};
+	
+	var frustum = frustum_from_viewproj(g.proj_view);
 
 	///////////////////////////////////
 	// World
@@ -901,6 +906,8 @@ void r_end() {
 				apply_pip_state(batch.state);
 				u32 base = drawcall_count;
 				for(var draw : batch.draws) {
+					Gfx_Mesh mesh = g.meshes[draw.mesh.idx];
+					if(!frustum_intersects_aabb(frustum, rng3_shift(mesh.aabb, draw.pos))) continue;
 					m4x4 model = m4x4_transform(draw.pos, draw.scale, draw.rot);
 					var& drawcall = g.gpu_drawcalls[drawcall_count++];
 					drawcall = {
@@ -910,7 +917,6 @@ void r_end() {
 						.type = draw.type,
 						.flags = draw.flags,
 					};
-					Gfx_Mesh mesh = g.meshes[draw.mesh.idx];
 					drawcall_set_mesh(drawcall, mesh);
 				}
 				u32 count = drawcall_count - base;
@@ -2255,6 +2261,7 @@ void dev_update() {
 					g.lights_count = 0;
 					MemZeroArray(g.lights.data, MaxLights-1);
 				}
+				ImGui::DragFloat("ambient", &g.ambient, 0.01, 0, 1);
 			}
 		}
 	}
@@ -4808,6 +4815,8 @@ void init_game() {
 	});
 	make_lights(25, v2(light_rad_min, light_rad_max));
 	g.lights_count++;
+	g.ambient = 0.1;
+	g.scale = 0.5;
 }
 
 void update_game() {
