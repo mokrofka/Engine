@@ -3,7 +3,7 @@ Diagnostics:
 
 CompileFlags:
   Add:
-    - -Wno-gnu-alignof-expression
+				-Wno-gnu-alignof-expression
 
 Index:
   StandardLibrary: false

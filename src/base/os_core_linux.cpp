@@ -67,7 +67,7 @@ struct OS_State {
 	u64 mem_address_space_reserve;
 };
 
-global_var OS_State os_st;
+unit_local_var OS_State os_st;
 
 OS_LNX_Entity* os_lnx_entity_push(OS_LNX_EntityType type) {
 	OS_LNX_Entity* entity = 0;
@@ -75,8 +75,7 @@ OS_LNX_Entity* os_lnx_entity_push(OS_LNX_EntityType type) {
 	if(entity) {
 		sll_stack_pop(os_st.entity_free);
 	} else {
-		entity = &os_st.entities[os_st.entities.count];
-		array_push(os_st.entities, {});
+		entity = &os_st.entities[array_push(os_st.entities, {})];
 	}
 	entity->type = type;
 	return entity;
@@ -148,7 +147,7 @@ void os_console_write(String message, u32 color) {
 
 String os_get_environment(String name) {
 	Scratch scratch;
-	String name_c = push_str_copy(scratch, name);
+	String name_c = str_copy(scratch, name);
 	String result = getenv((char*)name_c.str);
 	return result;
 }
@@ -176,7 +175,7 @@ FileProperties os_lnx_file_properties_from_stat(struct stat fd_stat) {
 
 OS_Handle os_file_open(String path, OS_AccessFlags flags) {
 	Scratch scratch;
-	String path_c = push_str_copy(scratch, path);
+	String path_c = str_copy(scratch, path);
 	int lnx_flags = 0;
 	if(flags & OS_AccessFlag_Read && flags & OS_AccessFlag_Write) {
 		lnx_flags = O_RDWR;
@@ -248,7 +247,7 @@ FileProperties os_file_properties(OS_Handle file) {
 
 b32 os_file_path_exists(String path) {
 	Scratch scratch;
-	String path_c = push_str_copy(scratch, path);
+	String path_c = str_copy(scratch, path);
 	struct stat fd_stat = {};
 	int stat_result = stat((char*)path_c.str, &fd_stat);
 	if(stat_result != -1) {
@@ -275,8 +274,8 @@ b32 os_file_path_copy(String src, String dst) {
 
 void os_file_path_copy_mtime(String src, String dst) {
 	Scratch scratch;
-	String src_c = push_str_copy(scratch, src);
-	String dst_c = push_str_copy(scratch, dst);
+	String src_c = str_copy(scratch, src);
+	String dst_c = str_copy(scratch, dst);
 	struct stat fd_stat;
 	stat((char*)src_c.str, &fd_stat);
 	struct timespec times[2];
@@ -287,7 +286,7 @@ void os_file_path_copy_mtime(String src, String dst) {
 
 FileProperties os_file_path_properties(String path) {
 	Scratch scratch;
-	String path_c = push_str_copy(scratch, path);
+	String path_c = str_copy(scratch, path);
 	struct stat fd_stat = {};
 	stat((char*)path_c.str, &fd_stat);
 	FileProperties props = os_lnx_file_properties_from_stat(fd_stat);
@@ -333,7 +332,7 @@ void os_file_path_move(String src, String dst) {
 
 OS_Handle os_directory_open(String path) {
 	Scratch scratch;
-	String path_c = push_str_copy(scratch, path);
+	String path_c = str_copy(scratch, path);
 	DIR* dir = opendir((char*)path_c.str);
 	OS_Handle result = {};
 	if(dir != null) {
@@ -346,14 +345,14 @@ OS_Handle os_directory_make(String path) {
 	Scratch scratch;
 	Loop(i, path.size) {
 		if(char_is_slash(path.str[i])) {
-			String parent_dir = push_str_copy(scratch, str_prefix(path, i));
+			String parent_dir = str_copy(scratch, str_prefix(path, i));
 			if(!os_directory_path_exist(parent_dir)) {
 				mkdir((char*)parent_dir.str, S_IRWXU);
 			}
 		}
 	}
 	OS_Handle result = {};
-	String path_c = push_str_copy(scratch, path);
+	String path_c = str_copy(scratch, path);
 	int fd = mkdir((char*)path_c.str, S_IRWXU);
 	if(fd != -1) {
 		result.v = fd;
@@ -363,7 +362,7 @@ OS_Handle os_directory_make(String path) {
 
 b32 os_directory_path_exist(String path) {
 	Scratch scratch;
-	String path_c = push_str_copy(scratch, path);
+	String path_c = str_copy(scratch, path);
 	os_file_path_properties(path);
 	struct stat st;
 	b32 success = stat((char*)path_c.str, &st);
@@ -392,7 +391,7 @@ void os_watch_close(OS_Watch watch) {
 
 OS_Handle os_watch_attach(OS_Watch watch, String name) {
 	Scratch scratch;
-	String name_c = push_str_copy(scratch, name);
+	String name_c = str_copy(scratch, name);
 	int lnx_flags = 0;
 	if(watch.flags & OS_WatchFlag_Create) {
 		lnx_flags |= IN_CREATE;
@@ -443,7 +442,7 @@ OS_FileIter* os_file_iter_begin(Allocator arena, String path, OS_FileIterFlags f
 	OS_FileIter* base_iter = push_struct(arena, OS_FileIter);
 	base_iter->flags = flags;
 	OS_LNX_FileIter* iter = (OS_LNX_FileIter*)base_iter->memory;
-	String path_c = push_str_copy(arena, path);
+	String path_c = str_copy(arena, path);
 	iter->dir = opendir((char*)path_c.str);
 	iter->path = path_c;
 	return base_iter;
@@ -465,7 +464,7 @@ b32 os_file_iter_next(Allocator arena, OS_FileIter* iter, OS_FileInfo* info_out)
 		b32 filtered = 0;
 		struct stat fd_stat;
 		if(good) {
-			String full_path = push_strf(scratch, "%s/%s", lnx_iter->path, String(lnx_iter->dp->d_name));
+			String full_path = strf(scratch, "%s/%s", lnx_iter->path, String(lnx_iter->dp->d_name));
 			stat((char*)full_path.str, &fd_stat);
 			filtered = ((S_ISDIR(fd_stat.st_mode) && iter->flags & OS_FileIterFlag_SkipFolders) ||
 															(S_ISREG(fd_stat.st_mode) && iter->flags & OS_FileIterFlag_SkipFiles) ||
@@ -475,7 +474,7 @@ b32 os_file_iter_next(Allocator arena, OS_FileIter* iter, OS_FileInfo* info_out)
 
 		// write output
 		if(good && !filtered) {
-			info_out->name = push_str_copy(arena, String(lnx_iter->dp->d_name));
+			info_out->name = str_copy(arena, String(lnx_iter->dp->d_name));
 			info_out->props = os_lnx_file_properties_from_stat(fd_stat);
 			break;
 		}
@@ -644,7 +643,7 @@ void os_sem_post(Semaphore& s) {
 // Lib
 OS_Handle os_lib_open(String path) { 
 	Scratch scratch;
-	String path_c = push_str_copy(scratch, path);
+	String path_c = str_copy(scratch, path);
 	void* so = dlopen((char*)path_c.str, RTLD_NOW); 
 	OS_Handle result = {(u64)so};
 	AssertMsg(result.v, "dlopen failed: %s", String(dlerror()));
@@ -658,7 +657,7 @@ void os_lib_close(OS_Handle lib) {
 
 void* os_lib_get_proc(OS_Handle lib, String name) {
 	Scratch scratch;
-	String name_c = push_str_copy(scratch, name);
+	String name_c = str_copy(scratch, name);
 	void* so = (void*)lib.v;
 	void* result = dlsym(so, (char*)name_c.str);
 	AssertMsg(result, "dlsym failed: %s", String(dlerror()));

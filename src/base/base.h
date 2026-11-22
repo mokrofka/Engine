@@ -77,10 +77,11 @@ typedef __builtin_va_list VaList;
 #define null 0
 #define NoFlags 0
 #define var auto
-#define intern static
-#define global_var static
+#define unit_local 				static
+#define unit_local_var static
 #define local_persist  static
-#define GlobalVar
+#define forward_var  		extern
+#define global_var
 
 #define U8_MAX  0xff
 #define U16_MAX 0xffff
@@ -158,6 +159,7 @@ u8* OffsetBack(void* x, u64 a);
 
 ////////////////////////////////////////////////////////////////////////
 // Bits
+#define BitCount(x) (64 - __builtin_clzll((x) - 1))
 u64 clz64(u64 v);
 u32 clz32(u32 v);
 u64 ctz64(u64 v);
@@ -172,7 +174,6 @@ b32 bit_has(u64 x, u64 pos);
 u64 flag_clear(u64 x, u64 f);
 u64 flag_toggle(u64 x, u64 f);
 b32 flag_has(u64 x, u64 f);
-b32 flag_any(u64 x, u64 f);
 
 ////////////////////////////////////////////////////////////////////////
 // Common operations
@@ -182,10 +183,10 @@ b32 flag_any(u64 x, u64 f);
 #define Min3(a, b, c)          Min(Min((a),(b)), (c))
 #define ClampTop(x, a)         Min((x), (a))
 #define ClampBot(x, a)         Max((x), (a))
-#define Clamp(a, x, b)         ((x) < (a) ? (a) : (x) > (b) ? (b) : (x))
-#define Clamp01(x)             Clamp(0, (x), 1)
-#define Clamp11(x)             Clamp(-1, (x), 1)
-#define ReverseClamp(a, x, b)  ((x) < (a) ? (b) : (b) < (x) ? (a) : (x))
+#define Clamp(x, a, b)         ((x) < (a) ? (a) : (x) > (b) ? (b) : (x))
+#define Clamp01(x)             Clamp((x), 0, 1)
+#define Clamp11(x)             Clamp((x), -1, 1)
+#define ReverseClamp(x, a, b)  ((x) < (a) ? (b) : (b) < (x) ? (a) : (x))
 #define Square(x)              ((x) * (x))
 #define Cube(x)                ((x) * (x) * (x))
 #define Sign(x)                (((x) < 0) ? -1 : ((x) > 0) ? 1 : 0)
@@ -312,26 +313,26 @@ template <typename F> _Defer<F> operator+(_DeferDummy, F f) { return {f}; }
 
 ////////////////////////////////////////////////////////////////////////
 // Circular Linked List
-#define DLL_list_init(a, n, next, prev) \
+#define dll_list_init_ex(a, n, next, prev) \
 	(a[n].next = n,                        \
 		a[n].prev = n)
-#define DLL_insert_before(a, at, n, next, prev) \
+#define dll_insert_before_ex(a, at, n, next, prev) \
 	a[n].next = at;                            \
 	a[n].prev = a[at].prev;                    \
 	a[a[at].prev].next = n;                    \
 	a[at].prev = n;
-#define DLL_insert_after(a, at, n, next, prev) \
+#define dll_insert_after_ex(a, at, n, next, prev) \
 	a[n].next = a[at].next;                      \
 	a[n].prev = at;                              \
 	a[a[at].next].prev = n;                      \
 	a[at].next = n;
-#define DLL_remove(a, n, next, prev) \
+#define dll_remove_ex(a, n, next, prev) \
 	a[a[n].next].prev = a[n].prev;           \
 	a[a[n].prev].next = a[n].next;
-#define dll_init(a, x) DLL_list_init(a, x, next, prev)
-#define dll_insert_before(a, at, n) DLL_insert_before(a, at, n, next, prev)
-#define dll_insert_after(a, at, n) DLL_insert_after(a, at, n, next, prev)
-#define dll_remove(a, n) DLL_remove(a, n, next, prev)
+#define dll_init(a, x) 													dll_list_init_ex(a, x, next, prev)
+#define dll_insert_before(a, at, n) dll_insert_before_ex(a, at, n, next, prev)
+#define dll_insert_after(a, at, n) 	dll_insert_after_ex(a, at, n, next, prev)
+#define dll_remove(a, n) 											dll_remove_ex(a, n, next, prev)
 
 #define PDLL_init(at, next, prev) \
 	(at)->next = at;                   \
@@ -750,218 +751,65 @@ const f32 GoldSmall      = 0.61803398875f;
 const f32 FloatEpsilon   = 1e-5f;
 const f32 MachineEpsilon = 1.1920929e-7f;
 
-///////////////////////////////////
-// v2
-union v2 {
-	struct {
-		f32 x;
-		f32 y;
-	};
-	f32 v[2];
-	v2() = default;
-	NO_DEBUG explicit v2(f32 s):x(s),y(s){};
-	NO_DEBUG v2(f32 x, f32 y):x(x),y(y){}
-	NO_DEBUG v2(const union v2u& v);
-};
-union v2i {
-	struct {
-		i32 x;
-		i32 y;
-	};
-	i32 v[2];
-	v2i() = default;
-	v2i(i32 x, i32 y):x(x),y(y){}
-};
-union v2u {
-	struct {
-		u32 x;
-		u32 y;
-	};
-	u32 v[2];
-	v2u() = default;
-	v2u(u32 x, u32 y):x(x),y(y){}
-};
-union v2b {
-	struct {
-		b32 x;
-		b32 y;
-	};
-	b32 v[2];
-	v2b() = default;
-	v2b(b32 x, b32 y):x(x),y(y){}
-};
-struct v2u8 { u8 v2[2]; };
-struct v2i8 { i8 v2[2]; };
-struct v2i16 { i16 v[2]; };
-struct v2u16 { u16 v[2]; };
-struct v2f16 {
-	f16 v[2];
-	v2f16() = default;
-	v2f16(v2 x) {v[0] = x.x; v[1] = x.y; }
-};
+union V2 {struct{f32 x,y;}; f32 v[2];};
+union V2i {struct{i32 x,y;}; i32 v[2];};
+union V2u {struct{u32 x,y;}; u32 v[2];};
+union V2b {struct{b32 x,y;}; b32 v[2];};
+union V2u8 {struct{u8 x,y;}; u8 v[2];};
+union V2i8 {struct{i8 x,y;}; i8 v[2];};
+union V2i16 {struct{i16 x,y;}; i16 v[2];};
+union V2u16 {struct{u16 x,y;}; u16 v[2];};
+union V2f16 {struct{f16 x,y;}; f16 v[2];};
 
-///////////////////////////////////
-// v3
-struct v3f16;
-union v3 {
-	struct {
-		f32 x;
-		f32 y;
-		f32 z;
-	};
-	struct {
-		v2 xy;
-	};
-	f32 v[3];
-	v3() = default;
-	explicit v3(f32 s):x(s),y(s),z(s){};
-	v3(f32 x, f32 y, f32 z):x(x),y(y),z(z){}
-};
-union v3u {
-	struct {
-		u32 x;
-		u32 y;
-		u32 z;
-	};
-	u32 v[3];
-	v3u() = default;
-	v3u(u32 x, u32 y, u32 z):x(x),y(y),z(z){}
-};
-union v3b {
-	struct {
-		b32 x;
-		b32 y;
-		b32 z;
-	};
-	b32 v[3];
-	v3b() = default;
-	v3b(b32 x, b32 y, b32 z):x(x),y(y),z(z){}
-};
-struct v3u8 { u8 v[3]; };
-struct v3i8 { i8 v[3]; };
-struct v3u16 { u16 v[3]; };
-struct v3i16 { i16 v[3]; };
-struct v3f16 {
-	f16 v[3];
-	v3f16() = default;
-	v3f16(v3 x) {v[0] = x.x; v[1] = x.y; v[2] = x.z; }
-};
+union V3 {struct{f32 x,y,z;}; struct{V2 xy;}; f32 v[3];};
+union V3u {struct{u32 x,y,z;}; u32 v[3];};
+union V3b {struct{b32 x,y,z;}; b32 v[3];};
+union V3u8 {struct{u8 x,y,z;}; u8 v[3];};
+union V3i8 {struct{i8 x,y,z;}; i8 v[3];};
+union V3u16 {struct{u16 x,y,z;}; u16 v[3];};
+union V3i16 {struct{i16 x,y,z;}; i16 v[3];};
+union V3f16 {struct{f16 x,y,z;}; f16 v[3];};
 
-///////////////////////////////////
-// v4
-union v4 {
-	struct {
-		f32 x;
-		f32 y;
-		f32 z;
-		f32 w;
-	};
-	v3 xyz;
-	f32 v[4];
-	v4() = default;
-	NO_DEBUG explicit v4(f32 s):x(s),y(s),z(s){};
-	NO_DEBUG v4(f32 x, f32 y, f32 z, f32 w):x(x),y(y),z(z),w(w){}
-	NO_DEBUG v4(v3 v, f32 w):x(v.x),y(v.y),z(v.z),w(w){}
-};
-struct v4u8 { u8 v[4]; };
-struct v4u { u32 v[4]; };
+union V4 {struct{f32 x,y,z,w;}; V3 xyz; f32 v[4];};
+union V4u8 {struct{u8 x,y,z,w;}; u8 v[4];};
+union V4u {struct{u32 x,y,z,w;}; u32 v[4];};
 
-struct m2x2 { f32 v[2][2]; };
-struct m3x2 { f32 v[3][2]; };
-struct m3x3 { f32 v[3][3]; };
-struct m4x3 { f32 v[3][4]; };
-struct m4x4 { f32 v[4][4]; };
+struct M2x2 {f32 v[2][2];};
+struct M3x2 {f32 v[3][2];};
+struct M3x3 {f32 v[3][3];};
+struct M4x3 {f32 v[3][4];};
+struct M4x4 {f32 v[4][4];};
 
-////////////////////////////////////////////////////////////////////////
-// Ranges
-struct Rng1u {
-	u32 min;
-	u32 max;
-};
-struct Rng1i {
-	i32 min;
-	i32 max;
-};
-struct Rng1u64 {
-	u64 min;
-	u64 max;
-};
-struct Rng1 {
-	f32 min;
-	f32 max;
-};
-union Rng2 {
-	struct {
-		v2 min;
-		v2 max;
-	};
-	struct {
-		f32 x0;
-		f32 y0;
-		f32 x1;
-		f32 y1;
-	};
-	Rng2() = default;
-	Rng2(v2 min, v2 max):min(min),max(max){}
-};
-union Rng2u {
-	struct {
-		v2u min;
-		v2u max;
-	};
-	struct {
-		u32 x0;
-		u32 y0;
-		u32 x1;
-		u32 y1;
-	};
-	Rng2u() = default;
-	Rng2u(v2u min, v2u max):min(min),max(max){}
-};
-union Rng3 {
-	struct {
-		v3 min;
-		v3 max;
-	};
-	struct {
-		f32 x0;
-		f32 y0;
-		f32 z0;
-		f32 x1;
-		f32 y1;
-		f32 z1;
-	};
-	Rng3() = default;
-	Rng3(v3 min, v3 max):min(min),max(max){}
-};
+struct Rng1u {u32 min,max;};
+struct Rng1i {i32 min,max;};
+struct Rng1u64 {u64 min,max;};
+struct Rng1 {f32 min,max; };
+union Rng2 {struct{V2 min,max;}; struct{f32 x0,y0,x1,y1;};};
+union Rng2u {struct{V2u min,max;}; struct{u32 x0,y0,x1,y1;};};
+union Rng3 {struct{V3 min,max;}; struct{f32 x0,y0,z0,x1,y1,z1;};};
 
-struct Transform {
-	v3 pos;
-	v4 rot;
-	v3 scale;
-};
+struct Transform { V3 pos; V4 rot; V3 scale; };
+struct Ray 						{ V3 pos; V3 dir; };
+struct Polar2 			{ f32 r; f32 theta; };
+struct Plane 				{ V3 norm; f32 dist; };
+struct Frustum 		{ V4 planes[6]; };
+struct Orbit2 { V2 center; f32 radius, angle; };
+struct Orbit3 { V3 center; V3 u, v; f32 radius, angle; };
 
-struct Ray {
-	v3 pos;
-	v3 dir;
-};
+V2 v2(f32 x);
+V2 v2(V2u v);
 
-struct Polar2 {
-	f32 r;
-	f32 theta;
-};
+V2f16 v2f16(V2 v);
 
-struct Plane {
-	v3 norm;
-	f32 dist;
-};
+V2i v2i(V2 v);
 
-struct Frustum {
-	v4 planes[6];
-};
+V3 v3(f32 x);
+V3 v3(V3f16 v);
 
-struct Orbit2 { v2 center; f32 radius, angle; };
-struct Orbit3 { v3 center; v3 u, v; f32 radius, angle; };
+V3f16 v3f16(V3 v);
+
+V4 v4(f32 x);
+V4 v4(V3 xyz, f32 w);
 
 ////////////////////////////////////////////////////////////////////////
 // Float Ops
@@ -999,20 +847,29 @@ f64 mod_trunc(f64 x, f64 m);
 NO_DEBUG f32 frac(f32 x);
 f32 frac_to(f32 x, f32 step);
 
-i8 i8_from_f32(f32 v);
-u8 u8_from_f32(f32 v);
-i16 i16_from_f32(f32 v);
-u16 u16_from_f32(f32 v);
-v2i8 v2i8_from_v2(v2 v);
-v2u8 v2u8_from_v2(v2 v);
-v2i16 v2i16_from_v2(v2 v);
-v2u16 v2u16_from_v2(v2 v);
-v3i8 v3i8_from_v3(v3 v);
+u8    pack_unorm8(f32 v);
+i8    pack_snorm8(f32 v);
+u16   pack_unorm16(f32 v);
+i16   pack_snorm16(f32 v);
+V2u8  pack_v2_unorm8(V2 v);
+V2i8  pack_v2_snorm8(V2 v);
+V2u16 pack_v2_unorm16(V2 v);
+V2i16 pack_v2_snorm16(V2 v);
+V3u8  pack_v3_unorm8(V3 v);
+V3i8  pack_v3_snorm8(V3 v);
+V3u16 pack_v3_unorm16(V3 v);
+V3i16 pack_v3_snorm16(V3 v);
 
-v4 rgba_from_u32(u32 hex);
-v3 rgb_from_u32(u32 hex);
-u32 u32_from_rgba(v4 rgba);
-u32 u32_from_rgb(v3 rgb);
+V4 rgba_from_u32(u32 hex);
+V3 rgb_from_u32(u32 hex);
+u32 u32_from_rgba(V4 rgba);
+u32 u32_from_rgb(V3 rgb);
+u32 u32_from_rgba(u32 r, u32 g, u32 b, u32 a);
+u32 u32_from_rgb(u32 r, u32 g, u32 b);
+V3 rgb_from_hsv(V3 hsv);
+V3 hsv_from_rgb(V3 rgb);
+V4 rgba_from_hsva(V4 hsva);
+V4 hsva_from_rgba(V4 rgba);
 
 ////////////////////////////////////////////////////////////////////////
 // Hash
@@ -1047,8 +904,15 @@ template<typename T> void rand_shuffle(Slice<T> data) {
 	}
 }
 template<typename T> T rand_choice(Slice<T> s) { return s[rand_u32()%s.count]; }
-v2 rand_in_disk(f32 r, f32 rad);
-v3 rand_on_sphere(f32 r, f32 rad);
+V2 rand_in_disk();
+V3 rand_in_sphere();
+
+V2 v2_rand(V2 a, V2 b);
+V2 v2_rand();
+V2 v2_rand_11();
+V3 v3_rand(V3 a, V3 b);
+V3 v3_rand();
+V3 v3_rand_11();
 
 ////////////////////////////////////////////////////////////////////////
 // Misc
@@ -1058,10 +922,11 @@ f32 safe_div0(f32 a, f32 b);
 f32 safe_div1(f32 a, f32 b);
 i32 wrap_i32(i32 min, i32 x, i32 max);
 f32 wrap_f32(f32 min, f32 x, f32 max);
-f32 lerp(f32 a, f32 t, f32 b);
-f32 lerp_clamp(f32 a, f32 t, f32 b);
-f32 unlerp(f32 a, f32 x, f32 b);
-f64 unlerp_f64(f64 a, f64 x, f64 b);
+f32 lerp(f32 a, f32 b, f32 t);
+f64 lerp_f64(f64 a, f64 b, f64 t);
+f32 lerp_clamp(f32 a, f32 b, f32 t);
+f32 unlerp(f32 a, f32 b, f32 x);
+f64 unlerp_f64(f64 a, f64 b, f64 x);
 f32 remap(f32 x, f32 old_min, f32 old_max, f32 new_min, f32 new_max);
 f32 remap(f32 x, f32 old_max, f32 new_max);
 f64 remap_f64(f64 x, f64 old_min, f64 old_max, f64 new_min, f64 new_max);
@@ -1079,340 +944,326 @@ f32 angle_delta_ccw(f32 from, f32 to);
 f32 angle_delta_longest(f32 from, f32 to);
 f32 angle_approach(f32 from, f32 to, f32 step);
 
-Polar2 cartesian_to_polar(v2 p);
-v2 polar_to_cartesian(Polar2 p);
+Polar2 cartesian_to_polar(V2 p);
+V2 polar_to_cartesian(Polar2 p);
 
-v2 orbit_pos(Orbit2 o);
-v3 orbit_pos(Orbit3 o);
+V2 orbit_pos(Orbit2 o);
+V3 orbit_pos(Orbit3 o);
 
-v3 spherical_coord(f32 r, f32 theta, f32 phi);
-v3 cylindrical_coord(f32 r, f32 theta, f32 z);
+V3 spherical_coord(f32 r, f32 theta, f32 phi);
+V3 cylindrical_coord(f32 r, f32 theta, f32 z);
 
-void plane_basis(v3 n, v3* u, v3* v);
-v3 best_fit_norm(Slice<v3> v);
-f32 plane_signed_dist(v3 p, v3 n, f32 d);
-f32 plane_signed_dist(v3 p, v3 a, v3 b, v3 c);
+void plane_basis(V3 n, V3* u, V3* v);
+V3 best_fit_norm(Slice<V3> v);
+f32 plane_signed_dist(V3 p, V3 n, f32 d);
+f32 plane_signed_dist(V3 p, V3 a, V3 b, V3 c);
 
-f32 v2_falloff(v2 p, v2 center, f32 radius, f32 max);
-f32 v3_falloff(v3 p, v3 center, f32 radius, f32 max);
+f32 v2_falloff(V2 p, V2 center, f32 radius, f32 max);
+f32 v3_falloff(V3 p, V3 center, f32 radius, f32 max);
 
-v3 v3_bezier2(v3 p0, v3 p1, v3 p2, f32 t);
-v3 v3_bezier3(v3 p0, v3 p1, v3 p2, v3 p3, f32 t);
+V3 v3_bezier2(V3 p0, V3 p1, V3 p2, f32 t);
+V3 v3_bezier3(V3 p0, V3 p1, V3 p2, V3 p3, f32 t);
 
-v2 ndc_to_screen(v2 ndc);
-v2 screen_to_ndc(v2 p);
-b32 world_to_screen(m4x4 proj_view, v3 p, v2* out, f32* out_depth = null);
-v3 screen_to_world(m4x4 inv_view_proj, v2 p, f32 ndc_z);
-Ray screen_to_ray(m4x4 inv_view_proj, v3 pos, v2 p);
-b32 ray_plane(Ray r, v3 plane_p, v3 plane_n, v3* out_hit);
-b32 screen_to_ground(m4x4 inv_view_proj, v3 pos, v2 p, f32 ground_y, v3* out_hit);
+V2 ndc_to_screen(V2 ndc);
+V2 screen_to_ndc(V2 p);
+b32 world_to_screen(M4x4 proj_view, V3 p, V2* out, f32* out_depth = null);
+V3 screen_to_world(M4x4 inv_view_proj, V2 p, f32 ndc_z);
+Ray screen_to_ray(M4x4 inv_view_proj, V3 pos, V2 p);
+b32 ray_plane(Ray r, V3 plane_p, V3 plane_n, V3* out_hit);
+b32 screen_to_ground(M4x4 inv_view_proj, V3 pos, V2 p, f32 ground_y, V3* out_hit);
 
-Frustum frustum_from_viewproj(m4x4 m);
-b32 frustum_intersects_sphere(Frustum f, v3 c, f32 r);
+Frustum frustum_from_viewproj(M4x4 m);
+b32 frustum_intersects_sphere(Frustum f, V3 c, f32 r);
 b32 frustum_intersects_aabb(Frustum f, Rng3 aabb);
 
 ////////////////////////////////////////////////////////////////////////
 // Vector2
-NO_DEBUG v2  operator+(v2 a, v2 b);
-NO_DEBUG v2  operator-(v2 a, v2 b);
-NO_DEBUG v2  operator*(v2 v, f32 scalar);
-NO_DEBUG v2  operator*(f32 scalar, v2 v);
-NO_DEBUG v2  operator/(v2 v, f32 scalar);
-NO_DEBUG v2  operator+=(v2& a, v2 b);
-NO_DEBUG v2  operator-=(v2& a, v2 b);
-NO_DEBUG v2  operator*=(v2& v, f32 scalar);
-NO_DEBUG v2  operator/=(v2& v, f32 scalar);
-NO_DEBUG b32 operator==(v2 a, v2 b);
-NO_DEBUG b32 operator!=(v2 a, v2 b);
-NO_DEBUG v2  operator-(v2 v);
+NO_DEBUG V2  operator+(V2 a, V2 b);
+NO_DEBUG V2  operator-(V2 a, V2 b);
+NO_DEBUG V2  operator*(V2 v, f32 scalar);
+NO_DEBUG V2  operator*(f32 scalar, V2 v);
+NO_DEBUG V2  operator/(V2 v, f32 scalar);
+NO_DEBUG V2  operator+=(V2& a, V2 b);
+NO_DEBUG V2  operator-=(V2& a, V2 b);
+NO_DEBUG V2  operator*=(V2& v, f32 scalar);
+NO_DEBUG V2  operator/=(V2& v, f32 scalar);
+NO_DEBUG b32 operator==(V2 a, V2 b);
+NO_DEBUG b32 operator!=(V2 a, V2 b);
+NO_DEBUG V2  operator-(V2 v);
 
-NO_DEBUG b32 operator==(v2u a, v2u b);
-NO_DEBUG b32 operator!=(v2u a, v2u b);
+NO_DEBUG b32 operator==(V2u a, V2u b);
+NO_DEBUG b32 operator!=(V2u a, V2u b);
 
-const v2 v2_up    = v2(0,1);
-const v2 v2_down  = v2(0,-1);
-const v2 v2_left  = v2(-1,0);
-const v2 v2_right = v2(1,0);
+const V2 v2_up    = {0,1};
+const V2 v2_down  = {0,-1};
+const V2 v2_left  = {-1,0};
+const V2 v2_right = {1,0};
 
-NO_DEBUG v2i v2i_of_v2(v2 v);
-NO_DEBUG v2  v2_of_v3(v3 v);
-NO_DEBUG v2  v2_of_v4(v4 v);
-NO_DEBUG v3  v2_to_v3(v2 v, f32 a);
-NO_DEBUG v4  v2_to_v4(v2 v, f32 a, f32 b);
-NO_DEBUG v2  v2_of_v2i(v2i v);
-NO_DEBUG v2  v2_of_v2u(v2u v);
-NO_DEBUG v2  v2_abs(v2 v);
-NO_DEBUG v2  v2_min(v2 a, v2 b);
-NO_DEBUG v2  v2_max(v2 a, v2 b);
-NO_DEBUG v2  v2_clamp(v2 min, v2 v, v2 max);
-NO_DEBUG v2  v2_sign(v2 v);
-NO_DEBUG v2  v2_invert(v2 v);
-NO_DEBUG v2b v2_greater(v2 a, v2 b);
-NO_DEBUG v2b v2_less(v2 a, v2 b);
-NO_DEBUG b32 v2_greater_all(v2 a, v2 b);
-NO_DEBUG b32 v2_less_all(v2 a, v2 b);
-NO_DEBUG b32 v2_greater_any(v2 a, v2 b);
-NO_DEBUG b32 v2_less_any(v2 a, v2 b);
-NO_DEBUG v2  v2_rand(v2 a, v2 b);
-NO_DEBUG v2  v2_swizzle(v2 v, u32 x, u32 y);
-NO_DEBUG v3  v2_swizzle(v2 v, u32 x, u32 y, u32 z);
+NO_DEBUG V2  v2_abs(V2 v);
+NO_DEBUG V2  v2_min(V2 a, V2 b);
+NO_DEBUG V2  v2_max(V2 a, V2 b);
+NO_DEBUG V2  v2_clamp(V2 min, V2 v, V2 max);
+NO_DEBUG V2  v2_sign(V2 v);
+NO_DEBUG V2  v2_invert(V2 v);
+NO_DEBUG V2b v2_greater(V2 a, V2 b);
+NO_DEBUG V2b v2_less(V2 a, V2 b);
+NO_DEBUG b32 v2_greater_all(V2 a, V2 b);
+NO_DEBUG b32 v2_less_all(V2 a, V2 b);
+NO_DEBUG b32 v2_greater_any(V2 a, V2 b);
+NO_DEBUG b32 v2_less_any(V2 a, V2 b);
+NO_DEBUG V2  v2_swizzle(V2 v, u32 x, u32 y);
+NO_DEBUG V3  v2_swizzle(V2 v, u32 x, u32 y, u32 z);
 
-NO_DEBUG f32 v2_len(v2 v);
-NO_DEBUG f32 v2_len_sqr(v2 v);
-NO_DEBUG v2  v2_norm(v2 v);
-NO_DEBUG f32 v2_distance(v2 a, v2 b);
-NO_DEBUG f32 v2_distance_sqr(v2 a, v2 b);
-NO_DEBUG f32 v2_dot(v2 a, v2 b);
-NO_DEBUG f32 v2_cross(v2 a, v2 b);
-NO_DEBUG v2  v2_lerp(v2 a, f32 t, v2 b);
-NO_DEBUG v2  v2_hadamard(v2 a, v2 b);
-NO_DEBUG v2  v2_hadamard_div(v2 a, v2 b);
-NO_DEBUG v2  v2_project(v2 v, v2 dir);
-NO_DEBUG v2  v2_project_on_unit(v2 v, v2 dir);
-NO_DEBUG f32 v2_project_len(v2 v, v2 dir);
-NO_DEBUG v2  v2_reject(v2 v, v2 dir);
-NO_DEBUG v2  v2_reject_on_unit(v2 v, v2 dir);
-NO_DEBUG v2  v2_reflect(v2 v, v2 norm);
-NO_DEBUG f32 v2_angle(v2 a, v2 b);
-NO_DEBUG f32 v2_angle(v2 v);
-NO_DEBUG v2  v2_from_angle(f32 rad);
+NO_DEBUG f32 v2_len(V2 v);
+NO_DEBUG f32 v2_len_sqr(V2 v);
+NO_DEBUG V2  v2_norm(V2 v);
+NO_DEBUG f32 v2_dist(V2 a, V2 b);
+NO_DEBUG f32 v2_dist_sqr(V2 a, V2 b);
+NO_DEBUG f32 v2_dot(V2 a, V2 b);
+NO_DEBUG f32 v2_cross(V2 a, V2 b);
+NO_DEBUG V2  v2_lerp(V2 a, V2 b, f32 t);
+NO_DEBUG V2  v2_hadamard(V2 a, V2 b);
+NO_DEBUG V2  v2_hadamard_div(V2 a, V2 b);
+NO_DEBUG V2  v2_project(V2 v, V2 dir);
+NO_DEBUG V2  v2_project_on_unit(V2 v, V2 dir);
+NO_DEBUG f32 v2_project_len(V2 v, V2 dir);
+NO_DEBUG V2  v2_reject(V2 v, V2 dir);
+NO_DEBUG V2  v2_reject_on_unit(V2 v, V2 dir);
+NO_DEBUG V2  v2_reflect(V2 v, V2 norm);
+NO_DEBUG f32 v2_angle(V2 a, V2 b);
+NO_DEBUG f32 v2_angle(V2 v);
+NO_DEBUG V2  v2_from_angle(f32 rad);
 
-v2 v2_approach(v2 current, v2 target, f32 step);
-v2 v2_clamp_len(f32 min, v2 v, f32 max);
-v2 v2_bounce(v2 v, v2 normal, f32 restitution);
+V2 v2_approach(V2 current, V2 target, f32 step);
+V2 v2_clamp_len(f32 min, V2 v, f32 max);
+V2 v2_bounce(V2 v, V2 normal, f32 restitution);
 
-NO_DEBUG v2  v2_flip_y(v2 v);
-NO_DEBUG v2  v2_remap_01_to_11(v2 pos, v2 range);
-NO_DEBUG f32 v2_line_angle(v2 start, v2 end);
-NO_DEBUG v2  v2_cw90(v2 v);
-NO_DEBUG v2  v2_ccw90(v2 v);
-NO_DEBUG v2  v2_rotate(v2 v, f32 sine, f32 cosine);
-NO_DEBUG v2  v2_rotate(v2 v, f32 rad);
-NO_DEBUG v2  v2_rotate_around(v2 v, v2 pivot, f32 rad);
+NO_DEBUG V2  v2_flip_y(V2 v);
+NO_DEBUG V2  v2_remap_01_to_11(V2 pos, V2 range);
+NO_DEBUG f32 v2_line_angle(V2 start, V2 end);
+NO_DEBUG V2  v2_cw90(V2 v);
+NO_DEBUG V2  v2_ccw90(V2 v);
+NO_DEBUG V2  v2_rotate(V2 v, f32 sine, f32 cosine);
+NO_DEBUG V2  v2_rotate(V2 v, f32 rad);
+NO_DEBUG V2  v2_rotate_around(V2 v, V2 pivot, f32 rad);
 
 ////////////////////////////////////////////////////////////////////////
 // Vector3
-NO_DEBUG v3  operator+(v3 a, v3 b);
-NO_DEBUG v3  operator-(v3 a, v3 b);
-NO_DEBUG v3  operator*(v3 v, f32 scalar);
-NO_DEBUG v3  operator*(f32 scalar, v3 v);
-NO_DEBUG v3  operator/(v3 v, f32 scalar);
-NO_DEBUG v3  operator+=(v3& a, v3 b);
-NO_DEBUG v3  operator-=(v3& a, v3 b);
-NO_DEBUG v3  operator*=(v3& v, f32 scalar);
-NO_DEBUG v3  operator/=(v3& v, f32 scalar);
-NO_DEBUG b32 operator==(v3 a, v3 b);
-NO_DEBUG b32 operator!=(v3 a, v3 b);
-NO_DEBUG v3  operator-(v3 v);
+NO_DEBUG V3  operator+(V3 a, V3 b);
+NO_DEBUG V3  operator-(V3 a, V3 b);
+NO_DEBUG V3  operator*(V3 v, f32 scalar);
+NO_DEBUG V3  operator*(f32 scalar, V3 v);
+NO_DEBUG V3  operator/(V3 v, f32 scalar);
+NO_DEBUG V3  operator+=(V3& a, V3 b);
+NO_DEBUG V3  operator-=(V3& a, V3 b);
+NO_DEBUG V3  operator*=(V3& v, f32 scalar);
+NO_DEBUG V3  operator/=(V3& v, f32 scalar);
+NO_DEBUG b32 operator==(V3 a, V3 b);
+NO_DEBUG b32 operator!=(V3 a, V3 b);
+NO_DEBUG V3  operator-(V3 v);
 
-NO_DEBUG b32 operator==(v3u a, v3u b);
+NO_DEBUG b32 operator==(V3u a, V3u b);
 
-const v3 v3_up      = v3(0,1,0);
-const v3 v3_down    = v3(0,-1,0);
-const v3 v3_left    = v3(-1,0,0);
-const v3 v3_right   = v3(1,0,0);
-const v3 v3_forward = v3(0,0,1);
-const v3 v3_back    = v3(0,0,-1);
+const V3 v3_up      = {0,1,0};
+const V3 v3_down    = {0,-1,0};
+const V3 v3_left    = {-1,0,0};
+const V3 v3_right   = {1,0,0};
+const V3 v3_forward = {0,0,1};
+const V3 v3_back    = {0,0,-1};
 
-NO_DEBUG v3  v3_abs(v3 v);
-NO_DEBUG v3  v3_min(v3 a, v3 b);
-NO_DEBUG v3  v3_max(v3 a, v3 b);
-NO_DEBUG v3  v3_clamp(v3 min, v3 v, v3 max);
-NO_DEBUG v3  v3_sign(v3 v);
-NO_DEBUG v3  v3_invert(v3 v);
-NO_DEBUG b32 v3_equal(v3 a, v3 b);
-NO_DEBUG v3b v3_greater(v3 a, v3 b);
-NO_DEBUG v3b v3_less(v3 a, v3 b);
-NO_DEBUG b32 v3_greater_all(v3 a, v3 b);
-NO_DEBUG b32 v3_less_all(v3 a, v3 b);
-NO_DEBUG b32 v3_greater_any(v3 a, v3 b);
-NO_DEBUG b32 v3_less_any(v3 a, v3 b);
-NO_DEBUG v3  v3_rand(v3 a, v3 b);
-NO_DEBUG v2  v3_swizzle(v3 v, u32 x, u32 y);
-NO_DEBUG v3  v3_swizzle(v3 v, u32 x, u32 y, u32 z);
+NO_DEBUG V3  v3_abs(V3 v);
+NO_DEBUG V3  v3_min(V3 a, V3 b);
+NO_DEBUG V3  v3_max(V3 a, V3 b);
+NO_DEBUG V3  v3_clamp(V3 min, V3 v, V3 max);
+NO_DEBUG V3  v3_sign(V3 v);
+NO_DEBUG V3  v3_invert(V3 v);
+NO_DEBUG b32 v3_equal(V3 a, V3 b);
+NO_DEBUG V3b v3_greater(V3 a, V3 b);
+NO_DEBUG V3b v3_less(V3 a, V3 b);
+NO_DEBUG b32 v3_greater_all(V3 a, V3 b);
+NO_DEBUG b32 v3_less_all(V3 a, V3 b);
+NO_DEBUG b32 v3_greater_any(V3 a, V3 b);
+NO_DEBUG b32 v3_less_any(V3 a, V3 b);
+NO_DEBUG V2  v3_swizzle(V3 v, u32 x, u32 y);
+NO_DEBUG V3  v3_swizzle(V3 v, u32 x, u32 y, u32 z);
 
-NO_DEBUG f32 v3_len(v3 v);
-NO_DEBUG f32 v3_len_sqr(v3 v);
-NO_DEBUG v3  v3_norm(v3 v);
-NO_DEBUG f32 v3_distance(v3 a, v3 b);
-NO_DEBUG f32 v3_distance_sqr(v3 a, v3 b);
-NO_DEBUG f32 v3_dot(v3 a, v3 b);
-NO_DEBUG v3  v3_cross(v3 a, v3 b);
-NO_DEBUG v3  v3_lerp(v3 a, f32 t, v3 b);
-NO_DEBUG v3  v3_hadamard(v3 a, v3 b);
-NO_DEBUG v3  v3_hadamard_div(v3 a, v3 b);
-NO_DEBUG v3  v3_project(v3 a, v3 b);
-NO_DEBUG v3  v3_project_on_norm(v3 a, v3 b);
-NO_DEBUG f32 v3_len_projection(v3 a, v3 b);
-NO_DEBUG v3  v3_reject(v3 a, v3 b);
-NO_DEBUG v3  v3_reject_on_norm(v3 a, v3 b);
-NO_DEBUG v3  v3_reflect(v3 v, v3 normal);
-NO_DEBUG f32 v3_angle(v3 a, v3 b);
+NO_DEBUG f32 v3_len(V3 v);
+NO_DEBUG f32 v3_len_sqr(V3 v);
+NO_DEBUG V3  v3_norm(V3 v);
+NO_DEBUG f32 v3_dist(V3 a, V3 b);
+NO_DEBUG f32 v3_dist_sqr(V3 a, V3 b);
+NO_DEBUG f32 v3_dot(V3 a, V3 b);
+NO_DEBUG V3  v3_cross(V3 a, V3 b);
+NO_DEBUG V3  v3_lerp(V3 a, V3 b, f32 t);
+NO_DEBUG V3  v3_hadamard(V3 a, V3 b);
+NO_DEBUG V3  v3_hadamard_div(V3 a, V3 b);
+NO_DEBUG V3  v3_project(V3 a, V3 b);
+NO_DEBUG V3  v3_project_on_norm(V3 a, V3 b);
+NO_DEBUG f32 v3_len_projection(V3 a, V3 b);
+NO_DEBUG V3  v3_reject(V3 a, V3 b);
+NO_DEBUG V3  v3_reject_on_norm(V3 a, V3 b);
+NO_DEBUG V3  v3_reflect(V3 v, V3 normal);
+NO_DEBUG f32 v3_angle(V3 a, V3 b);
 
-v3 v3_approach(v3 current, v3 target, f32 step);
-v3 v3_clamp_len(f32 min, v3 v, f32 max);
-v3 v3_bounce(v3 v, v3 normal, f32 restitution);
+V3 v3_approach(V3 current, V3 target, f32 step);
+V3 v3_clamp_len(f32 min, V3 v, f32 max);
+V3 v3_bounce(V3 v, V3 normal, f32 restitution);
 
-NO_DEBUG v3 v3_pos_of_mat4(m4x4 mat);
-NO_DEBUG v3 v3_rotate_x(v3 v, f32 rad);
-NO_DEBUG v3 v3_rotate_y(v3 v, f32 rad);
-NO_DEBUG v3 v3_rotate_z(v3 v, f32 rad);
-v3 v3_rotate_around_pivot(v3 pos, v3 pivot, v4 q);
+NO_DEBUG V3 v3_pos_from_mat4(M4x4 mat);
+NO_DEBUG V3 v3_rotate_x(V3 v, f32 rad);
+NO_DEBUG V3 v3_rotate_y(V3 v, f32 rad);
+NO_DEBUG V3 v3_rotate_z(V3 v, f32 rad);
+V3 v3_rotate_around_pivot(V3 pos, V3 pivot, V4 q);
 
-v3 v3_barycentric(v3 p, v3 a, v3 b, v3 c);
-v3 v3_perpendicular(v3 v);
-v3 v3_rotate_around_axis(v3 v, v3 axis, f32 rad);
-v3 v3_refract(v3 v, v3 n, f32 r);
+V3 v3_barycentric(V3 p, V3 a, V3 b, V3 c);
+V3 v3_perpendicular(V3 v);
+V3 v3_rotate_around_axis(V3 v, V3 axis, f32 rad);
+V3 v3_refract(V3 v, V3 n, f32 r);
 
 ////////////////////////////////////////////////////////////////////////
 // Vector4
 
-NO_DEBUG v4  operator+(v4 a, v4 b);
-NO_DEBUG v4  operator-(v4 a, v4 b);
-NO_DEBUG v4  operator*(v4 v, f32 scalar);
-NO_DEBUG v4  operator*(f32 scalar, v4 v);
-NO_DEBUG v4  operator/(v4 v, f32 scalar);
-NO_DEBUG v4  operator+=(v4& a, v4 b);
-NO_DEBUG v4  operator-=(v4& a, v4 b);
-NO_DEBUG v4  operator*=(v4& v, f32 scalar);
-NO_DEBUG v4  operator/=(v4& v, f32 scalar);
-NO_DEBUG v4  operator-(v4 v);
+NO_DEBUG V4  operator+(V4 a, V4 b);
+NO_DEBUG V4  operator-(V4 a, V4 b);
+NO_DEBUG V4  operator*(V4 v, f32 scalar);
+NO_DEBUG V4  operator*(f32 scalar, V4 v);
+NO_DEBUG V4  operator/(V4 v, f32 scalar);
+NO_DEBUG V4  operator+=(V4& a, V4 b);
+NO_DEBUG V4  operator-=(V4& a, V4 b);
+NO_DEBUG V4  operator*=(V4& v, f32 scalar);
+NO_DEBUG V4  operator/=(V4& v, f32 scalar);
+NO_DEBUG V4  operator-(V4 v);
 
-NO_DEBUG v4  v4_abs(v4 v);
-NO_DEBUG v4  v4_set_w(v4 v, f32 w);
-NO_DEBUG v4  v4_min(v4 a, v4 b);
-NO_DEBUG v4  v4_max(v4 a, v4 b);
-NO_DEBUG v4  v4_invert(v4 v);
-NO_DEBUG b32 v4_equal(v4 a, v4 b);
+NO_DEBUG V4  v4_abs(V4 v);
+NO_DEBUG V4  v4_set_w(V4 v, f32 w);
+NO_DEBUG V4  v4_min(V4 a, V4 b);
+NO_DEBUG V4  v4_max(V4 a, V4 b);
+NO_DEBUG V4  v4_invert(V4 v);
+NO_DEBUG b32 v4_equal(V4 a, V4 b);
 
-NO_DEBUG f32 v4_len(v4 v);
-NO_DEBUG f32 v4_len_sqr(v4 v);
-NO_DEBUG v4  v4_norm(v4 v);
-NO_DEBUG f32 v4_distance(v4 a, v4 b);
-NO_DEBUG f32 v4_distance_sqr(v4 a, v4 b);
-NO_DEBUG f32 v4_dot(v4 v);
-NO_DEBUG v4  v4_lerp(v4 a, f32 t, v4 b);
-NO_DEBUG v4  v4_hadamard(v4 a, v4 b);
+NO_DEBUG f32 v4_len(V4 v);
+NO_DEBUG f32 v4_len_sqr(V4 v);
+NO_DEBUG V4  v4_norm(V4 v);
+NO_DEBUG f32 v4_dist(V4 a, V4 b);
+NO_DEBUG f32 v4_dist_sqr(V4 a, V4 b);
+NO_DEBUG f32 v4_dot(V4 v);
+NO_DEBUG V4  v4_lerp(V4 a, V4 b, f32 t);
+NO_DEBUG V4  v4_hadamard(V4 a, V4 b);
 
 Transform transform_mul(Transform a, Transform b);
-v3 transform_point(Transform t, v3 p);
-v3 transform_inverse_point(Transform t, v3 p);
-v3 transform_direction(Transform t, v3 v);
+V3 transform_point(Transform t, V3 p);
+V3 transform_inverse_point(Transform t, V3 p);
+V3 transform_direction(Transform t, V3 v);
 
 ////////////////////////////////////////////////////////////////////////
 // Quatornion
-const v4 quat_identity = v4(0, 0, 0, 1);
-v3 quat_forward(v4 q);
-v3 quat_back(v4 q);
-v3 quat_right(v4 q);
-v3 quat_up(v4 q);
-v4 quat_conjugate(v4 q);
-v4 quat_inverse(v4 q);
-v4 quat_axis_angle(v3 axis, f32 rad);
-v3 quat_rotate(v4 q, v3 v);
-v4 quat_mul(v4 a, v4 b);
-f32 quat_angle(v4 a, v4 b);
-v4 quat_slerp(v4 a, f32 t, v4 b);
-v4 quat_nlerp(v4 a, f32 t, v4 b);
-v4 quat_rotate_towards(v4 a, v4 b, f32 max_rad);
-v4 quat_from_to(v3 a, v3 b);
-v4 quat_from_euler(v3 e);
-v4 quat_look_rotation(v3 dir, v3 up);
-v3 quat_rotate_point(v4 q, v3 point, v3 pivot);
+const V4 quat_identity = {0, 0, 0, 1};
+V3 quat_forward(V4 q);
+V3 quat_back(V4 q);
+V3 quat_right(V4 q);
+V3 quat_up(V4 q);
+V4 quat_conjugate(V4 q);
+V4 quat_inverse(V4 q);
+V4 quat_axis_angle(V3 axis, f32 rad);
+V3 quat_rotate(V4 q, V3 v);
+V4 quat_mul(V4 a, V4 b);
+f32 quat_angle(V4 a, V4 b);
+V4 quat_slerp(V4 a, V4 b, f32 t);
+V4 quat_nlerp(V4 a, V4 b, f32 t);
+V4 quat_rotate_towards(V4 a, V4 b, f32 max_rad);
+V4 quat_from_to(V3 a, V3 b);
+V4 quat_from_euler(V3 e);
+V4 quat_look_rotation(V3 dir, V3 up);
+V3 quat_rotate_point(V4 q, V3 point, V3 pivot);
 
 ////////////////////////////////////////////////////////////////////////
-// m2x2
-m2x2 operator*(m2x2 a, m2x2 b);
-m2x2& operator*=(m2x2& a, m2x2 b);
-v2 operator*(m2x2 mat, v2 v);
-m2x2 m2x2_identity();
-m2x2 m2x2_rotate(f32 rad);
-m2x2 m2x2_scale(v2 scale);
-m2x2 m2x2_inverse(m2x2 m);
-m2x2 m2x2_scale_all_elements(m2x2 mat, f32 scale);
+// M2x2
+M2x2 operator*(M2x2 a, M2x2 b);
+M2x2& operator*=(M2x2& a, M2x2 b);
+V2 operator*(M2x2 mat, V2 v);
+M2x2 m2x2_identity();
+M2x2 m2x2_rotate(f32 rad);
+M2x2 m2x2_scale(V2 scale);
+M2x2 m2x2_inverse(M2x2 m);
+M2x2 m2x2_scale_all_elements(M2x2 mat, f32 scale);
 
 ////////////////////////////////////////////////////////////////////////
-// m3x2
-m3x2 operator*(m3x2 a, m3x2 b);
-m3x2& operator*=(m3x2 a, m3x2 b);
-v2 operator*(m3x2 mat, v2 v);
-
-m3x2 m3x2_identity();
-m3x2 m3x2_translate(v2 pos);
-m3x2 m3x2_scale(v2 scale);
-m3x2 m3x2_rotate(f32 rad);
-m3x2 m3x2_transform(v2 pos, v2 scale, f32 rad);
-
-////////////////////////////////////////////////////////////////////////
-// m3x3
-m3x3 operator*(m3x3 a, m3x3 b);
-m3x3& operator*=(m3x3& a, m3x3 b);
-v3 operator*(m3x3 mat, v3 vec);
-
-m3x3 m3x3_identity();
-m3x3 m3x3_translate(v2 pos);
-m3x3 m3x3_scale(v2 scale);
-m3x3 m3x3_rotate(f32 rad);
-m3x3 m3x3_inverse(m3x3 m);
-m3x3 m3x3_scale_all_elements(m3x3 m, f32 scale);
+// M3x2
+M3x2 operator*(M3x2 a, M3x2 b);
+M3x2& operator*=(M3x2 a, M3x2 b);
+V2 operator*(M3x2 mat, V2 v);
+M3x2 m3x2_identity();
+M3x2 m3x2_translate(V2 pos);
+M3x2 m3x2_scale(V2 scale);
+M3x2 m3x2_rotate(f32 rad);
+M3x2 m3x2_transform(V2 pos, V2 scale, f32 rad);
 
 ////////////////////////////////////////////////////////////////////////
-// m4x3
-m4x3 operator*(m4x3 a, m4x3 b);
-m4x3& operator*=(m4x3& a, m4x3 b);
-v3 operator*(m4x3 mat, v3 v);
-m4x3 m4x3_identity();
-m4x3 m4x3_translate(v3 pos);
-m4x3 m4x3_scale(v3 scale);
-m4x3 m4x3_scale_translate(v3 scale, v3 pos);
-m4x3 m4x3_transform(v3 scale, v3 pos, v4 q);
-m4x3 m4x3_from_quat(v4 q);
+// M3x3
+M3x3 operator*(M3x3 a, M3x3 b);
+M3x3& operator*=(M3x3& a, M3x3 b);
+V3 operator*(M3x3 mat, V3 vec);
+M3x3 m3x3_identity();
+M3x3 m3x3_translate(V2 pos);
+M3x3 m3x3_scale(V2 scale);
+M3x3 m3x3_rotate(f32 rad);
+M3x3 m3x3_inverse(M3x3 m);
+M3x3 m3x3_scale_all_elements(M3x3 m, f32 scale);
 
 ////////////////////////////////////////////////////////////////////////
-// m4x4
-v3 m4x4_view_forward(m4x4 matrix);
-v3 m4x4_view_backward(m4x4 matrix);
-v3 m4x4_view_up(m4x4 matrix);
-v3 m4x4_view_down(m4x4 matrix);
-v3 m4x4_view_right(m4x4 matrix);
-v3 m4x4_view_left(m4x4 matrix);
+// M4x3
+M4x3 operator*(M4x3 a, M4x3 b);
+M4x3& operator*=(M4x3& a, M4x3 b);
+V3 operator*(M4x3 mat, V3 v);
+M4x3 m4x3_identity();
+M4x3 m4x3_translate(V3 pos);
+M4x3 m4x3_scale(V3 scale);
+M4x3 m4x3_scale_translate(V3 scale, V3 pos);
+M4x3 m4x3_transform(V3 scale, V3 pos, V4 q);
+M4x3 m4x3_from_quat(V4 q);
 
-m4x4 operator*(m4x4 a, m4x4 b);
-m4x4& operator*=(m4x4& a, m4x4 b);
-v4 operator*(m4x4 mat, v4 v);
-v3 operator*(m4x4 mat, v3 v);
-
-const m4x4 m4x4_identity = {
+////////////////////////////////////////////////////////////////////////
+// M4x4
+const M4x4 m4x4_identity = {
 	1,0,0,0,
 	0,1,0,0,
 	0,0,1,0,
 	0,0,0,1
 };
-m4x4 m4x4_translate(v3 pos);
-m4x4 m4x4_scale(v3 scale);
-m4x4 m4x4_scale_translate(v3 scale, v3 pos);
-m4x4 m4x4_transform(v3 pos, v3 scale, v4 q);
-m4x4 m4x4_transform(Transform trans);
-m4x4 m4x4_mul_scalar(m4x4 mat, f32 scale);
-m4x4 m4x4_rotate_x(f32 rad);
-m4x4 m4x4_rotate_y(f32 rad);
-m4x4 m4x4_rotate_z(f32 rad);
-m4x4 m4x4_rotate_around_axis(v3 axis, f32 rad);
-m4x4 m4x4_orthographic(f32 left, f32 right, f32 bottom, f32 top, f32 near, f32 far);
-m4x4 m4x4_orthographic_inverse(f32 left, f32 right, f32 bottom, f32 top, f32 near, f32 far);
-m4x4 m4x4_perspective(f32 fov_radians, f32 aspect_ratio, f32 near, f32 far);
-m4x4 m4x4_perspective_inverse(f32 fov_rad, f32 aspect, f32 near, f32 far);
-m4x4 m4x4_look_at(v3 pos, v3 target, v3 up = v3_up);
-m4x4 m4x4_look_at_inverse(v3 pos, v3 target, v3 up = v3_up);
-m4x4 m4x4_transpose(m4x4 matrix);
-m4x4 m4x4_inverse(m4x4 matrix);
-m4x4 m4x4_from_quat(v4 q);
-m4x4 m4x4_from_euler(v3 e);
-m4x4 m4x4_from_m4x3(m4x3 m);
-m4x4 m4x4_inverse_rigid(m4x4 m);
+V3 m4x4_view_forward(M4x4 matrix);
+V3 m4x4_view_backward(M4x4 matrix);
+V3 m4x4_view_up(M4x4 matrix);
+V3 m4x4_view_down(M4x4 matrix);
+V3 m4x4_view_right(M4x4 matrix);
+V3 m4x4_view_left(M4x4 matrix);
 
-////////////////////////////////////////////////////////////////////////
-// Range Ops
+M4x4 operator*(M4x4 a, M4x4 b);
+M4x4& operator*=(M4x4& a, M4x4 b);
+V4 operator*(M4x4 mat, V4 v);
+V3 operator*(M4x4 mat, V3 v);
+
+M4x4 m4x4_translate(V3 pos);
+M4x4 m4x4_scale(V3 scale);
+M4x4 m4x4_scale_translate(V3 scale, V3 pos);
+M4x4 m4x4_transform(V3 pos, V3 scale, V4 q);
+M4x4 m4x4_transform(Transform trans);
+M4x4 m4x4_mul_scalar(M4x4 mat, f32 scale);
+M4x4 m4x4_rotate_x(f32 rad);
+M4x4 m4x4_rotate_y(f32 rad);
+M4x4 m4x4_rotate_z(f32 rad);
+M4x4 m4x4_rotate_around_axis(V3 axis, f32 rad);
+M4x4 m4x4_orthographic(f32 left, f32 right, f32 bottom, f32 top, f32 near, f32 far);
+M4x4 m4x4_orthographic_inverse(f32 left, f32 right, f32 bottom, f32 top, f32 near, f32 far);
+M4x4 m4x4_perspective(f32 fov_radians, f32 aspect_ratio, f32 near, f32 far);
+M4x4 m4x4_perspective_inverse(f32 fov_rad, f32 aspect, f32 near, f32 far);
+M4x4 m4x4_look_at(V3 pos, V3 target, V3 up = v3_up);
+M4x4 m4x4_look_at_inverse(V3 pos, V3 target, V3 up = v3_up);
+M4x4 m4x4_transpose(M4x4 matrix);
+M4x4 m4x4_inverse(M4x4 matrix);
+M4x4 m4x4_from_quat(V4 q);
+M4x4 m4x4_from_euler(V3 e);
+M4x4 m4x4_from_m4x3(M4x3 m);
+M4x4 m4x4_inverse_rigid(M4x4 m);
 
 ///////////////////////////////////
 // Dim1
@@ -1467,31 +1318,30 @@ f32 rng2u_height(Rng2u r);
 
 f32 rng2_width(Rng2 r);
 f32 rng2_height(Rng2 r);
-v2 rng2_top_right(Rng2 r);
-v2 rng2_bottom_left(Rng2 r);
+V2 rng2_top_right(Rng2 r);
+V2 rng2_bottom_left(Rng2 r);
 
-Rng2 rng2_shift(Rng2 r, v2 x);
-Rng2 rng2_pad(Rng2 r, f32 x);
-Rng2 rng2_pad(Rng2 r, v2 x);
-v2 rng2_center(Rng2 r);
-b32 rng2_contains(Rng2 r, v2 x);
-v2 rng2_dim(Rng2 r);
+Rng2 rng2_shift(Rng2 r, V2 x);
+Rng2 rng2_pad(Rng2 r, V2 x);
+V2 rng2_center(Rng2 r);
+b32 rng2_contains(Rng2 r, V2 x);
+V2 rng2_dim(Rng2 r);
 Rng2 rng2_union(Rng2 a, Rng2 b);
 Rng2 rng2_intersection(Rng2 a, Rng2 b);
 b32 rng2_intersect(Rng2 a, Rng2 b);
-v2 rng2_clamp(Rng2 r, v2 x);
+V2 rng2_clamp(Rng2 r, V2 x);
 Rng1 rng2_rng_x(Rng2 r);
 Rng1 rng2_rng_y(Rng2 r);
 
-Rng2 rng2_lerp(Rng2 a, f32 t, Rng2 b);
-v2 rng2_remap(v2 p, Rng2 from, Rng2 to);
-v2 rng2_remap(v2 p, v2 from, Rng2 to);
-Rng2 rng2_remap_rng(Rng2 r, Rng2 from, Rng2 to);
-Rng2 rng2_remap_rng(Rng2 r, v2 from, Rng2 to);
-Rng2 rng2_make(v2 min, v2 size);             
-Rng2 rng2_make_centered(v2 pos, v2 halfdim); 
-Rng2 rng2_scale_centered(Rng2 r, v2 scale);  
-Rng2 rng2_scale(Rng2 r, v2 scale);           
+Rng2 rng2_lerp(Rng2 a, Rng2 b, f32 t);
+V2 rng2_remap(V2 p, Rng2 from, Rng2 to);
+V2 rng2_remap(V2 p, V2 from, Rng2 to);
+Rng2 rng2_remap(Rng2 r, Rng2 from, Rng2 to);
+Rng2 rng2_remap(Rng2 r, V2 from, Rng2 to);
+Rng2 rng2_make(V2 min, V2 size);             
+Rng2 rng2_make_centered(V2 pos, V2 halfdim); 
+Rng2 rng2_scale_centered(Rng2 r, V2 scale);  
+Rng2 rng2_scale(Rng2 r, V2 scale);           
 Rng2 rng2_subrng_x(Rng2 r, Rng1 x);
 Rng2 rng2_subrng_y(Rng2 r, Rng1 y);
 Rng2 rng2_subrng_x01(Rng2 r, Rng1 sub);
@@ -1505,7 +1355,7 @@ void rng2_split_y(Rng2 r, f32 t, Rng2* top, Rng2* bottom);
 Rng2 rng2_col(Rng2 r, i32 idx, i32 count);
 Rng2 rng2_row(Rng2 r, i32 idx, i32 count);
 Rng2 rng2_grid_cell(Rng2 r, i32 row, i32 col, i32 rows, i32 cols);
-Rng2 rng2_align_dim_at_center(Rng2 r, v2 size);
+Rng2 rng2_align_dim_at_center(Rng2 r, V2 size);
 Rng2 rng2_aspect_fit(Rng2 r, Rng2 fit);
 Rng2 rng2_top(Rng2 r, f32 height);
 Rng2 rng2_bottom(Rng2 r, f32 height);
@@ -1514,25 +1364,24 @@ Rng2 rng2_right(Rng2 r, f32 width);
 
 ///////////////////////////////////
 // Dim3
-Rng3 rng3_shift(Rng3 r, v3 x);
+Rng3 rng3_shift(Rng3 r, V3 x);
 Rng3 rng3_pad(Rng3 r, f32 x);
-v3 rng3_center(Rng3 r);
-b32 rng3_contains(Rng3 r, v3 x);
-v3 rng3_dim(Rng3 r);
+V3 rng3_center(Rng3 r);
+b32 rng3_contains(Rng3 r, V3 x);
+V3 rng3_dim(Rng3 r);
 Rng3 rng3_union(Rng3 a, Rng3 b);
 Rng3 rng3_intersection(Rng3 a, Rng3 b);
-v3 rng3_clamp(Rng3 r, v3 x);
+V3 rng3_clamp(Rng3 r, V3 x);
 
-Rng3 rng3_make(v3 min, v3 size);
-Rng3 rng3_make_centered(v3 pos, v3 halfdim);
-Rng3 rng3_scale_centered(Rng3 r, f32 scale);
-Rng3 rng3_scale_centered(Rng3 r, v3 scale);
+Rng3 rng3_make(V3 min, V3 size);
+Rng3 rng3_make_centered(V3 pos, V3 halfdim);
+Rng3 rng3_scale_centered(Rng3 r, V3 scale);
 Rng3 rng3_scale(Rng3 r, f32 scale);
-Rng3 rng3_scale(Rng3 r, v3 scale);
+Rng3 rng3_scale(Rng3 r, V3 scale);
 f32 rng3_radius(Rng3 r);
 Rng3 rng3_empty();
-void rng3_push(Rng3& r, v3 p);
-Rng3 rng3_transform(Rng3 r, m4x4 m);
+void rng3_push(Rng3& r, V3 p);
+Rng3 rng3_transform(Rng3 r, M4x4 m);
 
 ////////////////////////////////////////////////////////////////////////
 // Ease
@@ -1582,7 +1431,7 @@ f32 ease_bounce_in_out(f32 t);
 ////////////////////////////////////////////////////////////////////////
 // @Mem
 const u32 MEM_DEFAULT_ALIGNMENT = sizeof(void*);
-const u32 ARENA_DEFAULT_RESERVE_SIZE = MB(512);
+const u32 ARENA_DEFAULT_RESERVE_SIZE = MB(64);
 const u32 ARENA_DEFAULT_COMMIT_SIZE  = KB(4);
 const u32 MEM_ALLOC_HEADER_GUARD   = 0xA110C8;
 const u32 MEM_DEALLOC_HEADER_GUARD = 0xDE1E7E;
@@ -1817,7 +1666,6 @@ struct TCTX {
 };
 
 void tctx_init();
-u32 tctx_id();
 
 ////////////////////////////////////////////////////////////////////////
 // @Str
@@ -1917,10 +1765,10 @@ String str_chop(String str, u64 amt);
 
 ////////////////////////////////////////////////////////////////////////
 // String Formatting & Copying
-String push_str_cat(Allocator arena, String s1, String s2);
-String push_str_copy(Allocator arena, String s);
-String push_strfv(Allocator arena, String fmt, VaList args);
-String push_strf(Allocator arena, String fmt, ...);
+String str_cat(Allocator arena, String s1, String s2);
+String str_copy(Allocator arena, String s);
+String strfv(Allocator arena, String fmt, VaList args);
+String strf(Allocator arena, String fmt, ...);
 
 ////////////////////////////////////////////////////////////////////////
 // String List Construction Functions
@@ -1977,9 +1825,7 @@ template<typename T, i32 N> struct Array {
 	T* end()   { return data + count; }
 };
 
-template<typename T, i32 N> NO_DEBUG Slice<T> slice(Array<T, N>& arr) {
-	return {arr.data, arr.count};
-}
+template<typename T, i32 N> NO_DEBUG Slice<T> slice(Array<T, N>& arr) { return {arr.data, arr.count}; }
 template<typename T, i32 N> u32 array_push_empty(Array<T, N>& arr) {
 	Assert(arr.count < arr.cap);
 	return arr.count++;
@@ -2000,15 +1846,9 @@ template<typename T, i32 N> void array_swap_remove(Array<T, N>& arr, u32 idx) {
 	Assert(idx < arr.count);
 	arr.data[idx] = arr.data[--arr.count];
 }
-template<typename T, i32 N> void array_clear(Array<T, N>& arr) {
-	arr.count = 0;
-}
-template<typename T, i32 N> T array_pop(Array<T, N>& arr) {
-	return arr.data[--arr.count];
-}
-template<typename T, i32 N> T array_back(Array<T, N>& arr) {
-	return arr.data[arr.count-1];
-}
+template<typename T, i32 N> void array_clear(Array<T, N>& arr) { arr.count = 0; }
+template<typename T, i32 N> T array_pop(Array<T, N>& arr) { return arr.data[--arr.count]; }
+template<typename T, i32 N> T array_back(Array<T, N>& arr) { return arr.data[arr.count-1]; }
 
 ///////////////////////////////////
 // Darray
@@ -2026,15 +1866,8 @@ template <typename T> struct DArray {
 };
 
 template<typename T> Slice<T> NO_DEBUG slice(DArray<T>& arr) { return {arr.data, arr.count}; }
-template<typename T> DArray<T> array_make(Allocator alloc) {
-	DArray<T> res = {
-		.alloc = alloc,
-	};
-	return res;
-}
-template<typename T> void array_destroy(DArray<T>& arr) {
-	if(arr.data) { mem_free(arr.alloc, arr.data); } 
-}
+template<typename T> DArray<T> array_make(Allocator alloc) { return {.alloc = alloc}; }
+template<typename T> void array_destroy(DArray<T>& arr) { if(arr.data) { mem_free(arr.alloc, arr.data); } }
 template<typename T> void array_grow(DArray<T>& arr, u32 elem_count) {
 	if(arr.data) {
 		u32 old_cap = arr.cap;
@@ -2090,15 +1923,9 @@ template<typename T> void array_swap_remove(DArray<T>& arr, u32 idx) {
 	Assert(idx < arr.count);
 	arr.data[idx] = arr.data[--arr.count];
 }
-template<typename T> void array_clear(DArray<T>& arr) {
-	arr.count = 0; 
-}
-template<typename T> T array_pop(DArray<T>& arr) {
-	return arr.data[--arr.count];
-}
-template<typename T> T array_back(DArray<T>& arr) {
-	return arr.data[arr.count-1];
-}
+template<typename T> void array_clear(DArray<T>& arr) { arr.count = 0; }
+template<typename T> T array_pop(DArray<T>& arr) { return arr.data[--arr.count]; }
+template<typename T> T array_back(DArray<T>& arr) { return arr.data[arr.count-1]; }
 
 ////////////////////////////////////////////////////////////////////////
 // SparseSet
@@ -2680,9 +2507,6 @@ template<typename T> void map_clear(DMap<T>& m) {
 	MemZeroArray(m.hashes, m.cap);
 }
 
-////////////////////////////////////////////////////////////////////////
-// Sort
-
 ///////////////////////////////////
 // Insert
 template<typename T, typename Cmp> void sort_insert(Slice<T> slice, Cmp cmp) {
@@ -2897,7 +2721,7 @@ b32            os_file_path_exists(String path);
 b32            os_file_path_copy(String src, String dst);
 void           os_file_path_copy_mtime(String src, String dst);
 FileProperties os_file_path_properties(String path);
-u64      os_file_path_mtime(String path);
+u64      						os_file_path_mtime(String path);
 void           os_file_path_rename(String path, String new_name);
 void           os_file_path_remove(String path);
 void           os_file_path_move(String src, String dst);
@@ -2957,6 +2781,56 @@ void os_sem_post(Semaphore& s);
 OS_Handle os_lib_open(String path);
 void      os_lib_close(OS_Handle lib);
 void*     os_lib_get_proc(OS_Handle lib, String name);
+
+template<typename T> struct VArray {
+	u32 count;
+	u64 cap;
+	T* data;
+	T& operator[](u32 idx) { Assert(idx < count); return data[idx]; }
+	T* begin() { return data; }
+	T* end() { return data + count; }
+};
+
+template<typename T> void array_grow(VArray<T>& a, u32 elem_count) {
+	if(a.data) {
+		u64 old_pos = align_up(a.cap*sizeof(T), PAGE_SIZE);
+		u64 pos = align_up((a.cap + elem_count)*sizeof(T), PAGE_SIZE);
+		os_commit((u8*)a.data + old_pos, pos - old_pos);
+		a.cap = pos / sizeof(T);
+	} else {
+		a.data = (T*)os_reserve(MB(64));
+		u64 cmt = align_up(elem_count * sizeof(T), PAGE_SIZE);
+		os_commit(a.data, cmt);
+		a.cap = cmt / sizeof(T);
+	}
+}
+template<typename T> u32 array_push(VArray<T>& a, T e) {
+	if(a.count >= a.cap) {
+		array_grow(a, 1);
+	}
+	a.data[a.count] = e;
+	return a.count++;
+}
+template<typename T> u32 array_push_empty(VArray<T>& a, T e) {
+	if(a.count >= a.cap) {
+		array_grow(a, 1);
+	}
+	return a.count++;
+}
+template<typename T> void array_push_elems(VArray<T>& a, Slice<T> elems) {
+	if(a.count + elems.count >= a.cap) {
+		array_grow(a, elems.count);
+	}
+	MemCopyArray(a.data + a.count, elems.data, elems.count);
+	a.count += elems.count;
+}
+template<typename T> void array_swap_remove(VArray<T>& a, u32 idx) {
+	Assert(idx < a.count);
+	a.data[idx] = a.data[--a.count];
+}
+template<typename T> void array_clear(VArray<T>& a) { a.count = 0; }
+template<typename T> T array_pop(VArray<T>& a) { return a.data[--a.count]; }
+template<typename T> T array_back(VArray<T>& a) { return a.data[a.count-1]; }
 
 ////////////////////////////////////////////////////////////////////////
 // @OS Gfx
@@ -3114,10 +2988,11 @@ void os_gfx_shutdown();
 void   os_pump_messages();
 b32    os_window_should_close();
 void   os_window_close();
-v2u    os_win_size();
+V2u    os_win_size();
+V2     os_win_sizef();
 u32    os_win_width();
 u32    os_win_height();
-v2u    os_screen_size();
+V2u    os_screen_size();
 u32    os_screen_width();
 u32    os_screen_height();
 void   os_get_gfx_handlers(void* out);
@@ -3154,11 +3029,11 @@ b32 os_mouse_was_button_down(MouseButton button);
 b32 os_mouse_was_button_up(MouseButton button);
 b32 os_mouse_is_button_pressed(MouseButton button);
 b32 os_mouse_is_button_released(MouseButton button);
-v2  os_mouse_pos();
+V2  os_mouse_pos();
 f32 os_mouse_wheel();
 f32 os_mouse_wheel_horizontal();
-v2  os_mouse_dt();
-void os_mouse_set_pos(v2i pos); // works only when cursor is hidden
+V2  os_mouse_dt();
+void os_mouse_set_pos(V2i pos); // works only when cursor is hidden
 
 const char* imgui_platform_get_clipboard_text(struct ImGuiContext* ctx);
 void imgui_platform_set_clipboard_text(struct ImGuiContext* ctx, const char* text);
@@ -3272,37 +3147,23 @@ enum ProfType {
 	ProfType_Sleep,
 	ProfType_Worker,
 	ProfType_Async,
+	// ProfType_Async1,
+	ProfType_COUNT,
 };
 
 struct ProfAnchor {
-	ProfType type;
-	u32 depth;
-	u64 tsc_elapsed_excl; // without children
-	// u64 hit_count;
+	ProfType type : BitCount(ProfType_COUNT);
+	u32 depth : 8;
+	u32 col : 24;
+	u64 tsc_elapsed_excl;
 	String label;
-	String func;
 	u64 tsc_start;
 	u64 tsc_end;
 };
 
-enum ProfEventType {
-	ProfEventType_Push,
-	ProfEventType_Pop,
-};
-
-struct ProfEvent {
-	ProfEventType type;
-	ProfType prof_type;
-	u64 tsc;
-	String label;
-	String func;
-};
-
 struct _ProfBlock {
-	String label;
-	String func;
-	ProfType type;
-	_ProfBlock(String label_, String func_, ProfType type_ = ProfType_Default);
+	u32 idx;
+	_ProfBlock(String label, ProfType type = ProfType_Default);
 	~_ProfBlock();
 };
 
@@ -3316,27 +3177,15 @@ struct ProfFrame {
 	Slice<ProfAnchor> anchors;
 };
 
-struct ProfThread {
-	DArray<ProfEvent> events[2];
-	DArray<ProfAnchor> recorded_anchors[ProfRecordHistoryNum];
-	DArray<ProfAnchor> launch_anchors;
-	DArray<ProfAnchor> delayed_anchors;
-};
-
 struct ProfState {
-	Arena arena;
-	Alloc gpa;
-	String strs[KB(4)];
-	BitArray<KB(4)> strs_exist;
-	ProfFrameTime current_frame_time;
-	ProfFrameTime frames_times[ProfRecordHistoryNum];
-	ProfFrameTime launch_time;
-	ProfThread prof_threads[Thread_NumWorkers+1];
-	u32 current_write;
+	u32 stack_depth;
+	Array<ProfAnchor, 512> anchors;
+	Array<ProfAnchor, 512> recorded_anchors;
+	u64 tsc_start;
+	ProfFrameTime prev_frame_time;
 	b32 paused;
 };
 
-void prof_init(Allocator arena);
 void prof_begin_frame();
 void prof_end_frame();
 ProfFrame prof_get_prev_frame();
@@ -3344,18 +3193,19 @@ void prof_launch_begin();
 void prof_launch_end();
 
 #if PROFILE_BUILD
-	#define ProfBlock(Name, ...) _ProfBlock Glue(__profiler_block, __LINE__)(Name, __func__, ##__VA_ARGS__)
+	#define ProfBlock(Name, ...) _ProfBlock Glue(__profiler_block, __LINE__)(Name, ##__VA_ARGS__)
 	#define ProfFunc ProfBlock(__func__)
 #else
 	#define ProfBlock(Name, ...)
 	#define ProfFunc
 #endif
 
-extern f32 time_dt;
-extern f32 time_now;
-extern u32 current_frame;
-extern u64 cpu_frequency;
-extern ThreadPool thread_st;
-extern ProfState prof_st;
+forward_var f32 time_dt;
+forward_var f32 time_now;
+forward_var u32 current_frame;
+forward_var u64 cpu_frequency;
+forward_var ThreadPool thread_st;
+forward_var ProfState prof_st;
+forward_var thread_local TCTX tctx;
 
 

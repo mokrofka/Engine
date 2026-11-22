@@ -2,7 +2,7 @@
 import com;
 #endif
 
-#define global_var static
+#define unit_local_var static
 #define CONST static const
 
 #define KB(n) ((n) << 10)

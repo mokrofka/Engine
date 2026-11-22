@@ -1,12 +1,12 @@
 #include "meta.h"
 
-global_var String tokens_str_names[] = {
+unit_local_var String tokens_str_names[] = {
 #define X(name) Stringify(name),
 	TOKEN_TYPE_LIST
 #undef X
 };
 
-global_var String meta_type_str[] = {
+unit_local_var String meta_type_str[] = {
 #define X(x) [x] = Stringify(x),
 	MetaTypeLIST
 #undef X

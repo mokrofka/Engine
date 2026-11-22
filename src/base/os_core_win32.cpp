@@ -32,7 +32,7 @@ struct OS_State {
 
 f32 delta_time;
 
-global_var OS_State st;
+unit_local_var OS_State st;
 
 void entry_point();
 LRESULT CALLBACK win32_process_message(HWND hwnd, u32 msg, WPARAM w_param, LPARAM l_param);

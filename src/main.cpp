@@ -10,7 +10,7 @@ i32 main(i32 count, char* args[]) {
 	void (*com)(HotReloadData* data) = {};
 	OS_Handle lib = {};
 #if HOTRELOAD_BUILD
-	state.lib_path = push_str_cat(scratch, os_cur_directory(), "/libgame.so");
+	state.lib_path = str_cat(scratch, os_cur_directory(), "/libgame.so");
 	lib = os_lib_open(state.lib_path);
 	Assign(com, os_lib_get_proc(lib, "update"));
 #else

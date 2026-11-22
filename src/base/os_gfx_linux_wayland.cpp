@@ -2,11 +2,11 @@
 
 #if OS_LINUX && GFX_WAYLAND
 
-#undef global_var
+#undef unit_local_var
 #include <wayland-client.h>
 #include "wayland_extensions/xdg-shell-client-protocol.h"
 #include "wayland_extensions/xdg-shell-protocol.c"
-#define global_var static
+#define unit_local_var static
 
 #include <linux/input-event-codes.h>
 
@@ -47,8 +47,8 @@ struct WaylandState {
 	} input;
 };
 
-global_var WaylandState wl_st;
-#undef global_var // because of: wl_registry_listener.global;
+unit_local_var WaylandState wl_st;
+#undef unit_local_var // because of: wl_registry_listener.global;
 
 u32 lnx_keycode_translate(u32 code) {
 	switch(code) {
@@ -271,7 +271,7 @@ void os_gfx_shutdown() {
 void os_pump_messages() { wl_display_dispatch_pending(wl_st.display); }
 b32 os_window_should_close() { return wl_st.should_close; }
 v2u os_get_window_size() { return v2u(wl_st.width, wl_st.height); }
-v2 os_get_mouse_pos() { return v2(wl_st.input.mouse_current.x, wl_st.input.mouse_current.y); }
+V2 os_get_mouse_pos() { return V2(wl_st.input.mouse_current.x, wl_st.input.mouse_current.y); }
 void os_close_window() { wl_st.should_close = true; }
 
 void os_get_gfx_api_handlers(void* out) {

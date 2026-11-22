@@ -8,20 +8,23 @@
 #include "../vendor/stb_truetype.h"
 
 // make wayland backend work
-// console
 // obj mouse selection
-// that scene + lighting
+// that scene, lighting, cvar, console, double buffering, profiler, serialization
+// remove allocator hierarchy
+// make infinite grid
 
 #define CONST const
 #include "shader_header.h"
 
 #define IMGUI_DISABLE_OBSOLETE_FUNCTIONS
 #define IM_VEC2_CLASS_EXTRA                        \
-	constexpr ImVec2(const v2& f) : x(f.x), y(f.y) {} \
-	operator v2() const { return v2(x, y); }
+	constexpr ImVec2(const V2& f) : x(f.x), y(f.y) {} \
+	operator V2() const { return {x, y}; }
 #include "../vendor/imgui/imgui.h"
 
-#define ImGuiWindow(str, ...) 						DeferLoop(ImGui::Begin(str, null, ##__VA_ARGS__), ImGui::End()) if (_i_)
+#define ImGuiBegin(str, ...) 						 DeferLoop(ImGui::Begin(str, null, ##__VA_ARGS__), ImGui::End())
+#define ImGuiBeginChild(str, ...) 		DeferLoop(ImGui::BeginChild(str, ##__VA_ARGS__), ImGui::EndChild())
+#define ImGuiBeginGroup()											DeferLoop(ImGui::BeginGroup(), ImGui::EndGroup())
 #define ImGuiPushID(id) 												DeferLoop(ImGui::PushID(id), ImGui::PopID())
 #define ImGuiPushFont(font, size) 		DeferLoop(ImGui::PushFont(font, size), ImGui::PopFont())
 #define ImGuiTreeNode(str)										DeferLoopIf(ImGui::TreeNode(str), ImGui::TreePop())
@@ -56,87 +59,74 @@ const u32 MaxSkinMatrices = 16;
 const u32 MaxBones 							= 16;
 const u32 MaxRuntimeBones = 16;
 
-#define ColorWhite        Color{ 255, 255, 255, 255 }
-#define ColorBlack        Color{   0,   0,   0, 255 }
-#define ColorGrey         Color{ 128, 128, 128, 255 }
-#define ColorGreyDark     Color{  64,  64,  64, 255 }
-#define ColorGreyLight    Color{ 191, 191, 191, 255 }
-#define ColorGrey0        Color{  38,  38,  38, 255 }
-#define ColorGrey1        Color{  89,  89,  89, 255 }
-#define ColorGrey2        Color{ 153, 153, 153, 255 }
-#define ColorGrey3        Color{ 217, 217, 217, 255 }
+#define ColorWhite        u32_from_rgba(255, 255, 255, 255)
+#define ColorBlack        u32_from_rgba(  0,   0,   0, 255)
+#define ColorGrey         u32_from_rgba(128, 128, 128, 255)
+#define ColorGreyDark     u32_from_rgba( 64,  64,  64, 255)
+#define ColorGreyLight    u32_from_rgba(191, 191, 191, 255)
+#define ColorGrey0        u32_from_rgba( 38,  38,  38, 255)
+#define ColorGrey1        u32_from_rgba( 89,  89,  89, 255)
+#define ColorGrey2        u32_from_rgba(153, 153, 153, 255)
+#define ColorGrey3        u32_from_rgba(217, 217, 217, 255)
 
-#define ColorRed          Color{ 227,  84,  59, 255 }
-#define ColorOrange       Color{ 242, 166,  77, 255 }
-#define ColorYellow       Color{ 230, 209,  89, 255 }
-#define ColorGreen        Color{  36, 204,   3, 255 }
-#define ColorCyan         Color{  89, 199, 209, 255 }
-#define ColorBlue         Color{  97, 166, 242, 255 }
-#define ColorPurple       Color{ 184, 140, 235, 255 }
-#define ColorPink         Color{ 230, 115, 166, 255 }
+#define ColorRed          u32_from_rgba(227,  84,  59, 255)
+#define ColorOrange       u32_from_rgba(242, 166,  77, 255)
+#define ColorYellow       u32_from_rgba(230, 209,  89, 255)
+#define ColorGreen        u32_from_rgba( 36, 204,   3, 255)
+#define ColorCyan         u32_from_rgba( 89, 199, 209, 255)
+#define ColorBlue         u32_from_rgba( 97, 166, 242, 255)
+#define ColorPurple       u32_from_rgba(184, 140, 235, 255)
+#define ColorPink         u32_from_rgba(230, 115, 166, 255)
 
-#define ColorRedUi        Color{  77,  38,  38, 255 }
-#define ColorRedUiBright  Color{ 105,  48,  54, 255 }
-#define ColorGreenUi      Color{  77, 102,  51, 255 }
-#define ColorBlueUi       Color{  38,  77, 128, 255 }
-#define ColorOrangeUi     Color{ 102,  71,  38, 255 }
-#define ColorYellowUi     Color{ 102, 110,  51, 255 }
-#define ColorCyanUi       Color{  38, 102,  92, 255 }
-#define ColorPurpleUi     Color{  82,  48, 105, 255 }
+#define ColorRedUi        u32_from_rgba( 77,  38,  38, 255)
+#define ColorRedUiBright  u32_from_rgba(105,  48,  54, 255)
+#define ColorGreenUi      u32_from_rgba( 77, 102,  51, 255)
+#define ColorBlueUi       u32_from_rgba( 38,  77, 128, 255)
+#define ColorOrangeUi     u32_from_rgba(102,  71,  38, 255)
+#define ColorYellowUi     u32_from_rgba(102, 110,  51, 255)
+#define ColorCyanUi       u32_from_rgba( 38, 102,  92, 255)
+#define ColorPurpleUi     u32_from_rgba( 82,  48, 105, 255)
 
-#define ColorBounds       Color{  97, 166, 242, 255 }
-#define ColorSelection    Color{ 242, 166,  77, 255 }
-#define ColorCollision    Color{ 219,  84,  84, 255 }
+#define ColorBounds       u32_from_rgba( 97, 166, 242, 255)
+#define ColorSelection    u32_from_rgba(242, 166,  77, 255)
+#define ColorCollision    u32_from_rgba(219,  84,  84, 255)
 
 // Raylib col
-#define LIGHTGRAY  Color{ 200, 200, 200, 255 }   // Light Gray
-#define GRAY       Color{ 130, 130, 130, 255 }   // Gray
-#define DARKGRAY   Color{ 80, 80, 80, 255 }      // Dark Gray
-#define YELLOW     Color{ 253, 249, 0, 255 }     // Yellow
-#define GOLD       Color{ 255, 203, 0, 255 }     // Gold
-#define ORANGE     Color{ 255, 161, 0, 255 }     // Orange
-#define PINK       Color{ 255, 109, 194, 255 }   // Pink
-#define RED        Color{ 230, 41, 55, 255 }     // Red
-#define MAROON     Color{ 190, 33, 55, 255 }     // Maroon
-#define GREEN      Color{ 0, 228, 48, 255 }      // Green
-#define LIME       Color{ 0, 158, 47, 255 }      // Lime
-#define DARKGREEN  Color{ 0, 117, 44, 255 }      // Dark Green
-#define SKYBLUE    Color{ 102, 191, 255, 255 }   // Sky Blue
-#define BLUE       Color{ 0, 121, 241, 255 }     // Blue
-#define DARKBLUE   Color{ 0, 82, 172, 255 }      // Dark Blue
-#define PURPLE     Color{ 200, 122, 255, 255 }   // Purple
-#define VIOLET     Color{ 135, 60, 190, 255 }    // Violet
-#define DARKPURPLE Color{ 112, 31, 126, 255 }    // Dark Purple
-#define BEIGE      Color{ 211, 176, 131, 255 }   // Beige
-#define BROWN      Color{ 127, 106, 79, 255 }    // Brown
-#define DARKBROWN  Color{ 76, 63, 47, 255 }      // Dark Brown
+#define LIGHTGRAY  u32_from_rgba(200, 200, 200, 255)   // Light Gray
+#define GRAY       u32_from_rgba(130, 130, 130, 255)   // Gray
+#define DARKGRAY   u32_from_rgba(80, 80, 80, 255)      // Dark Gray
+#define YELLOW     u32_from_rgba(253, 249, 0, 255)     // Yellow
+#define GOLD       u32_from_rgba(255, 203, 0, 255)     // Gold
+#define ORANGE     u32_from_rgba(255, 161, 0, 255)     // Orange
+#define PINK       u32_from_rgba(255, 109, 194, 255)   // Pink
+#define RED        u32_from_rgba(230, 41, 55, 255)     // Red
+#define MAROON     u32_from_rgba(190, 33, 55, 255)     // Maroon
+#define GREEN      u32_from_rgba(0, 228, 48, 255)      // Green
+#define LIME       u32_from_rgba(0, 158, 47, 255)      // Lime
+#define DARKGREEN  u32_from_rgba(0, 117, 44, 255)      // Dark Green
+#define SKYBLUE    u32_from_rgba(102, 191, 255, 255)   // Sky Blue
+#define BLUE       u32_from_rgba(0, 121, 241, 255)     // Blue
+#define DARKBLUE   u32_from_rgba(0, 82, 172, 255)      // Dark Blue
+#define PURPLE     u32_from_rgba(200, 122, 255, 255)   // Purple
+#define VIOLET     u32_from_rgba(135, 60, 190, 255)    // Violet
+#define DARKPURPLE u32_from_rgba(112, 31, 126, 255)    // Dark Purple
+#define BEIGE      u32_from_rgba(211, 176, 131, 255)   // Beige
+#define BROWN      u32_from_rgba(127, 106, 79, 255)    // Brown
+#define DARKBROWN  u32_from_rgba(76, 63, 47, 255)      // Dark Brown
 
-#define WHITE      Color{ 255, 255, 255, 255 }   // White
-#define BLACK      Color{ 0, 0, 0, 255 }         // Black
-#define BLANK      Color{ 0, 0, 0, 0 }           // Blank (Transparent)
-#define MAGENTA    Color{ 255, 0, 255, 255 }     // Magenta
-#define RAYWHITE   Color{ 245, 245, 245, 255 }   // My own White (raylib logo)
+#define WHITE      u32_from_rgba(255, 255, 255, 255)   // White
+#define BLACK      u32_from_rgba(0, 0, 0, 255)         // Black
+#define BLANK      u32_from_rgba(0, 0, 0, 0)           // Blank (Transparent)
+#define MAGENTA    u32_from_rgba(255, 0, 255, 255)     // Magenta
+#define RAYWHITE   u32_from_rgba(245, 245, 245, 255)   // My own White (raylib logo)
 
 struct Timer {
 	f32 interval;
 	f32 acc;
 };
 
-union Color {
-	u32 v;
-	struct {
-		u8 r;
-		u8 g;
-		u8 b;
-		u8 a;
-	};
-	Color() = default;
-	Color(u32 col) : v(col) {}
-	Color(u8 r, u8 g, u8 b, u8 a):r(r),g(g),b(b),a(a) {}
-};
-
 struct Light {
-	v3 pos;
+	V3 pos;
 	u32 color;
 	f32 intensity;
 	f32 rad;
@@ -174,12 +164,12 @@ struct Bone {
 };
 
 struct UI_Rect {
-	v2 dst_p0;
-	v2 dst_p1;
-	v2 src_p0;
-	v2 src_p1;
-	v2 tex_size;
-	Color colors[4];
+	V2 dst_p0;
+	V2 dst_p1;
+	V2 src_p0;
+	V2 src_p1;
+	V2 tex_size;
+	u32 colors[4];
 	u32 texture;
 	u32 flags;
 	f32 corner_radius;
@@ -215,9 +205,9 @@ struct MeshDesc {
 };
 
 struct MaterialProps {
-	v3 ambient;
-	v3 diffuse;
-	v3 specular;
+	V3 ambient;
+	V3 diffuse;
+	V3 specular;
 	f32 shininess;
 };
 
@@ -247,10 +237,10 @@ struct Font {
 };
 
 struct DrawCall {
-	v3 pos;
-	v4 rot;
-	v3 scale;
-	Color color;
+	V3 pos;
+	V4 rot;
+	V3 scale;
+	u32 color;
 	MeshId mesh;
 	MaterialId mat;
 	ShaderType type;
@@ -288,7 +278,7 @@ struct Attachment {
 };
 
 struct RenderTargetDesc {
-	v2u size;
+	V2u size;
 	b32 color;
 	b32 coolor_sample;
 	b32 depth;
@@ -307,7 +297,7 @@ struct RenderPassDesc {
 	RenderTarget* target;
 	Gfx_LoadOp color_load;
 	Gfx_StoreOp color_store;
-	v4 color_clear;
+	V4 color_clear;
 	Gfx_LoadOp depth_load;
 	Gfx_StoreOp depth_store;
 	f32 depth_clear;
@@ -405,14 +395,14 @@ struct MemberDefinition {
 };
 
 struct Camera2 {
-	v2 pos;
+	V2 pos;
 	f32 zoom;
-	v2 zoom2;
+	V2 zoom2;
 };
 
 struct DebugWindow {
-	v2 pos;
-	v2 size;
+	V2 pos;
+	V2 size;
 	b32 toggle_fullscreen;
 	b32 fullscreen;
 	b32 open;
@@ -428,22 +418,22 @@ enum ProfTabActive {
 };
 
 struct ProfColors {
-	Color work;
-	Color sleep;
-	Color job;
-	Color async;
-	Color selected;
-	Color hovered;
-	Color border;
-	Color text;
-	Color text_dim;
-	Color current_frame;
-	Color frame_ok;     // < 16ms
-	Color frame_warn;   // 16-20ms
-	Color frame_bad;    // > 20ms
-	Color mem_used;
-	Color mem_committed;
-	Color mem_cap;
+	u32 work;
+	u32 sleep;
+	u32 job;
+	u32 async;
+	u32 selected;
+	u32 hovered;
+	u32 border;
+	u32 text;
+	u32 text_dim;
+	u32 current_frame;
+	u32 frame_ok;     // < 16ms
+	u32 frame_warn;   // 16-20ms
+	u32 frame_bad;    // > 20ms
+	u32 mem_used;
+	u32 mem_committed;
+	u32 mem_cap;
 };
 
 struct ImGuiImage {
@@ -516,11 +506,11 @@ struct EntityThing {
 };
 
 struct ThingDesc {
-	v3 pos;
-	v4 rot;
-	v3 scale;
-	v3 vel;
-	Color color;
+	V3 pos;
+	V4 rot;
+	V3 scale;
+	V3 vel;
+	u32 color;
 	Rng3 aabb;
 	MeshId mesh_id;
 	MaterialId mat_id;
@@ -550,14 +540,14 @@ Introspect struct Thing {
 	String name;
 	EntityFlags flags;
 	ThingFlags tflags;
-	v3 pos;
-	v4 rot;
-	v3 scale;
+	V3 pos;
+	V4 rot;
+	V3 scale;
 	Rng3 aabb;
-	v3 vel;
+	V3 vel;
 	MeshId mesh;
 	MaterialId mat;
-	Color color;
+	u32 color;
 	f32 elapsed;
 	f32 angle;
 	u32 serialized_idx;
@@ -588,21 +578,21 @@ struct GltfInfo {
 	Slice<MeshDesc> meshes;
 	Slice<TextureDesc> textures;
 	Slice<Bone> bones;
-	Slice<m4x4> inv_matrices;
+	Slice<M4x4> inv_matrices;
 	Animation anim;
 };
 
 struct GltfAttributes {
 	Rng3 aabb;
-	Slice<v3> pos;
-	Slice<v3> norm;
-	Slice<v2> texcoord;
+	Slice<V3> pos;
+	Slice<V3> norm;
+	Slice<V2> texcoord;
 	u32 indices_type;
 	u32 indices_count;
 	u32* indices32;
 	u16* indices16;
-	Slice<v4u8> joints;
-	Slice<v4> weights;
+	Slice<V4u8> joints;
+	Slice<V4> weights;
 	String texture;
 };
 
@@ -610,7 +600,7 @@ struct GltfInfo2 {
 	Slice<GltfAttributes> attributes;
 	Animation anim;
 	Slice<Bone> bones;
-	Slice<m4x4> inv_matrices;
+	Slice<M4x4> inv_matrices;
 };
 
 struct ThingIter {
@@ -637,18 +627,18 @@ struct GlobalState {
 	Arena frame_arena;
 	Alloc gpa;
 	b32 should_hotreload;
-	m4x4 view;
-	m4x4 proj;
-	m4x4 proj_view;
-	m4x4 inv_view;
-	m4x4 inv_proj;
-	m4x4 inv_view_proj;
-	v4 ambient_color;
+	M4x4 view;
+	M4x4 proj;
+	M4x4 proj_view;
+	M4x4 inv_view;
+	M4x4 inv_proj;
+	M4x4 inv_view_proj;
+	V4 ambient_color;
 	u32 fps;
 	
 	b32 visible;
-	v3 euler;
-	Array<v3, KB(1)> lines;
+	V3 euler;
+	Array<V3, KB(1)> lines;
 
 	Gfx_State gfx;
 
@@ -688,13 +678,13 @@ struct GlobalState {
 	b32 imgui_demo_open;
 
 	struct {
-		v3 pos;
-		v3 dir;
+		V3 pos;
+		V3 dir;
 		f32 yaw;
 		f32 pitch;
 		f32 fov;
 		f32 accel;
-		v3 vel;
+		V3 vel;
 		f32 vel_friction;
 	} cam;
 
@@ -719,9 +709,9 @@ struct GlobalState {
 	Array<Material, MaxMaterials> materials;
 	Array<DrawBatch, 8> batches;
 	Array<Bone, MaxBones> bones;
-	Array<m4x4, MaxSkinMatrices> inv_matrices;
-	Array<m4x4, MaxSkinMatrices> global_matrices;
-	Array<m4x4, MaxSkinMatrices> skin_matrices;
+	Array<M4x4, MaxSkinMatrices> inv_matrices;
+	Array<M4x4, MaxSkinMatrices> global_matrices;
+	Array<M4x4, MaxSkinMatrices> skin_matrices;
 	Array<Bone, MaxRuntimeBones> runtime_bones;
 	Animation anim;
 	// Slice<MeshId> scene_meshes;
@@ -755,14 +745,9 @@ struct GlobalState {
 
 	TextureId cur_cubemap;
 
-	Gfx_Buffer cpu_vert_buf;
 	Gfx_Buffer cpu_drawcall_buf;
 	Gfx_Buffer gpu_vert_buf;
 	Gfx_Buffer gpu_index_buf;
-	Gfx_Buffer cpu_state_buf;
-	Gfx_Buffer cpu_materials_buf;
-	Gfx_Buffer cpu_software_render_buf;
-	Gfx_Buffer cpu_ui_rect_buf;
 
 	Vertex* cpu_vertices;
 	GpuState* gpu_state;
@@ -771,15 +756,15 @@ struct GlobalState {
 	GpuDrawCall* gpu_drawcalls;
 	u32* gpu_software_render;
 	GpuUI_Rect* gpu_ui_rects;
-	m4x4* gpu_skin_matrices;
+	M4x4* gpu_skin_matrices;
 	GpuLight* gpu_lights;
 };
 
-extern GlobalState* st;
+forward_var GlobalState* st;
 
 DrawBatch make_draw_batch(Allocator alloc, Gfx_Pipeline pip);
 
-Attachment make_attachment(v2u size, Gfx_Format fmt, u32 samples, b32 sampled);
+Attachment make_attachment(V2u size, Gfx_Format fmt, u32 samples, b32 sampled);
 void destroy_attachment(Attachment& attachment);
 RenderTarget make_render_target(RenderTargetDesc desc);
 void destroy_render_target(RenderTarget rt);
@@ -817,36 +802,37 @@ void r_shutdown();
 void drawcall_set_mesh(GpuDrawCall& draw, Gfx_Mesh mesh);
 void r_end();
 
-void draw_mesh(MeshId mesh, MaterialId mat, v3 pos, u32 flags = 0);
-void draw_mesh(MeshEnum mesh, MaterialEnum mat, v3 pos, u32 flags = 0);
-void draw_mesh(MeshId mesh, Shader shader, Color col, v3 pos);
-void draw_mesh(MeshEnum mesh, Shader shader, Color col, v3 pos);
-void draw_mesh_trs(MeshId mesh, MaterialId mat, v3 pos, v4 rot, v3 scale, u32 flags = 0);
-void draw_mesh_trs(MeshEnum mesh, MaterialEnum mat, v3 pos, v4 rot, v3 scale);
-void draw_mesh_trs(MeshId mesh, Shader shader, Color col, v3 pos, v4 rot, v3 scale, u32 flags = 0);
-void draw_mesh_trs(MeshEnum mesh, Shader shader, Color col, v3 pos, v4 rot, v3 scale);
+void draw_mesh(MeshId mesh, MaterialId mat, V3 pos, u32 flags = 0);
+void draw_mesh(MeshEnum mesh, MaterialEnum mat, V3 pos, u32 flags = 0);
+void draw_mesh(MeshId mesh, Shader shader, u32 col, V3 pos);
+void draw_mesh(MeshEnum mesh, Shader shader, u32 col, V3 pos);
+void draw_mesh_trs(MeshId mesh, MaterialId mat, V3 pos, V4 rot, V3 scale, u32 flags = 0);
+void draw_mesh_trs(MeshEnum mesh, MaterialEnum mat, V3 pos, V4 rot, V3 scale);
+void draw_mesh_trs(MeshId mesh, Shader shader, u32 col, V3 pos, V4 rot, V3 scale, u32 flags = 0);
+void draw_mesh_trs(MeshEnum mesh, Shader shader, u32 col, V3 pos, V4 rot, V3 scale);
 void draw_thing(ThingId id);
 
-void draw_line(v3 a, v3 b, Color color);
-void draw_line_persistent(v3 a, v3 b, Color color);
-void draw_grid(v3 center, u32 slices, f32 spacing, Color color);
-void draw_cuboid(Rng3 rng, Color color);
-void draw_rect(Rng2 rect, Color color, f32 corner_radius = 0, f32 border_thickness = 0, f32 edge_softness = 0);
-void draw_texture(Rng2 dst, Rng2 src, TextureId tex, Color color, f32 corner_radius = 0, f32 border_thickness = 0, f32 edge_softness = 0);
+void draw_line(V3 a, V3 b, u32 col);
+void draw_line_persistent(V3 a, V3 b, u32 col);
+void draw_grid(V3 center, u32 slices, f32 spacing, u32 col);
+void draw_cuboid(Rng3 rng, u32 col);
+void draw_rect(Rng2 rect, u32 col, f32 corner_radius = 0, f32 border_thickness = 0, f32 edge_softness = 0);
+void draw_texture(Rng2 dst, Rng2 src, TextureId tex, u32 col, f32 corner_radius = 0, f32 border_thickness = 0, f32 edge_softness = 0);
 void draw_texture(Rng2 rect, TextureId tex);
-void draw_text(FontId font, v2 pos, String str, Color color, u32 font_height);
+void draw_text(FontId font, V2 pos, String str, u32 col, u32 font_height);
 
 void imgui_init();
 void imgui_begin_frame();
 void imgui_end_frame();
-void imgui_image(TextureId id, v2 pos);
-void imgui_draw_rect(ImDrawList* draw, Rng2 rect, Color col, f32 rounding = 0, ImDrawFlags flags = 0, f32 thickness = 1);
-void imgui_draw_rect_filled(ImDrawList* draw, Rng2 rect, Color col, f32 rounding = 0, ImDrawFlags flags = 0);
-void imgui_draw_line(ImDrawList* draw, v2 p0, v2 p1, Color col, f32 thickness = 1);
-void imgui_draw_text(ImDrawList* draw, v2 pos, Color col, String fmt, ...);
-void imgui_draw_text(ImDrawList* draw, f32 font_size, v2 pos, Color col, String fmt, ...);
+void imgui_image(TextureId id, V2 pos);
+void imgui_draw_rect(ImDrawList* draw, Rng2 rect, u32 col, f32 rounding = 0, ImDrawFlags flags = 0, f32 thickness = 1);
+void imgui_draw_rect_filled(ImDrawList* draw, Rng2 rect, u32 col, f32 rounding = 0, ImDrawFlags flags = 0);
+void imgui_draw_line(ImDrawList* draw, V2 p0, V2 p1, u32 col, f32 thickness = 1);
+void imgui_draw_text(ImDrawList* draw, V2 pos, u32 col, String fmt, ...);
+void imgui_draw_text(ImDrawList* draw, f32 font_size, V2 pos, u32 col, String fmt, ...);
 void imgui_text(String fmt, ...);
-v2 imgui_calc_text_size(String str);
+V2 imgui_calc_text_size(String str);
+b32 imgui_color_edit(String label, u32* col, ImGuiColorEditFlags flags = 0);
 
 void test();
 f64 tsc_to_ms(u64 tsc);
@@ -879,11 +865,10 @@ void dev_init();
 void dev_update();
 
 MeshDesc load_obj(Allocator arena, String name);
-GltfInfo load_gltf(Allocator arena, String name, b32 is_glb);
 GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb);
 Slice<MeshDesc> gltf_mesh_descs(Allocator arena, GltfInfo2 gltf);
-v3 sample_v3(Sampler s, f32 time);
-v4 sample_quat(Sampler s, f32 time);
+V3 sample_v3(Sampler s, f32 time);
+V4 sample_quat(Sampler s, f32 time);
 void update_animation(Animation anim, Slice<Bone> bones, f32 time);
 f32 animation_duration(Animation anim);
 
@@ -904,8 +889,8 @@ b32 js_u32(JsObj obj, String key, u32* out);
 b32 js_str(JsObj obj, String key, String* out);
 b32 js_array(JsObj obj, String key, Slice<JsVal>* out);
 b32 js_obj(JsObj obj, String key, JsObj* out);
-b32 js_v3(JsObj obj, String key, v3* out);
-b32 js_v4(JsObj obj, String key, v4* out);
+b32 js_v3(JsObj obj, String key, V3* out);
+b32 js_v4(JsObj obj, String key, V4* out);
 
 Slice<Token> tokens_from_str(Allocator arena, String string);
 Parser parser_make(Slice<Token> tokens);
@@ -919,22 +904,22 @@ Token tok_expect_name(Parser& p, String name);
 f32 parse_f32(Parser& p);
 f32 parse_u32(Parser& p);
 f32 parse_i32(Parser& p);
-v3 parse_v3(Parser& p);
-v4 parse_v4(Parser& p);
-String write_v3(Allocator alloc, v3 v);
-String write_v4(Allocator alloc, v4 v);
+V3 parse_v3(Parser& p);
+V4 parse_v4(Parser& p);
+String write_v3(Allocator alloc, V3 v);
+String write_v4(Allocator alloc, V4 v);
 
-v2 world_to_screen(Camera2 c, v2 p, v2 screen_center);
-Rng2 world_to_screen(Camera2 c, Rng2 rect, v2 screen_center);
-v2 world_to_screen2(Camera2 c, v2 p, v2 screen_center);
-v2 screen_to_world(Camera2 c, v2 p, v2 screen_center);
-v2 screen_to_world2(Camera2 c, v2 p, v2 screen_center);
-void camera_zoom_at(Camera2& camera, v2 mouse, v2 screen_center, f32 factor);
-void camera_zoom_at2(Camera2& c, v2 mouse, v2 screen_center, f32 factor);
-void camera_zoom_at_pow_clamp(Camera2& c, v2 mouse, v2 screen_center, f32 factor);
-void camera_pan(Camera2& camera, v2 screen_delta);
-void camera_pan2(Camera2& camera, v2 screen_delta);
-void camera_zoom_and_pan(Camera2& c, v2 screen_center, b32 linear = false);
+V2 world_to_screen(Camera2 c, V2 p, V2 screen_center);
+Rng2 world_to_screen(Camera2 c, Rng2 rect, V2 screen_center);
+V2 world_to_screen2(Camera2 c, V2 p, V2 screen_center);
+V2 screen_to_world(Camera2 c, V2 p, V2 screen_center);
+V2 screen_to_world2(Camera2 c, V2 p, V2 screen_center);
+void camera_zoom_at(Camera2& camera, V2 mouse, V2 screen_center, f32 factor);
+void camera_zoom_at2(Camera2& c, V2 mouse, V2 screen_center, f32 factor);
+void camera_zoom_at_pow_clamp(Camera2& c, V2 mouse, V2 screen_center, f32 factor);
+void camera_pan(Camera2& camera, V2 screen_delta);
+void camera_pan2(Camera2& camera, V2 screen_delta);
+void camera_zoom_and_pan(Camera2& c, V2 screen_center, b32 linear = false);
 
 void watch_add(String watch_name, WatchOp op);
 void watch_directory_add(String watch_name, WatchOp op, OS_WatchFlags flags = OS_WatchFlag_Modify);
@@ -958,7 +943,7 @@ void destroy_thing(ThingId id);
 void select_obj();
 void save_game_state();
 void load_game_state();
-void make_lights(u32 count, v2 rng);
+void make_lights(u32 count, V2 rng);
 void init_game();
 void update_game();
 

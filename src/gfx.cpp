@@ -992,7 +992,7 @@ void vk_device_init() {
 			}
 			Loop(i, device.memory.memoryTypeCount) {
 				VkMemoryType t = device.memory.memoryTypes[i];
-				if(flag_any(t.propertyFlags, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) {
+				if(t.propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) {
 					device.cpu_type_idx = i;
 					break;
 				}
@@ -1118,15 +1118,15 @@ void vk_swapchain_create() {
 		ArrayCopy(g.swapchain.old_view, g.swapchain.views);
 	}
 	VK_CHECK(g.GetPhysicalDeviceSurfaceCapabilitiesKHR(g.device.physical_device, g.surface, &g.device.surface_capabilities));
-	v2u win_size = os_win_size();
+	V2u win_size = os_win_size();
 	VkExtent2D swapchain_extent = {win_size.x, win_size.y};
 	if(g.device.surface_capabilities.currentExtent.width != U32_MAX) {
 		swapchain_extent = g.device.surface_capabilities.currentExtent;
 	}
 	VkExtent2D min = g.device.surface_capabilities.minImageExtent;
 	VkExtent2D max = g.device.surface_capabilities.maxImageExtent;
-	swapchain_extent.width = Clamp(min.width, swapchain_extent.width, max.width);
-	swapchain_extent.height = Clamp(min.height, swapchain_extent.height, max.height);
+	swapchain_extent.width = Clamp(swapchain_extent.width, min.width, max.width);
+	swapchain_extent.height = Clamp(swapchain_extent.height, min.height, max.height);
 	VkSwapchainCreateInfoKHR swapchain_create_info = {
 		.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
 		.surface = g.surface,
@@ -1307,6 +1307,8 @@ void gfx_pipeline_common_init(VK_Pipeline* pip, Gfx_PipelineDesc desc) {
 	pip->pixel_format = desc.pixel_format;
 	pip->depth_pixel_format = desc.depth_pixel_format;
 	pip->blend_color = desc.blend_color;
+	pip->only_vert = desc.only_vert;
+	pip->only_depth = desc.only_depth;
 }
 
 Gfx_Shader gfx_make_shader(Slice<u8> code) {
@@ -1535,6 +1537,8 @@ Gfx_PipelineDesc gfx_query_pipeline_desc(Gfx_Pipeline pip) {
 		.blend_color = pipeline.blend_color,
 		.pixel_format = pipeline.pixel_format,
 		.depth_pixel_format = pipeline.depth_pixel_format,
+		.only_vert = pipeline.only_vert,
+		.only_depth = pipeline.only_depth,
 	};
 	return res;
 }
@@ -1718,7 +1722,7 @@ void gfx_apply_viewport(Rng2 rect, b32 y_origin_at_bottom) {
 
 void gfx_apply_scissor(Rng2 rect) {
 	var& g = st->gfx;
-	v2 dim = rng2_dim(rect);
+	V2 dim = rng2_dim(rect);
 	VkRect2D scissor = {
 		.offset = {.x = (i32)rect.min.x, .y = (i32)rect.min.y},
 		.extent = {
@@ -2010,7 +2014,7 @@ void gfx_bind_buffer(Gfx_Buffer buf, u32 binding) {
 void gfx_make_binding_buffers(Slice<Gfx_BufferDesc> descs) {
 	for(var desc : descs) {
 		gfx_make_bind({.binding = desc.binding});
-		Gfx_Buffer buf = gfx_make_buffer(desc.size, desc.gpu);
+		Gfx_Buffer buf = gfx_make_buffer(desc.no_double ? desc.size : desc.size * Gfx_NumFramesInFlight, desc.gpu);
 		if(desc.out_buffer) *desc.out_buffer = buf;
 		if(desc.out_cpu_ptr) *desc.out_cpu_ptr = gfx_buffer_base_ptr(buf);
 		gfx_bind_buffer(buf, desc.binding);
@@ -2281,7 +2285,7 @@ void gfx_begin() {
 #endif
 
 	g.swapchain_resized = false;
-	v2u win_size = os_win_size();
+	V2u win_size = os_win_size();
 	if(win_size != g.size) {
 		g.size = win_size;
 		g.swapchain_resized = true;

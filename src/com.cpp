@@ -5,9 +5,9 @@
 
 #include "generated.h"
 
-GlobalVar GlobalState* st;
+global_var GlobalState* st;
 
-v3 g_pos;
+V3 g_pos;
 
 DrawBatch make_draw_batch(Allocator alloc, Gfx_Pipeline pip) {
 	DrawBatch res = {
@@ -16,7 +16,7 @@ DrawBatch make_draw_batch(Allocator alloc, Gfx_Pipeline pip) {
 	return res;
 }
 
-Attachment make_attachment(v2u size, Gfx_Format fmt, u32 samples, b32 sampled) {
+Attachment make_attachment(V2u size, Gfx_Format fmt, u32 samples, b32 sampled) {
 	Attachment res = {};
 	res.image = gfx_make_image({
 		.format  = fmt,
@@ -87,7 +87,7 @@ TextureDesc load_texture(String name) {
 	Scratch scratch;
 	u32 required_channel_count = 4;
 	u32 channel_count;
-	String path = push_strf(scratch, "%s/%s", st->textures_dir, name);
+	String path = strf(scratch, "%s/%s", st->textures_dir, name);
 	Slice buf = os_file_path_read_all(scratch, path);
 	TextureDesc res = {};
 	res.data = stbi_load_from_memory(buf.data, buf.count, (i32*)&res.width, (i32*)&res.height, (i32*)&channel_count, required_channel_count);
@@ -104,7 +104,7 @@ TextureDesc load_cubemap(String dir) {
 	};
 	TextureDesc cube = {};
 	LoopArray (i, sides) {
-		String name = push_strf(scratch, "%s/%s%s", dir, sides[i], S(".png"));
+		String name = strf(scratch, "%s/%s%s", dir, sides[i], S(".png"));
 		TextureDesc tex = load_texture(name);
 		cube.cube[i] = tex.data;
 		cube.width = tex.width;
@@ -118,9 +118,9 @@ MeshDesc load_mesh(Allocator arena, String name) {
 	String format = str_skip_last_dot(name);
 	MeshDesc res = {};
 	if(str_match(format, "glb")) {
-		res = load_gltf(arena, name, true).meshes[0];
+		res = gltf_mesh_descs(arena, load_gltf2(arena, name, true))[0];
 	} else if(str_match(format, "gltf")) {
-		res = load_gltf(arena, name, false).meshes[0];
+		res = gltf_mesh_descs(arena, load_gltf2(arena, name, false))[0];
 	} else if(str_match(format, "obj")) {
 		res = load_obj(arena, name);
 	} else {
@@ -310,7 +310,7 @@ Gfx_Pipeline make_pipeline(String name, Gfx_PipelineDesc desc) {
 	ShaderModuleWithPipelines* module = map_get_ptr(g.shader_to_module, hash(name));
 	Gfx_Shader shd = {};
 	if(!module) {
-		Slice code = os_file_path_read_all(scratch, push_strf(scratch, "%s/%s.spv", st->shader_compiled_dir, name));
+		Slice code = os_file_path_read_all(scratch, strf(scratch, "%s/%s.spv", st->shader_compiled_dir, name));
 		ProfBlock("make shader");
 		shd = gfx_make_shader(code);
 		module = map_set(g.shader_to_module, hash(name), {.shd = shd});
@@ -338,7 +338,7 @@ FontId make_font(FontDesc desc) {
 		Scratch scratch;
 		Ctx& ctx = *(Ctx*)in;
 		var& g = *st;
-		String path = push_strf(scratch, "%s/%s/%s", st->asset_dir, S("fonts"), ctx.desc.name);
+		String path = strf(scratch, "%s/%s/%s", st->asset_dir, S("fonts"), ctx.desc.name);
 		Slice data = os_file_path_read_all(scratch, path);
 		stbtt_bakedchar characters_info[96];
 		u32 font_height = ctx.desc.font_height;
@@ -374,7 +374,7 @@ FontId make_font(FontDesc desc) {
 FontId make_font_idle(FontDesc desc) {
 	Scratch scratch;
 	var& g = *st;
-	String path = push_strf(scratch, "%s/%s/%s", st->asset_dir, S("fonts"), desc.name);
+	String path = strf(scratch, "%s/%s/%s", st->asset_dir, S("fonts"), desc.name);
 	Slice data = os_file_path_read_all(scratch, path);
 	stbtt_bakedchar characters_info[96];
 	u32 font_height = desc.font_height;
@@ -421,7 +421,7 @@ void reload_shader(String name) {
 	var& g = *st;
 	Info("reload '%s' shader", name);
 	ShaderModuleWithPipelines module; AssertOk(map_get(g.shader_to_module, hash(name), &module));
-	Slice code = os_file_path_read_all(scratch, push_strf(scratch, "%s/%s.spv", st->shader_compiled_dir, name));
+	Slice code = os_file_path_read_all(scratch, strf(scratch, "%s/%s.spv", st->shader_compiled_dir, name));
 	gfx_update_shader(module.shd, code);
 	Loop(i, module.pipelines.count) {
 		Gfx_Pipeline pip = module.pipelines[i];
@@ -434,16 +434,16 @@ void shaders_compile(Allocator arena) {
 	String cur_dir = os_cur_directory();
 	String shader_dir = st->shader_dir;
 	String compiled_shader_dir = st->shader_compiled_dir;
-	String saved_time_stamps = push_strf(scratch, "%s/%s", cur_dir, String("saved_time_stamps_for_shad"));
+	String saved_time_stamps = strf(scratch, "%s/%s", cur_dir, String("saved_time_stamps_for_shad"));
 	if(!os_directory_path_exist(shader_dir)) {
 		os_directory_make(shader_dir);
 	}
 	if(!os_directory_path_exist(compiled_shader_dir)) {
 		os_directory_make(compiled_shader_dir);
 	}
-	String com_path = push_strf(scratch, "%s/%s", shader_dir, String("com.slang"));
-	String lib_path = push_strf(scratch, "%s/%s", shader_dir, String("lib.slang"));
-	String header_path = push_strf(scratch, "%s/../src/shader_header.h", os_cur_directory());
+	String com_path = strf(scratch, "%s/%s", shader_dir, String("com.slang"));
+	String lib_path = strf(scratch, "%s/%s", shader_dir, String("lib.slang"));
+	String header_path = strf(scratch, "%s/../src/shader_header.h", os_cur_directory());
 	u64 com_modified = os_file_path_mtime(com_path);
 	u64 lib_modified = os_file_path_mtime(lib_path);
 	u64 header_modified = os_file_path_mtime(header_path);
@@ -487,9 +487,9 @@ void shaders_compile(Allocator arena) {
 	Slice infos = os_file_iter_directory(scratch, shader_dir, OS_FileIterFlag_SkipFolders);
 	Loop(i, infos.count) {
 		String name = infos[i].name;
-		String file_path = push_strf(scratch, "%s/%s", shader_dir, name);
+		String file_path = strf(scratch, "%s/%s", shader_dir, name);
 		String shader_name = str_chop_last_dot(name);
-		String compiled_file_path = push_strf(scratch, "%s/%s.spv", compiled_shader_dir, shader_name);
+		String compiled_file_path = strf(scratch, "%s/%s.spv", compiled_shader_dir, shader_name);
 		if(str_match(name, "com.slang") || str_match(name, "lib.slang")) {
 			continue;
 		}
@@ -528,8 +528,8 @@ void shaders_compile_join() {
 	var& g = *st;
 	Loop(i, g.shaders_to_compile.count) {
 		os_process_join(g.shader_module_compilation_pids[i]);
-		String shader_file_path = push_strf(scratch, "%s/%s.slang", st->shader_dir, g.shaders_to_compile[i]);
-		String compiled_file_path = push_strf(scratch, "%s/%s.spv", st->shader_compiled_dir, g.shaders_to_compile[i]);
+		String shader_file_path = strf(scratch, "%s/%s.slang", st->shader_dir, g.shaders_to_compile[i]);
+		String compiled_file_path = strf(scratch, "%s/%s.spv", st->shader_compiled_dir, g.shaders_to_compile[i]);
 		os_file_path_copy_mtime(shader_file_path, compiled_file_path);
 	}
 }
@@ -594,7 +594,7 @@ void apply_pip_state(Gfx_PipelineState s) {
 		if(s.depth.compare != prev.depth.compare) {
 			gfx_apply_depth_compare(s.depth.compare);
 		}
-		if(s.depth.write_enabled != prev.depth.write_enabled) {
+		if(s.blend.enabled != prev.blend.enabled) {
 			gfx_apply_color_blend_enable(s.blend.enabled);
 		}
 		if(s.blend.enabled) {
@@ -623,7 +623,6 @@ void r_init() {
 	g.scale = 1;
 	gfx_init();
 	
-
 	///////////////////////////////////
 	// Descriptors
 	{
@@ -637,17 +636,18 @@ void r_init() {
 				.size = MB(128),
 				.gpu = true,
 				.out_buffer = &g.gpu_vert_buf,
+				.no_double = true,
 			},
 			{
 				.binding = Bindings::Indices,
 				.size = MB(64),
 				.gpu = true,
 				.out_buffer = &g.gpu_index_buf,
+				.no_double = true,
 			},
 			{
 				.binding = Bindings::CpuVertices,
 				.size = MB(1),
-				.out_buffer = &g.cpu_vert_buf,
 				.out_cpu_ptr = (void**)&g.cpu_vertices,
 			},
 			{
@@ -678,7 +678,7 @@ void r_init() {
 			},
 			{
 				.binding = Bindings::SkinMatrices,
-				.size = sizeof(m4x4) * MaxSkinMatrices,
+				.size = sizeof(M4x4) * MaxSkinMatrices,
 				.out_cpu_ptr = (void**)&g.gpu_skin_matrices,
 			},
 			{
@@ -776,7 +776,7 @@ void r_end() {
 	if(st->gfx.swapchain_resized || g.old_scale != g.scale) {
 		g.old_scale = g.scale;
 		gfx_idle();
-		v2u win_size = os_win_size();
+		V2u win_size = os_win_size();
 		win_size.x *= g.scale;
 		win_size.y *= g.scale;
 		g.world_rt.desc.size = win_size;
@@ -898,21 +898,23 @@ void r_end() {
 	{
 		GfxBeginBlock("world");
 		begin_render_pass({&g.world_rt, .depth_store = Gfx_StoreOp_Store, .only_depth = true});
+		// begin_render_pass({&g.world_rt});
 		{
-			gfx_apply_viewport(rng2_make(v2(), os_win_size() * g.scale), true);
-			gfx_apply_scissor(rng2_make(v2(), os_win_size()));
+			gfx_apply_viewport(rng2_make(V2(), os_win_sizef() * g.scale), true);
+			gfx_apply_scissor(rng2_make(V2(), os_win_sizef()));
 			bind_pipeline(g.z_pass_pip);
+			// bind_pipeline(g.uber_pip);
 			for(var& batch : g.batches) {
 				apply_pip_state(batch.state);
 				u32 base = drawcall_count;
 				for(var draw : batch.draws) {
 					Gfx_Mesh mesh = g.meshes[draw.mesh.idx];
 					if(!frustum_intersects_aabb(frustum, rng3_shift(mesh.aabb, draw.pos))) continue;
-					m4x4 model = m4x4_transform(draw.pos, draw.scale, draw.rot);
+					M4x4 model = m4x4_transform(draw.pos, draw.scale, draw.rot);
 					var& drawcall = g.gpu_drawcalls[drawcall_count++];
 					drawcall = {
 						.model = model,
-						.color = draw.color.v,
+						.color = draw.color,
 						.mat = g.materials[draw.mat.idx].idx,
 						.type = draw.type,
 						.flags = draw.flags,
@@ -933,9 +935,10 @@ void r_end() {
 			begin_render_pass({&g.world_rt, .depth_load = Gfx_LoadOp_Load});
 			bind_pipeline(g.uber_pip);
 			Loop(i, pass_story.regions.count) {
-				apply_pip_state(pass_story.states[i]);
-				gfx_apply_depth_compare(Gfx_CompareOp_Equal);
-				gfx_apply_depth_write(false);
+				var s = pass_story.states[i];
+				s.depth.compare = Gfx_CompareOp_Equal;
+				s.depth.write_enabled = false;
+				apply_pip_state(s);
 				gfx_push_ctx({u32(pass_story.regions[i].base)});
 				gfx_draw_indirect(pass_story.regions[i], g.cpu_drawcall_buf, OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
 			}
@@ -946,7 +949,7 @@ void r_end() {
 				apply_pip_state({
 					.primitive_type = Gfx_PrimitiveType_Line,
 					.depth = {
-						.compare = Gfx_CompareOp_Less,
+						.compare = Gfx_CompareOp_LessEqual,
 						.write_enabled = true,
 					},
 					.blend = {
@@ -981,7 +984,7 @@ void r_end() {
 			gfx_draw_mesh(mesh);
 
 			// UI drawing
-			gfx_apply_viewport(rng2_make(v2(), os_win_size() * g.scale));
+			gfx_apply_viewport(rng2_make(V2(), os_win_sizef() * g.scale));
 			if(g.draw_rects.count) {
 				Loop(i, g.draw_rects.count) {
 					var rect = g.draw_rects[i];
@@ -1023,7 +1026,7 @@ void r_end() {
 	GfxBeginBlock("swapchain");
 	gfx_begin_pass({});
 	{
-		gfx_apply_viewport(rng2_make(v2(), os_win_size()));
+		gfx_apply_viewport(rng2_make(V2(), os_win_sizef()));
 		bind_pipeline(g.uber_pip);
 		apply_pip_state({.sample_count = 1});
 		g.gpu_drawcalls[drawcall_count] = {
@@ -1047,7 +1050,7 @@ void r_end() {
 	gfx_end();
 }
 
-void draw_mesh(MeshId mesh, MaterialId mat, v3 pos, u32 flags) {
+void draw_mesh(MeshId mesh, MaterialId mat, V3 pos, u32 flags) {
 	var& g = *st;
 	var material = g.materials[mat.idx];
 	u32 batch_idx = material.pip_state;
@@ -1062,9 +1065,9 @@ void draw_mesh(MeshId mesh, MaterialId mat, v3 pos, u32 flags) {
 	};
 	array_push(g.batches[batch_idx].draws, cmd);
 }
-void draw_mesh(MeshEnum mesh, MaterialEnum mat, v3 pos, u32 flags) { draw_mesh(st->meshes_ids[mesh], st->materials_ids[mat], pos, flags); }
+void draw_mesh(MeshEnum mesh, MaterialEnum mat, V3 pos, u32 flags) { draw_mesh(st->meshes_ids[mesh], st->materials_ids[mat], pos, flags); }
 
-void draw_mesh(MeshId mesh, Shader shader, Color col, v3 pos) {
+void draw_mesh(MeshId mesh, Shader shader, u32 col, V3 pos) {
 	var& g = *st;
 	DrawCall cmd = {
 		.pos = pos,
@@ -1076,9 +1079,9 @@ void draw_mesh(MeshId mesh, Shader shader, Color col, v3 pos) {
 	};
 	array_push(g.batches[shader.pip].draws, cmd);
 }
-void draw_mesh(MeshEnum mesh, Shader shader, Color col, v3 pos) { draw_mesh(st->meshes_ids[mesh], shader, col, pos); }
+void draw_mesh(MeshEnum mesh, Shader shader, u32 col, V3 pos) { draw_mesh(st->meshes_ids[mesh], shader, col, pos); }
 
-void draw_mesh_trs(MeshId mesh, MaterialId mat, v3 pos, v4 rot, v3 scale, u32 flags) {
+void draw_mesh_trs(MeshId mesh, MaterialId mat, V3 pos, V4 rot, V3 scale, u32 flags) {
 	var& g = *st;
 	var material = g.materials[mat.idx];
 	DrawCall cmd = {
@@ -1092,9 +1095,9 @@ void draw_mesh_trs(MeshId mesh, MaterialId mat, v3 pos, v4 rot, v3 scale, u32 fl
 	};
 	array_push(g.batches[material.pip_state].draws, cmd);
 }
-void draw_mesh_trs(MeshEnum mesh, MaterialEnum mat, v3 pos, v4 rot, v3 scale) { draw_mesh_trs(st->meshes_ids[mesh], st->materials_ids[mat], pos, rot, scale); }
+void draw_mesh_trs(MeshEnum mesh, MaterialEnum mat, V3 pos, V4 rot, V3 scale) { draw_mesh_trs(st->meshes_ids[mesh], st->materials_ids[mat], pos, rot, scale); }
 
-void draw_mesh_trs(MeshId mesh, Shader shader, Color col, v3 pos, v4 rot, v3 scale, u32 flags) {
+void draw_mesh_trs(MeshId mesh, Shader shader, u32 col, V3 pos, V4 rot, V3 scale, u32 flags) {
 	var& g = *st;
 	DrawCall cmd = {
 		.pos = pos,
@@ -1107,7 +1110,7 @@ void draw_mesh_trs(MeshId mesh, Shader shader, Color col, v3 pos, v4 rot, v3 sca
 	};
 	array_push(g.batches[shader.pip].draws, cmd);
 }
-void draw_mesh_trs(MeshEnum mesh, Shader shader, Color col, v3 pos, v4 rot, v3 scale) { draw_mesh_trs(st->meshes_ids[mesh], shader, col, pos, rot, scale); }
+void draw_mesh_trs(MeshEnum mesh, Shader shader, u32 col, V3 pos, V4 rot, V3 scale) { draw_mesh_trs(st->meshes_ids[mesh], shader, col, pos, rot, scale); }
 
 void draw_thing(ThingId id) {
 	var& g = *st;
@@ -1126,46 +1129,46 @@ void draw_thing(ThingId id) {
 	array_push(g.batches[batch_idx].draws, cmd);
 }
 
-void draw_line(v3 a, v3 b, Color color) {
+void draw_line(V3 a, V3 b, u32 color) {
 	Vertex vert[] = {
-		{.pos = a, .color = color.v},
-		{.pos = b, .color = color.v},
+		{.pos = v3f16(a), .color = color},
+		{.pos = v3f16(b), .color = color},
 	};
 	array_push_elems(st->draw_lines, slice(vert));
 }
 
-void draw_line_persistent(v3 a, v3 b, Color color) {
+void draw_line_persistent(V3 a, V3 b, u32 color) {
 	Vertex vert[] = {
-		{.pos = a, .color = color.v},
-		{.pos = b, .color = color.v},
+		{.pos = v3f16(a), .color = color},
+		{.pos = v3f16(b), .color = color},
 	};
 	array_push_elems(st->draw_lines_persistent, slice(vert));
 }
 
-void draw_grid(v3 center, u32 slices, f32 spacing, Color color) {
+void draw_grid(V3 center, u32 slices, f32 spacing, u32 color) {
 	var& g = *st;
 	f32 half = slices * spacing * 0.5f;
 	Loop(i, slices+1) {
 		f32 t = i * spacing - half;
 		// Horizontal line
-		array_push(g.draw_lines, {.pos = center + v3(-half, 0, t), .color = color.v});
-		array_push(g.draw_lines, {.pos = center + v3(+half, 0, t), .color = color.v});
+		array_push(g.draw_lines, {.pos = v3f16(center + V3{-half, 0, t}), .color = color});
+		array_push(g.draw_lines, {.pos = v3f16(center + V3{+half, 0, t}), .color = color});
 		// Vertical line
-		array_push(g.draw_lines, {.pos = center + v3(t, 0, -half), .color = color.v});
-		array_push(g.draw_lines, {.pos = center + v3(t, 0, +half), .color = color.v});
+		array_push(g.draw_lines, {.pos = v3f16(center + V3{t, 0, -half}), .color = color});
+		array_push(g.draw_lines, {.pos = v3f16(center + V3{t, 0, +half}), .color = color});
 	}
 }
 
-void draw_cuboid(Rng3 rng, Color color) {
-	v3 p000 = {rng.min.x, rng.min.y, rng.min.z};
-	v3 p001 = {rng.min.x, rng.min.y, rng.max.z};
-	v3 p010 = {rng.min.x, rng.max.y, rng.min.z};
-	v3 p011 = {rng.min.x, rng.max.y, rng.max.z};
+void draw_cuboid(Rng3 rng, u32 color) {
+	V3 p000 = {rng.min.x, rng.min.y, rng.min.z};
+	V3 p001 = {rng.min.x, rng.min.y, rng.max.z};
+	V3 p010 = {rng.min.x, rng.max.y, rng.min.z};
+	V3 p011 = {rng.min.x, rng.max.y, rng.max.z};
 
-	v3 p100 = {rng.max.x, rng.min.y, rng.min.z};
-	v3 p101 = {rng.max.x, rng.min.y, rng.max.z};
-	v3 p110 = {rng.max.x, rng.max.y, rng.min.z};
-	v3 p111 = {rng.max.x, rng.max.y, rng.max.z};
+	V3 p100 = {rng.max.x, rng.min.y, rng.min.z};
+	V3 p101 = {rng.max.x, rng.min.y, rng.max.z};
+	V3 p110 = {rng.max.x, rng.max.y, rng.min.z};
+	V3 p111 = {rng.max.x, rng.max.y, rng.max.z};
 
 	draw_line(p000, p001, color);
 	draw_line(p000, p010, color);
@@ -1185,7 +1188,7 @@ void draw_cuboid(Rng3 rng, Color color) {
 	draw_line(p100, p110, color);
 }
 
-void draw_rect(Rng2 rect, Color color, f32 corner_radius, f32 border_thickness, f32 edge_softness) {
+void draw_rect(Rng2 rect, u32 color, f32 corner_radius, f32 border_thickness, f32 edge_softness) {
 	var& g = *st;
 	UI_Rect vert = {
 		.dst_p0 = rect.min,
@@ -1194,15 +1197,15 @@ void draw_rect(Rng2 rect, Color color, f32 corner_radius, f32 border_thickness, 
 		.border_thickness = border_thickness,
 		.edge_softness = edge_softness,
 	};
-	for(var& x : vert.colors) x = color.v;
+	for(var& x : vert.colors) x = color;
 	array_push(g.draw_rects, vert);
 }
 
-void draw_texture(Rng2 dst, Rng2 src, TextureId tex, Color color, f32 corner_radius, f32 border_thickness, f32 edge_softness) {
+void draw_texture(Rng2 dst, Rng2 src, TextureId tex, u32 color, f32 corner_radius, f32 border_thickness, f32 edge_softness) {
 	var& g = *st;
 	var t = g.textures[tex.idx];
 	var desc = gfx_query_image_desc(t.image);
-	v2 tex_size = v2(desc.width, desc.height);
+	V2 tex_size = {f32(desc.width), f32(desc.height)};
 	UI_Rect vert = {
 		.dst_p0 = dst.min,
 		.dst_p1 = dst.max,
@@ -1222,11 +1225,11 @@ void draw_texture(Rng2 rect, TextureId tex) {
 	var& g = *st;
 	var t = g.textures[tex.idx];
 	var desc = gfx_query_image_desc(t.image);
-	v2 tex_size = v2(desc.width, desc.height);
+	V2 tex_size = {f32(desc.width), f32(desc.height)};
 	UI_Rect vert = {
 		.dst_p0 = rect.min,
 		.dst_p1 = rect.max,
-		.src_p0 = v2(),
+		.src_p0 = V2(),
 		.src_p1 = tex_size,
 		.tex_size = tex_size,
 		.texture = texture_descriptor_idx(tex),
@@ -1235,12 +1238,12 @@ void draw_texture(Rng2 rect, TextureId tex) {
 	array_push(g.draw_rects, vert);
 }
 
-void draw_text(FontId font, v2 pos, String str, Color color, u32 font_height) {
+void draw_text(FontId font, V2 pos, String str, u32 color, u32 font_height) {
 	var& g = *st;
 	var fo = g.fonts[font.idx];
 	var desc = gfx_query_image_desc(g.textures[fo.texture.idx].image);
-	v2 tex_size = v2(desc.width, desc.height);
-	v2 cursor = pos;
+	V2 tex_size = {f32(desc.width), f32(desc.height)};
+	V2 cursor = pos;
 	f32 scale = (f32)font_height / fo.font_height;
 	Loop(i, str.size) {
 		u8 c = str.str[i];
@@ -1251,10 +1254,10 @@ void draw_text(FontId font, v2 pos, String str, Color color, u32 font_height) {
 		f32 y1 = y0 + rng2u_height(glyph.rect) * scale;
 		cursor.x += glyph.xadvance * scale;
 		UI_Rect rect = {
-			.dst_p0 = v2(x0,y0),
-			.dst_p1 = v2(x1,y1),
-			.src_p0 = glyph.rect.min,
-			.src_p1 = glyph.rect.max,
+			.dst_p0 = {x0,y0},
+			.dst_p1 = {x1,y1},
+			.src_p0 = v2(glyph.rect.min),
+			.src_p1 = v2(glyph.rect.max),
 			.tex_size = tex_size,
 			.texture = texture_descriptor_idx(fo.texture),
 			.flags = GpuUI_RectFlag_IsFont,
@@ -1387,7 +1390,7 @@ Timer _timer_type_repeat_delay = {.interval = 1.0f/6};
 void imgui_impl_new_frame() {
 	ImGuiIO& io = ImGui::GetIO();
 	io.DeltaTime = time_dt;
-	io.DisplaySize = v2(os_win_size());
+	io.DisplaySize = os_win_sizef();
 	Slice<OS_InputEvent> events = os_get_input_events();
 	if(last_key_event.is_pressed) {
 		_timer_type_repeat_delay.acc += time_dt;
@@ -1505,7 +1508,7 @@ void imgui_end_frame() {
 	ImGui::RenderPlatformWindowsDefault();
 }
 
-void imgui_image(TextureId id, v2 pos) {
+void imgui_image(TextureId id, V2 pos) {
 	var& g = *st;
 	var& texture = g.textures[id.idx];
 	if(texture.imgui_id == 0) {
@@ -1515,139 +1518,145 @@ void imgui_image(TextureId id, v2 pos) {
 	ImGui::Image(texture.imgui_id, pos);
 }
 
-void imgui_draw_rect(ImDrawList* draw, Rng2 rect, Color col, f32 rounding, ImDrawFlags flags, f32 thickness) {
-	draw->AddRect(rect.min, rect.max, col.v, rounding, thickness, flags);
+void imgui_draw_rect(ImDrawList* draw, Rng2 rect, u32 col, f32 rounding, ImDrawFlags flags, f32 thickness) {
+	draw->AddRect(rect.min, rect.max, col, rounding, thickness, flags);
 }
-void imgui_draw_rect_filled(ImDrawList* draw, Rng2 rect, Color col, f32 rounding, ImDrawFlags flags) {
-	draw->AddRectFilled(rect.min, rect.max, col.v);
+void imgui_draw_rect_filled(ImDrawList* draw, Rng2 rect, u32 col, f32 rounding, ImDrawFlags flags) {
+	draw->AddRectFilled(rect.min, rect.max, col);
 }
-void imgui_draw_line(ImDrawList* draw, v2 p0, v2 p1, Color col, f32 thickness) {
-	draw->AddLine(p0, p1, col.v);
+void imgui_draw_line(ImDrawList* draw, V2 p0, V2 p1, u32 col, f32 thickness) {
+	draw->AddLine(p0, p1, col);
 }
-void imgui_draw_text(ImDrawList* draw, v2 pos, Color col, String fmt, ...) {
+void imgui_draw_text(ImDrawList* draw, V2 pos, u32 col, String fmt, ...) {
 	Scratch scratch;
 	VaList args;
 	va_start(args, fmt);
-	String formateted = push_strfv(scratch, fmt, args);
+	String formateted = strfv(scratch, fmt, args);
 	va_end(args);
-	draw->AddText(pos, col.v, (char*)formateted.str, (char*)(formateted.str + formateted.size));
+	draw->AddText(pos, col, (char*)formateted.str, (char*)(formateted.str + formateted.size));
 }
-void imgui_draw_text(ImDrawList* draw, f32 font_size, v2 pos, Color col, String fmt, ...) {
+void imgui_draw_text(ImDrawList* draw, f32 font_size, V2 pos, u32 col, String fmt, ...) {
 	Scratch scratch;
 	VaList args;
 	va_start(args, fmt);
-	String formateted = push_strfv(scratch, fmt, args);
+	String formateted = strfv(scratch, fmt, args);
 	va_end(args);
-	draw->AddText(null, font_size, pos, col.v, (char*)formateted.str, (char*)(formateted.str + formateted.size));
+	draw->AddText(null, font_size, pos, col, (char*)formateted.str, (char*)(formateted.str + formateted.size));
 }
 void imgui_text(String fmt, ...) {
 	Scratch scratch;
 	VaList args;
 	va_start(args, fmt);
-	String formateted = push_strfv(scratch, fmt, args);
+	String formateted = strfv(scratch, fmt, args);
 	va_end(args);
 	ImGui::TextUnformatted((char*)formateted.str, (char*)(formateted.str + formateted.size));
 }
-v2 imgui_calc_text_size(String str) {
+V2 imgui_calc_text_size(String str) {
 	return ImGui::CalcTextSize((char*)str.str, (char*)str.str+str.size);
+}
+b32 imgui_color_edit(String label, u32* col, ImGuiColorEditFlags flags) {
+	V4 rgba = rgba_from_u32(*col);
+	b32 res = ImGui::ColorEdit4((const char*)label.str, rgba.v, flags);
+	*col = u32_from_rgba(rgba);
+	return res;
 }
 
 #endif
 
 // Vertex cube_vertices[] = {
 // 	// Front face (0, 0, 1)
-// 	{.pos = v3(-1, -1,  1), /*0.0f, 0.0f, 1.0f,*/ .uv = v2(0, 0)},
-// 	{.pos = v3( 1, -1,  1), /*0.0f, 0.0f, 1.0f,*/ .uv = v2(1, 0)},
-// 	{.pos = v3( 1,  1,  1), /*0.0f, 0.0f, 1.0f,*/ .uv = v2(1, 1)},
-// 	{.pos = v3( 1,  1,  1), /*0.0f, 0.0f, 1.0f,*/ .uv = v2(1, 1)},
-// 	{.pos = v3(-1,  1,  1), /*0.0f, 0.0f, 1.0f,*/ .uv = v2(0, 1)},
-// 	{.pos = v3(-1, -1,  1), /*0.0f, 0.0f, 1.0f,*/ .uv = v2(0, 0)},
+// 	{.pos = V3(-1, -1,  1), /*0.0f, 0.0f, 1.0f,*/ .uv = V2(0, 0)},
+// 	{.pos = V3( 1, -1,  1), /*0.0f, 0.0f, 1.0f,*/ .uv = V2(1, 0)},
+// 	{.pos = V3( 1,  1,  1), /*0.0f, 0.0f, 1.0f,*/ .uv = V2(1, 1)},
+// 	{.pos = V3( 1,  1,  1), /*0.0f, 0.0f, 1.0f,*/ .uv = V2(1, 1)},
+// 	{.pos = V3(-1,  1,  1), /*0.0f, 0.0f, 1.0f,*/ .uv = V2(0, 1)},
+// 	{.pos = V3(-1, -1,  1), /*0.0f, 0.0f, 1.0f,*/ .uv = V2(0, 0)},
 
 // 	// Back face (0, 0, -1)
-// 	{.pos = v3( 1, -1, -1), /*0.0f, 0.0f, -1.0f,*/ .uv = v2(0, 0)},
-// 	{.pos = v3(-1, -1, -1), /*0.0f, 0.0f, -1.0f,*/ .uv = v2(1, 0)},
-// 	{.pos = v3(-1,  1, -1), /*0.0f, 0.0f, -1.0f,*/ .uv = v2(1, 1)},
-// 	{.pos = v3(-1,  1, -1), /*0.0f, 0.0f, -1.0f,*/ .uv = v2(1, 1)},
-// 	{.pos = v3( 1,  1, -1), /*0.0f, 0.0f, -1.0f,*/ .uv = v2(0, 1)},
-// 	{.pos = v3( 1, -1, -1), /*0.0f, 0.0f, -1.0f,*/ .uv = v2(0, 0)},
+// 	{.pos = V3( 1, -1, -1), /*0.0f, 0.0f, -1.0f,*/ .uv = V2(0, 0)},
+// 	{.pos = V3(-1, -1, -1), /*0.0f, 0.0f, -1.0f,*/ .uv = V2(1, 0)},
+// 	{.pos = V3(-1,  1, -1), /*0.0f, 0.0f, -1.0f,*/ .uv = V2(1, 1)},
+// 	{.pos = V3(-1,  1, -1), /*0.0f, 0.0f, -1.0f,*/ .uv = V2(1, 1)},
+// 	{.pos = V3( 1,  1, -1), /*0.0f, 0.0f, -1.0f,*/ .uv = V2(0, 1)},
+// 	{.pos = V3( 1, -1, -1), /*0.0f, 0.0f, -1.0f,*/ .uv = V2(0, 0)},
 
 // 	// Left face (-1, 0, 0)
-// 	{.pos = v3(-1, -1, -1),  /*-1.0f, 0.0f, 0.0f,*/ .uv = v2(0, 0)},
-// 	{.pos = v3(-1, -1,  1),  /*-1.0f, 0.0f, 0.0f,*/ .uv = v2(1, 0)},
-// 	{.pos = v3(-1,  1,  1),  /*-1.0f, 0.0f, 0.0f,*/ .uv = v2(1, 1)},
-// 	{.pos = v3(-1,  1,  1),  /*-1.0f, 0.0f, 0.0f,*/ .uv = v2(1, 1)},
-// 	{.pos = v3(-1,  1, -1),  /*-1.0f, 0.0f, 0.0f,*/ .uv = v2(0, 1)},
-// 	{.pos = v3(-1, -1, -1),  /*-1.0f, 0.0f, 0.0f,*/ .uv = v2(0, 0)},
+// 	{.pos = V3(-1, -1, -1),  /*-1.0f, 0.0f, 0.0f,*/ .uv = V2(0, 0)},
+// 	{.pos = V3(-1, -1,  1),  /*-1.0f, 0.0f, 0.0f,*/ .uv = V2(1, 0)},
+// 	{.pos = V3(-1,  1,  1),  /*-1.0f, 0.0f, 0.0f,*/ .uv = V2(1, 1)},
+// 	{.pos = V3(-1,  1,  1),  /*-1.0f, 0.0f, 0.0f,*/ .uv = V2(1, 1)},
+// 	{.pos = V3(-1,  1, -1),  /*-1.0f, 0.0f, 0.0f,*/ .uv = V2(0, 1)},
+// 	{.pos = V3(-1, -1, -1),  /*-1.0f, 0.0f, 0.0f,*/ .uv = V2(0, 0)},
 
 // 	// Right face (1, 0, 0)
-// 	{.pos = v3(1, -1,  1),  /*1.0f, 0.0f, 0.0f,*/ .uv = v2(0, 0)},
-// 	{.pos = v3(1, -1, -1),  /*1.0f, 0.0f, 0.0f,*/ .uv = v2(1, 0)},
-// 	{.pos = v3(1,  1, -1),  /*1.0f, 0.0f, 0.0f,*/ .uv = v2(1, 1)},
-// 	{.pos = v3(1,  1, -1),  /*1.0f, 0.0f, 0.0f,*/ .uv = v2(1, 1)},
-// 	{.pos = v3(1,  1,  1),  /*1.0f, 0.0f, 0.0f,*/ .uv = v2(0, 1)},
-// 	{.pos = v3(1, -1,  1),  /*1.0f, 0.0f, 0.0f,*/ .uv = v2(0, 0)},
+// 	{.pos = V3(1, -1,  1),  /*1.0f, 0.0f, 0.0f,*/ .uv = V2(0, 0)},
+// 	{.pos = V3(1, -1, -1),  /*1.0f, 0.0f, 0.0f,*/ .uv = V2(1, 0)},
+// 	{.pos = V3(1,  1, -1),  /*1.0f, 0.0f, 0.0f,*/ .uv = V2(1, 1)},
+// 	{.pos = V3(1,  1, -1),  /*1.0f, 0.0f, 0.0f,*/ .uv = V2(1, 1)},
+// 	{.pos = V3(1,  1,  1),  /*1.0f, 0.0f, 0.0f,*/ .uv = V2(0, 1)},
+// 	{.pos = V3(1, -1,  1),  /*1.0f, 0.0f, 0.0f,*/ .uv = V2(0, 0)},
 
 // 	// Bottom face (0, -1, 0)
-// 	{.pos = v3(-1, -1, -1),  /*0.0f, -1.0f, 0.0f,*/ .uv = v2(0, 1)},
-// 	{.pos = v3( 1, -1, -1),  /*0.0f, -1.0f, 0.0f,*/ .uv = v2(1, 1)},
-// 	{.pos = v3( 1, -1,  1),  /*0.0f, -1.0f, 0.0f,*/ .uv = v2(1, 0)},
-// 	{.pos = v3( 1, -1,  1),  /*0.0f, -1.0f, 0.0f,*/ .uv = v2(1, 0)},
-// 	{.pos = v3(-1, -1,  1),  /*0.0f, -1.0f, 0.0f,*/ .uv = v2(0, 0)},
-// 	{.pos = v3(-1, -1, -1),  /*0.0f, -1.0f, 0.0f,*/ .uv = v2(0, 1)},
+// 	{.pos = V3(-1, -1, -1),  /*0.0f, -1.0f, 0.0f,*/ .uv = V2(0, 1)},
+// 	{.pos = V3( 1, -1, -1),  /*0.0f, -1.0f, 0.0f,*/ .uv = V2(1, 1)},
+// 	{.pos = V3( 1, -1,  1),  /*0.0f, -1.0f, 0.0f,*/ .uv = V2(1, 0)},
+// 	{.pos = V3( 1, -1,  1),  /*0.0f, -1.0f, 0.0f,*/ .uv = V2(1, 0)},
+// 	{.pos = V3(-1, -1,  1),  /*0.0f, -1.0f, 0.0f,*/ .uv = V2(0, 0)},
+// 	{.pos = V3(-1, -1, -1),  /*0.0f, -1.0f, 0.0f,*/ .uv = V2(0, 1)},
 
 // 	// Top face (0, 1, 0)
-// 	{.pos = v3(-1,  1,  1), /*0.0f, 1.0f, 0.0f,*/ .uv = v2(0, 0)},
-// 	{.pos = v3( 1,  1,  1), /*0.0f, 1.0f, 0.0f,*/ .uv = v2(1, 0)},
-// 	{.pos = v3( 1,  1, -1), /*0.0f, 1.0f, 0.0f,*/ .uv = v2(1, 1)},
-// 	{.pos = v3( 1,  1, -1), /*0.0f, 1.0f, 0.0f,*/ .uv = v2(1, 1)},
-// 	{.pos = v3(-1,  1, -1), /*0.0f, 1.0f, 0.0f,*/ .uv = v2(0, 1)},
-// 	{.pos = v3(-1,  1,  1), /*0.0f, 1.0f, 0.0f,*/ .uv = v2(0, 0)},
+// 	{.pos = V3(-1,  1,  1), /*0.0f, 1.0f, 0.0f,*/ .uv = V2(0, 0)},
+// 	{.pos = V3( 1,  1,  1), /*0.0f, 1.0f, 0.0f,*/ .uv = V2(1, 0)},
+// 	{.pos = V3( 1,  1, -1), /*0.0f, 1.0f, 0.0f,*/ .uv = V2(1, 1)},
+// 	{.pos = V3( 1,  1, -1), /*0.0f, 1.0f, 0.0f,*/ .uv = V2(1, 1)},
+// 	{.pos = V3(-1,  1, -1), /*0.0f, 1.0f, 0.0f,*/ .uv = V2(0, 1)},
+// 	{.pos = V3(-1,  1,  1), /*0.0f, 1.0f, 0.0f,*/ .uv = V2(0, 0)},
 // };
 
 Vertex triangle_vertices[] = {
-	// {.pos = v3( 0.0f,   0.5f, 0), .uv = v2(0.5f, 0), .color = u32_from_rgba(v4(1,0,0,1))},
-	// {.pos = v3(-0.5f,  -0.5f, 0), .uv = v2(0.0f, 1), .color = u32_from_rgba(v4(0,1,0,1))},
-	// {.pos = v3( 0.5f,  -0.5f, 0), .uv = v2(1.0f, 1), .color = u32_from_rgba(v4(0,0,1,1))},
-	{.pos = v3( 0.0f,   0.5f, 0), .color = u32_from_rgba(v4(1,0,0,1))},
-	{.pos = v3(-0.5f,  -0.5f, 0), .color = u32_from_rgba(v4(0,1,0,1))},
-	{.pos = v3( 0.5f,  -0.5f, 0), .color = u32_from_rgba(v4(0,0,1,1))},
+	// {.pos = V3( 0.0f,   0.5f, 0), .uv = V2(0.5f, 0), .color = u32_from_rgba(V4(1,0,0,1))},
+	// {.pos = V3(-0.5f,  -0.5f, 0), .uv = V2(0.0f, 1), .color = u32_from_rgba(V4(0,1,0,1))},
+	// {.pos = V3( 0.5f,  -0.5f, 0), .uv = V2(1.0f, 1), .color = u32_from_rgba(V4(0,0,1,1))},
+	{.pos = { 0.0f,   0.5f, 0}, .color = u32_from_rgba({1,0,0,1})},
+	{.pos = {-0.5f,  -0.5f, 0}, .color = u32_from_rgba({0,1,0,1})},
+	{.pos = { 0.5f,  -0.5f, 0}, .color = u32_from_rgba({0,0,1,1})},
 };
 
 Vertex axis_vertices[] = {
-	{.pos = v3(),      .color = u32_from_rgba(v4(1,0,0,1))},
-	{.pos = v3(1,0,0), .color = u32_from_rgba(v4(1,0,0,1))},
-	{.pos = v3(),      .color = u32_from_rgba(v4(0,1,0,1))},
-	{.pos = v3(0,1,0), .color = u32_from_rgba(v4(0,1,0,1))},
-	{.pos = v3(),      .color = u32_from_rgba(v4(0,0,1,1))},
-	{.pos = v3(0,0,1), .color = u32_from_rgba(v4(0,0,1,1))},
+	{.pos = {},      .color = u32_from_rgba({1,0,0,1})},
+	{.pos = {1,0,0}, .color = u32_from_rgba({1,0,0,1})},
+	{.pos = {},      .color = u32_from_rgba({0,1,0,1})},
+	{.pos = {0,1,0}, .color = u32_from_rgba({0,1,0,1})},
+	{.pos = {},      .color = u32_from_rgba({0,0,1,1})},
+	{.pos = {0,0,1}, .color = u32_from_rgba({0,0,1,1})},
 };
 
-global_var String meshes_strs[] = {
+unit_local_var String meshes_strs[] = {
 #define X(name) [Glue(Mesh_, name)] = Stringify(name),
 	MESH_LIST
 #undef X
 };
 
-global_var String textures_strs[] = {
+unit_local_var String textures_strs[] = {
 #define X(name) [Glue(Texture_, name)] = Stringify(name),
 	TEXTURE_LIST
 #undef X
 };
 
-global_var String materials_strs[] = {
+unit_local_var String materials_strs[] = {
 #define X(name) [Glue(Material_, name)] = Stringify(name),
 	MATERIAL_LIST
 #undef X
 };
 
-global_var String things_enum_strs[] = {
+unit_local_var String things_enum_strs[] = {
 #define X(name) [name] = Stringify(name),
 	THING_LIST
 #undef X
 };
 
 const u32 TEST_SAMPLES = 100;
-global_var i32 test_alignments[] = { 8, 16, 32, 64 };
+unit_local_var i32 test_alignments[] = { 8, 16, 32, 64 };
 
 void test_arena_alloc() {
 	Arena arena = arena_make();
@@ -1877,7 +1886,7 @@ void test_profiler_die(i32 i) {
 	}
 }
 
-// intern void test_profile_print_time_elapsed(u64 total_tsc_elapsed, ProfileAnchor anchor) {
+// unit_local void test_profile_print_time_elapsed(u64 total_tsc_elapsed, ProfileAnchor anchor) {
 //   Scratch scratch;
 //   String label_c = push_str_copy(scratch, anchor.label);
 //   f64 percent = 100.0 * ((f64)anchor.tsc_elapsed_exclusive / (f64)total_tsc_elapsed);
@@ -1889,7 +1898,7 @@ void test_profiler_die(i32 i) {
 //   print(")\n");
 // }
 
-// intern void test_profiler_print() {
+// unit_local void test_profiler_print() {
 	// u64 cpu_freq = cpu_frequency();
 	// u64 total_cpu_elapsed = g_st->profiler.prev_tsc_elapsed;
 	// if(cpu_freq) {
@@ -2224,7 +2233,8 @@ void dev_update() {
 		var& win = st->game_win;
 		if(win.open) {
 			debug_window_apply_state(win);
-			ImGuiWindow("Game") {
+			ImGuiBegin("Game") {
+
 				if(ImGui::IsWindowHovered() && os_key_is_pressed(Key_V)) {
 					debug_window_toggle_fullscreen(win);
 				}
@@ -2243,9 +2253,10 @@ void dev_update() {
 				imgui_image(g.textures_ids[Texture_Dummy], v2(100));
 				
 				var& l = pool_get(g.lights, g.light);
-				v4 rgba = rgba_from_u32(l.color);
-				ImGui::ColorEdit3("light col", rgba.v);
-				l.color = u32_from_rgba(rgba);
+				imgui_color_edit("light col", &l.color);
+				local_persist V4 c;
+				ImGui::ColorEdit3("local col", c.v);
+
 				ImGui::DragFloat3("light pos", l.pos.v, 0.1);
 				ImGui::DragFloat("light range", &l.rad);
 				ImGui::DragFloat3("t pose pos", g_pos.v, 0.1);
@@ -2254,7 +2265,7 @@ void dev_update() {
 				ImGui::DragFloat("min rad light", &light_rad_min);
 				ImGui::DragFloat("max rad light", &light_rad_max);
 				if(ImGui::Button("make lights")) {
-					make_lights(g.add_lights_count, v2(light_rad_min, light_rad_max));
+					make_lights(g.add_lights_count, V2{light_rad_min, light_rad_max});
 				}
 				if(ImGui::Button("clear lights")) {
 					pool_clear(g.lights);
@@ -2287,12 +2298,12 @@ void dev_update() {
 		u64 tsc_elapsed_sum = 0;
 		u64 tsc_elapsed_max = 0;
 		u64 tsc_elapsed_min = U64_MAX;
-		for(var frame : prof.frames_times) {
-			u64 elapsed = frame.tsc_end - frame.tsc_start;
-			tsc_elapsed_sum += elapsed;
-			tsc_elapsed_max = Max(tsc_elapsed_max, elapsed);
-			tsc_elapsed_min = Min(tsc_elapsed_min, elapsed);
-		}
+		// for(var frame : prof.frames_times) {
+		// 	u64 elapsed = frame.tsc_end - frame.tsc_start;
+		// 	tsc_elapsed_sum += elapsed;
+		// 	tsc_elapsed_max = Max(tsc_elapsed_max, elapsed);
+		// 	tsc_elapsed_min = Min(tsc_elapsed_min, elapsed);
+		// }
 		f32 frame_avg_time = tsc_to_ms(tsc_elapsed_sum / ProfRecordHistoryNum);
 		f32 frame_max_time = tsc_to_ms(tsc_elapsed_max);
 		f32 frame_min_time = tsc_to_ms(tsc_elapsed_min);
@@ -2303,12 +2314,12 @@ void dev_update() {
 		u64 prev_frame_tsc_end = prev_frame.frame_time.tsc_end;
 		u64 prev_frame_tsc_elapsed = prev_frame_tsc_end - prev_frame_tsc_start;
 		ProfColors colors = prof_win.colors;
-		if(os_key_is_pressed(Key_H)) {
-			ImGui::SetNextWindowFocus(); 
-		}
+		// if(os_key_is_pressed(Key_H)) {
+		// 	ImGui::SetNextWindowFocus(); 
+		// }
 		if(prof_win.win.open) {
 			debug_window_apply_state(prof_win.win);
-			ImGuiWindow("Profiler", prof_win.win.flags) {
+			ImGuiBegin("Profiler", prof_win.win.flags) {
 				debug_window_track_state(prof_win.win);
 				if(os_key_is_pressed(Key_1)) prof_win.active_tab = ProfileTabActive_Root;
 				if(os_key_is_pressed(Key_2)) prof_win.active_tab = ProfileTabActive_Frames;
@@ -2335,7 +2346,7 @@ void dev_update() {
 					///////////////////////////////////
 					// Tab mouse click
 					var tab_mouse_click_handle = [&](ProfTabActive tab) {
-						Rng2 tab_rect = Rng2(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+						Rng2 tab_rect = {ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
 						if(os_mouse_is_button_pressed(MouseButton_Left)) {
 							if(rng2_contains(tab_rect, os_mouse_pos())) switch(tab) {
 								case ProfileTabActive_Root: prof_win.active_tab = ProfileTabActive_Root; break;
@@ -2351,14 +2362,14 @@ void dev_update() {
 						f32 thread_height = 200;
 						f32 thread_height_offset = 0;
 						f32 text_height_off = -30;
-						String str = push_strf(scratch, "Main thread");
-						v2 text_pos = {0, text_height_off};
+						String str = strf(scratch, "Main thread");
+						V2 text_pos = {0, text_height_off};
 						text_pos = {rect.min.x, world_to_screen2(cam, text_pos, rect.min).y};
 						imgui_draw_text(draw, l.thread_name_text_size, text_pos, ColorWhite, str);
 						Loop(i, Thread_NumWorkers) {
 							thread_height_offset += thread_height;
-							String str = push_strf(scratch, "Worker %i", i);
-							v2 text_pos = {0, thread_height_offset + text_height_off};
+							String str = strf(scratch, "Worker %i", i);
+							V2 text_pos = {0, thread_height_offset + text_height_off};
 							text_pos = {rect.min.x, world_to_screen2(cam, text_pos, rect.min).y};
 							imgui_draw_text(draw, l.thread_name_text_size, text_pos, ColorWhite, str);
 						}
@@ -2382,12 +2393,12 @@ void dev_update() {
 										anchor.tsc_start = time.tsc_start;
 									}
 								} else if(anchor.tsc_end == 0) continue;
-								f64 width = remap_f64(anchor.tsc_end-anchor.tsc_start, tsc_elapsed, rng2_width(info_rect));
-								f64 start_off = remap_f64(anchor.tsc_start, time.tsc_start, time.tsc_end, 0, rng2_width(info_rect));
-								Rng2 item_rect = rng2_make(v2(start_off, anchor.depth*l.bar_height), v2(width, l.bar_height));
+								f32 width = remap_f64(anchor.tsc_end-anchor.tsc_start, tsc_elapsed, rng2_width(info_rect));
+								f32 start_off = remap_f64(anchor.tsc_start, time.tsc_start, time.tsc_end, 0, rng2_width(info_rect));
+								Rng2 item_rect = rng2_make(V2{start_off, anchor.depth*l.bar_height}, V2{width, l.bar_height});
 
 								// Offset
-								item_rect = rng2_shift(item_rect, v2(width_off, l.thread_height_off * i));
+								item_rect = rng2_shift(item_rect, V2{width_off, l.thread_height_off * i});
 
 								// To Screen
 								item_rect.min = world_to_screen2(cam, item_rect.min, info_rect.min);
@@ -2395,9 +2406,10 @@ void dev_update() {
 
 								///////////////////////////////////
 								// Draw
-								Color color = {};
+								u32 color = {};
 								String str = {};
 								switch(anchor.type) {
+									InvalidDefaultCase;
 									case ProfType_Default: {
 										color = colors.work;
 										str = "work";
@@ -2426,12 +2438,12 @@ void dev_update() {
 								}
 
 								// Text
-								str = push_strf(scratch, "%s %.3f", anchor.label, tsc_to_ms(anchor.tsc_end - anchor.tsc_start));
-								v2 text_size = imgui_calc_text_size(str);
+								str = strf(scratch, "%s %.3f", anchor.label, tsc_to_ms(anchor.tsc_end - anchor.tsc_start));
+								V2 text_size = imgui_calc_text_size(str);
 								if(rng2_dim(item_rect).x < 30.1 || cam.zoom2.y < 0.3) {
 									continue;
 								}
-								v2 text_pos = {};
+								V2 text_pos = {};
 								if(text_size.x > rng2_dim(item_rect).x) {
 									text_pos.x = item_rect.min.x;
 									text_pos.y = rng1_align_center(rng2_rng_y(item_rect), text_size.y);
@@ -2452,8 +2464,8 @@ void dev_update() {
 							camera_zoom_and_pan(prof_win.root_cam, info_rect.min);
 						}
 						draw_thread_names(info_rect, prof_win.root_cam);
-						Slice<ProfAnchor> slices[ArrayCount(prof.prof_threads)] = {};
-						u32 idx = (current_frame-1) % ArrayCount(prof.frames_times);
+						// Slice<ProfAnchor> slices[ArrayCount(prof.prof_threads)] = {};
+						// u32 idx = (current_frame-1) % ArrayCount(prof.frames_times);
 						local_persist i32 frequency = 1;
 						ImGui::SetCursorScreenPos(rng2_subrng_x01(top_bar_rect, {0.5,1}).min);
 						ImGui::PushItemWidth((50));
@@ -2461,43 +2473,43 @@ void dev_update() {
 						ImGui::DragInt("fps max", (i32*)&g.fps, 1.0f, 10, 2000); ImGui::SameLine();
 						ImGui::SliderFloat("scale", &st->scale, 0.01, 1);
 						ImGui::PopItemWidth();
-						idx /= ProfRecordHistoryNum/frequency;
+						// idx /= ProfRecordHistoryNum/frequency;
 
 						// Little bars
-						Rng2 race_bar_rect = rng2_cut_top(&info_rect, l.bar_race_height);
-						Loop(i, ArrayCount(prof.frames_times)) {
-							ProfFrameTime frame_time = prof.frames_times[i];
-							f32 ms = tsc_to_ms(frame_time.tsc_end - frame_time.tsc_start);
-							f32 width = rng2_width(race_bar_rect) / ArrayCount(prof.frames_times);
-							v2 max = race_bar_rect.min + v2(width * i + width, l.bar_race_height);
-							v2 s = {width, ms};
-							var rect = rng2_make(max - s, s);
-							if(rng2_contains(rect, os_mouse_pos())) {
-								if(os_mouse_is_button_pressed(MouseButton_Left)) {
-									prof_win.frames_cam.pos = v2(rng2_width(race_bar_rect) * i, 0);
-									prof_win.frames_cam.zoom2 = v2(1);
-									prof_win.frames_cam.zoom = 1;
-								}
-							}
-							Color color = {};
-							if(i == current_frame % ArrayCount(prof.frames_times)) {
-								color = colors.current_frame;
-							} else {
-								color = colors.frame_ok;
-								if(rng1_contains({17, 21}, ms)) {
-									color = colors.frame_warn;
-								} else if(ms >= 21) {
-									color = colors.frame_bad;
-								}
-							}
-							imgui_draw_rect_filled(draw, rect, color);
-							Color c = ColorGrey0;
-							c.a = 0.3f * 255;
-							imgui_draw_rect(draw, rect, c);
-						}
+						// Rng2 race_bar_rect = rng2_cut_top(&info_rect, l.bar_race_height);
+						// Loop(i, ArrayCount(prof.frames_times)) {
+						// 	ProfFrameTime frame_time = prof.frames_times[i];
+						// 	f32 ms = tsc_to_ms(frame_time.tsc_end - frame_time.tsc_start);
+						// 	f32 width = rng2_width(race_bar_rect) / ArrayCount(prof.frames_times);
+						// 	V2 max = race_bar_rect.min + V2(width * i + width, l.bar_race_height);
+						// 	V2 s = {width, ms};
+						// 	var rect = rng2_make(max - s, s);
+						// 	if(rng2_contains(rect, os_mouse_pos())) {
+						// 		if(os_mouse_is_button_pressed(MouseButton_Left)) {
+						// 			prof_win.frames_cam.pos = V2(rng2_width(race_bar_rect) * i, 0);
+						// 			prof_win.frames_cam.zoom2 = V2(1);
+						// 			prof_win.frames_cam.zoom = 1;
+						// 		}
+						// 	}
+						// 	Color color = {};
+						// 	if(i == current_frame % ArrayCount(prof.frames_times)) {
+						// 		color = colors.current_frame;
+						// 	} else {
+						// 		color = colors.frame_ok;
+						// 		if(rng1_contains({17, 21}, ms)) {
+						// 			color = colors.frame_warn;
+						// 		} else if(ms >= 21) {
+						// 			color = colors.frame_bad;
+						// 		}
+						// 	}
+						// 	imgui_draw_rect_filled(draw, rect, color);
+						// 	Color c = ColorGrey0;
+						// 	c.a = 0.3f * 255;
+						// 	imgui_draw_rect(draw, rect, c);
+						// }
 
-						LoopArray(i, slices) slices[i] = slice(prof.prof_threads[i].recorded_anchors[idx]);
-						draw_frame_graph(info_rect, slice(slices), prof.frames_times[idx], 0, prof_win.root_cam, true);
+						// LoopArray(i, slices) slices[i] = slice(prof.prof_threads[i].recorded_anchors[idx]);
+						// draw_frame_graph(info_rect, slice(slices), prof.frames_times[idx], 0, prof_win.root_cam, true);
 
 						// Gpu flame graph
 						{
@@ -2509,27 +2521,27 @@ void dev_update() {
 							f64 time_end = pf.end_ms;
 							f32 gpu_offset_height = -100;
 
-							Rng2 item_rect = rng2_make(v2(0), v2(rng2_width(info_rect), l.bar_height));
-							item_rect = rng2_shift(item_rect, v2(0, gpu_offset_height - l.bar_height));
+							Rng2 item_rect = rng2_make(V2{}, V2{rng2_width(info_rect), l.bar_height});
+							item_rect = rng2_shift(item_rect, V2{0, gpu_offset_height - l.bar_height});
 							item_rect.min = world_to_screen2(prof_win.root_cam, item_rect.min, info_rect.min);
 							item_rect.max = world_to_screen2(prof_win.root_cam, item_rect.max, info_rect.min);
 							imgui_draw_rect_filled(draw, item_rect, colors.work);
 							imgui_draw_rect(draw, item_rect, ColorGreyLight);
 
 							{
-								String str = push_strf(scratch, "gpu frame %.3f", elapsed);
-								v2 text_size = imgui_calc_text_size(str);
-								v2 text_pos = rng2_align_dim_at_center(item_rect, text_size).min;
+								String str = strf(scratch, "gpu frame %.3f", elapsed);
+								V2 text_size = imgui_calc_text_size(str);
+								V2 text_pos = rng2_align_dim_at_center(item_rect, text_size).min;
 								ImGuiPushClipRect2(item_rect);
 								imgui_draw_text(draw, l.time_bar_text_size, text_pos, ColorWhite, str);
 							}
 
 							for(var zone : zones) {
-								f64 width = remap_f64(zone.end - zone.start, elapsed, rng2_width(info_rect));
-								f64 start_off = remap_f64(zone.start, time_start, time_end, 0, rng2_width(info_rect));
-								Rng2 item_rect = rng2_make(v2(start_off, zone.depth*l.bar_height), v2(width, l.bar_height));
+								f32 width = remap_f64(zone.end - zone.start, elapsed, rng2_width(info_rect));
+								f32 start_off = remap_f64(zone.start, time_start, time_end, 0, rng2_width(info_rect));
+								Rng2 item_rect = rng2_make(V2{start_off, zone.depth*l.bar_height}, V2{width, l.bar_height});
 
-								item_rect = rng2_shift(item_rect, v2(0, gpu_offset_height));
+								item_rect = rng2_shift(item_rect, V2{0, gpu_offset_height});
 
 								item_rect.min = world_to_screen2(prof_win.root_cam, item_rect.min, info_rect.min);
 								item_rect.max = world_to_screen2(prof_win.root_cam, item_rect.max, info_rect.min);
@@ -2542,12 +2554,12 @@ void dev_update() {
 								}
 
 								// Text
-								String str = push_strf(scratch, "%s %.3f", zone.name, zone.end - zone.start);
-								v2 text_size = imgui_calc_text_size(str);
+								String str = strf(scratch, "%s %.3f", zone.name, zone.end - zone.start);
+								V2 text_size = imgui_calc_text_size(str);
 								if(rng2_dim(item_rect).x < 30.1 || prof_win.root_cam.zoom2.y < 0.3) {
 									continue;
 								}
-								v2 text_pos = {};
+								V2 text_pos = {};
 								if(text_size.x > rng2_dim(item_rect).x) {
 									text_pos.x = item_rect.min.x;
 									text_pos.y = rng1_align_center(rng2_rng_y(item_rect), text_size.y);
@@ -2559,50 +2571,50 @@ void dev_update() {
 							}
 						}
 					}tab_mouse_click_handle(ProfileTabActive_Root);
-					ImGuiBeginTabItem("frames", active_tab == ProfileTabActive_Frames ? ImGuiTabItemFlags_SetSelected : 0) {
-						if(ImGui::IsWindowHovered()) {
-							camera_zoom_and_pan(prof_win.frames_cam, info_rect.min);
-						}
-						// Little bars
-						Rng2 race_bar_rect = rng2_cut_top(&info_rect, l.bar_race_height);
-						Loop(i, ArrayCount(prof.frames_times)) {
-							ProfFrameTime frame_time = prof.frames_times[i];
-							f32 ms = tsc_to_ms(frame_time.tsc_end - frame_time.tsc_start);
-							f32 width = rng2_width(race_bar_rect) / ArrayCount(prof.frames_times);
-							v2 max = race_bar_rect.min + v2(width * i + width, l.bar_race_height);
-							v2 s = {width, ms};
-							var rect = rng2_make(max - s, s);
-							if(rng2_contains(rect, os_mouse_pos())) {
-								if(os_mouse_is_button_pressed(MouseButton_Left)) {
-									prof_win.frames_cam.pos = v2(rng2_width(info_rect) * i, 0);
-									prof_win.frames_cam.zoom2 = v2(1);
-									prof_win.frames_cam.zoom = 1;
-								}
-							}
-							Color color = {};
-							if(i == current_frame % ArrayCount(prof.frames_times)) {
-								color = colors.current_frame;
-							} else {
-								color = colors.frame_ok;
-								if(rng1_contains({17, 21}, ms)) {
-									color = colors.frame_warn;
-								} else if(ms >= 21) {
-									color = colors.frame_bad;
-								}
-							}
-							imgui_draw_rect_filled(draw, rect, color);
-							var c = ColorGrey0;
-							c.a = 0.3f * 255;
-							imgui_draw_rect(draw, rect, c.a);
-						}
-						draw_thread_names(info_rect, prof_win.frames_cam);
-						// Draw graph per thread
-						LoopArray(j, prof.frames_times) {
-							Slice<ProfAnchor> slices[ArrayCount(prof.prof_threads)] = {};
-							LoopArray(i, prof.prof_threads) slices[i] = slice(prof.prof_threads[i].recorded_anchors[j]);
-							draw_frame_graph(info_rect, slice(slices), prof.frames_times[j], j * rng2_width(info_rect), prof_win.frames_cam);
-						}
-					}tab_mouse_click_handle(ProfileTabActive_Frames);
+					// ImGuiBeginTabItem("frames", active_tab == ProfileTabActive_Frames ? ImGuiTabItemFlags_SetSelected : 0) {
+					// 	if(ImGui::IsWindowHovered()) {
+					// 		camera_zoom_and_pan(prof_win.frames_cam, info_rect.min);
+					// 	}
+					// 	// Little bars
+					// 	Rng2 race_bar_rect = rng2_cut_top(&info_rect, l.bar_race_height);
+					// 	Loop(i, ArrayCount(prof.frames_times)) {
+					// 		ProfFrameTime frame_time = prof.frames_times[i];
+					// 		f32 ms = tsc_to_ms(frame_time.tsc_end - frame_time.tsc_start);
+					// 		f32 width = rng2_width(race_bar_rect) / ArrayCount(prof.frames_times);
+					// 		V2 max = race_bar_rect.min + V2(width * i + width, l.bar_race_height);
+					// 		V2 s = {width, ms};
+					// 		var rect = rng2_make(max - s, s);
+					// 		if(rng2_contains(rect, os_mouse_pos())) {
+					// 			if(os_mouse_is_button_pressed(MouseButton_Left)) {
+					// 				prof_win.frames_cam.pos = V2(rng2_width(info_rect) * i, 0);
+					// 				prof_win.frames_cam.zoom2 = V2(1);
+					// 				prof_win.frames_cam.zoom = 1;
+					// 			}
+					// 		}
+					// 		Color color = {};
+					// 		if(i == current_frame % ArrayCount(prof.frames_times)) {
+					// 			color = colors.current_frame;
+					// 		} else {
+					// 			color = colors.frame_ok;
+					// 			if(rng1_contains({17, 21}, ms)) {
+					// 				color = colors.frame_warn;
+					// 			} else if(ms >= 21) {
+					// 				color = colors.frame_bad;
+					// 			}
+					// 		}
+					// 		imgui_draw_rect_filled(draw, rect, color);
+					// 		var c = ColorGrey0;
+					// 		c.a = 0.3f * 255;
+					// 		imgui_draw_rect(draw, rect, c.a);
+					// 	}
+					// 	draw_thread_names(info_rect, prof_win.frames_cam);
+					// 	// Draw graph per thread
+					// 	LoopArray(j, prof.frames_times) {
+					// 		Slice<ProfAnchor> slices[ArrayCount(prof.prof_threads)] = {};
+					// 		LoopArray(i, prof.prof_threads) slices[i] = slice(prof.prof_threads[i].recorded_anchors[j]);
+					// 		draw_frame_graph(info_rect, slice(slices), prof.frames_times[j], j * rng2_width(info_rect), prof_win.frames_cam);
+					// 	}
+					// }tab_mouse_click_handle(ProfileTabActive_Frames);
 
 					///////////////////////////////////
 					// Time
@@ -2618,16 +2630,16 @@ void dev_update() {
 							ProfAnchor anchor = prev_frame.anchors[sort_entries[i].idx];
 							f32 width = remap_f64(anchor.tsc_elapsed_excl, prev_frame_tsc_elapsed, rng2_width(info_rect));
 							f32 height = 30;
-							var rect = rng2_make(info_rect.min+v2(0,height*i), v2(width,height));
+							var rect = rng2_make(info_rect.min+V2{0,height*i}, V2{width,height});
 							imgui_draw_rect_filled(draw, rect, ColorGreyDark);
 							imgui_draw_rect(draw, rect, ColorGreyLight);
-							v2 text_size = imgui_calc_text_size(anchor.label);
-							v2 pos = {
+							V2 text_size = imgui_calc_text_size(anchor.label);
+							V2 pos = {
 								rect.min.x,
 								rng1_align_center(rng2_rng_y(rect), text_size.y),
 							};
 							imgui_draw_text(draw, pos, ColorWhite, anchor.label);
-							String ms_str = push_strf(scratch, "%.3fms", tsc_to_ms(anchor.tsc_elapsed_excl));
+							String ms_str = strf(scratch, "%.3fms", tsc_to_ms(anchor.tsc_elapsed_excl));
 							pos = {
 								rng2_width(info_rect) * 0.92f,
 								info_rect.min.y + height * i,
@@ -2638,15 +2650,15 @@ void dev_update() {
 
 					///////////////////////////////////
 					// Launch
-					ImGuiBeginTabItem("launch", active_tab == ProfileTabActive_LaunchTime ? ImGuiTabItemFlags_SetSelected : 0) {
-						if(ImGui::IsWindowHovered()) {
-							camera_zoom_and_pan(prof_win.launch_cam, info_rect.min);
-						}
-						draw_thread_names(info_rect, prof_win.launch_cam);
-						Slice<ProfAnchor> slices[ArrayCount(prof.prof_threads)] = {};
-						LoopArray(i, prof.prof_threads) slices[i] = slice(prof.prof_threads[i].launch_anchors);
-						draw_frame_graph(info_rect, slice(slices), prof.launch_time, 0, prof_win.launch_cam, true);
-					}tab_mouse_click_handle(ProfileTabActive_LaunchTime);
+					// ImGuiBeginTabItem("launch", active_tab == ProfileTabActive_LaunchTime ? ImGuiTabItemFlags_SetSelected : 0) {
+					// 	if(ImGui::IsWindowHovered()) {
+					// 		camera_zoom_and_pan(prof_win.launch_cam, info_rect.min);
+					// 	}
+					// 	draw_thread_names(info_rect, prof_win.launch_cam);
+					// 	Slice<ProfAnchor> slices[ArrayCount(prof.prof_threads)] = {};
+					// 	LoopArray(i, prof.prof_threads) slices[i] = slice(prof.prof_threads[i].launch_anchors);
+					// 	draw_frame_graph(info_rect, slice(slices), prof.launch_time, 0, prof_win.launch_cam, true);
+					// }tab_mouse_click_handle(ProfileTabActive_LaunchTime);
 
 					///////////////////////////////////
 					// Memory
@@ -2691,11 +2703,11 @@ void dev_update() {
 						f32 height_off = 0;
 						LoopReverse(mem_idx, max_mem_level+1) {
 							if(mem_arrays[mem_idx].count) {
-								v2 rect_size = {50, 25};
+								V2 rect_size = {50, 25};
 								// var pos = rng1_align_center(rng2_rng_x(info_rect), rect_size.x);
 								var pos = rng1_align_center(Rng1(0, rng2_width(info_rect)), rect_size.x);
-								// var rect = rng2_make(v2(pos, info_rect.min.y) + v2(0,height_off), rect_size);
-								var rect = rng2_make(v2(pos, 0) + v2(0,height_off), rect_size);
+								// var rect = rng2_make(V2(pos, info_rect.min.y) + V2(0,height_off), rect_size);
+								var rect = rng2_make(V2{pos, 0} + V2{0,height_off}, rect_size);
 								rect = world_to_screen(prof_win.mem_cam, rect, info_rect.min);
 
 								// rect = world_to_screen(prof_win.mem_cam, rect, info_rect.min);
@@ -2703,8 +2715,8 @@ void dev_update() {
 								imgui_draw_rect_filled(draw, rect, ColorBlueUi);
 								imgui_draw_rect(draw, rect, ColorGreyLight);
 								MemFormatSize mem_fmt = mem_format_size(mem_levels[mem_idx]);
-								String str = push_strf(scratch, "%.0f%s", mem_fmt.size, mem_fmt.format);
-								v2 text_size = imgui_calc_text_size(str);
+								String str = strf(scratch, "%.0f%s", mem_fmt.size, mem_fmt.format);
+								V2 text_size = imgui_calc_text_size(str);
 								Rng2 text_rect = rng2_align_dim_at_center(rect, text_size);
 								imgui_draw_text(draw, text_rect.min, ColorWhite, str);
 								height_off += 40;
@@ -2715,8 +2727,8 @@ void dev_update() {
 								f32 incl_width = remap(info->pos, mem_levels[mem_idx], rng2_width(info_rect));
 								f32 cap_width = remap(info->cap, mem_levels[mem_idx], rng2_width(info_rect));
 								f32 height = 30;
-								// var r = rng2_make(info_rect.min + v2(0, height_off), {rng2_width(info_rect), height});
-								var r = rng2_make(v2(0, height_off), {rng2_width(info_rect), height});
+								// var r = rng2_make(info_rect.min + V2(0, height_off), {rng2_width(info_rect), height});
+								var r = rng2_make(V2{0, height_off}, V2{rng2_width(info_rect), height});
 								var excl_rect = rng2_cut_left(&r, excl_width);
 								var incl_rect = rng2_cut_left(&r, incl_width-excl_width);
 								var cap_rect =  rng2_cut_left(&r, cap_width-incl_width);
@@ -2734,14 +2746,14 @@ void dev_update() {
 								MemFormatSize excl_mem = mem_format_size(info->pos - info->children_size);
 								MemFormatSize cmt_mem = mem_format_size(info->cap);
 								if(rng2_contains(rng2_union(excl_rect, cap_rect), os_mouse_pos())) ImGuiBeginToolTip() {
-									imgui_text(push_strf(scratch, "inclusive: %.2f%s", incl_mem.size, incl_mem.format));
-									imgui_text(push_strf(scratch, "exclusive: %.2f%s", excl_mem.size, excl_mem.format));
-									imgui_text(push_strf(scratch, "file: %s, line: %i", String(info->file), info->line));
+									imgui_text(strf(scratch, "inclusive: %.2f%s", incl_mem.size, incl_mem.format));
+									imgui_text(strf(scratch, "exclusive: %.2f%s", excl_mem.size, excl_mem.format));
+									imgui_text(strf(scratch, "file: %s, line: %i", String(info->file), info->line));
 								}
-								String name_str = push_strf(scratch, "%s", String(info->name));
-								String mem_str = push_strf(scratch, "%.2f%s pos, %.2f%s cap", incl_mem.size, incl_mem.format, cmt_mem.size, cmt_mem.format);
+								String name_str = strf(scratch, "%s", String(info->name));
+								String mem_str = strf(scratch, "%.2f%s pos, %.2f%s cap", incl_mem.size, incl_mem.format, cmt_mem.size, cmt_mem.format);
 								imgui_draw_text(draw, excl_rect.min, ColorWhite, name_str);
-								imgui_draw_text(draw, excl_rect.min + v2(200, 0), ColorWhite, mem_str);
+								imgui_draw_text(draw, excl_rect.min + V2{200, 0}, ColorWhite, mem_str);
 								var sort_entries = push_slice(scratch, SortEntry64, info->child_count);
 								u32 idx = 0;
 								LoopNode(it, info->first) {
@@ -2755,7 +2767,7 @@ void dev_update() {
 									f32 c_width = remap(info->pos, mem_levels[mem_idx], rng2_width(info_rect));
 									f32 c_cap_width = remap(info->cap, mem_levels[mem_idx], rng2_width(info_rect));
 									f32 height = 30;
-									var r = rng2_make(v2(0, height_off), {rng2_width(info_rect), height});
+									var r = rng2_make(V2{0, height_off}, V2{rng2_width(info_rect), height});
 									var rect = rng2_cut_left(&r, c_width);
 									var cap_rect =  rng2_cut_left(&r, c_cap_width - c_width);
 									r = world_to_screen(prof_win.mem_cam, r, info_rect.min);
@@ -2769,13 +2781,13 @@ void dev_update() {
 									MemFormatSize mem = mem_format_size(info->pos);
 									MemFormatSize cap_mem = mem_format_size(info->cap);
 									if(rng2_contains(rng2_union(rect, cap_rect), os_mouse_pos())) ImGuiBeginToolTip() {
-										imgui_text(push_strf(scratch, "pos: %.2f%s", mem.size, mem.format));
-										imgui_text(push_strf(scratch, "file: %s, line: %i", String(info->file), info->line));
+										imgui_text(strf(scratch, "pos: %.2f%s", mem.size, mem.format));
+										imgui_text(strf(scratch, "file: %s, line: %i", String(info->file), info->line));
 									}
-									String name_str = push_strf(scratch, "%s", String(info->name));
-									String mem_str = push_strf(scratch, "%.2f%s pos, %.2f%s cap", mem.size, mem.format, cap_mem.size, cap_mem.format);
+									String name_str = strf(scratch, "%s", String(info->name));
+									String mem_str = strf(scratch, "%.2f%s pos, %.2f%s cap", mem.size, mem.format, cap_mem.size, cap_mem.format);
 									imgui_draw_text(draw, rect.min, ColorWhite, name_str);
-									imgui_draw_text(draw, rect.min + v2(200, 0), ColorWhite, mem_str);
+									imgui_draw_text(draw, rect.min + V2{200, 0}, ColorWhite, mem_str);
 								}
 								if(sort_entries.count) height_off += 10;
 								height_off+=2;
@@ -2818,12 +2830,12 @@ void dev_update() {
 								f32 pos_width = remap(infos[i].pos, max, rng2_width(info_rect));
 								f32 cap_width = remap(infos[i].cap, max, rng2_width(info_rect));
 	
-								var r = rng2_make(v2(), v2(rng2_width(info_rect), height));
+								var r = rng2_make(V2(), V2{rng2_width(info_rect), height});
 								var pos_r = rng2_cut_left(&r, pos_width);
 								var cap_r = rng2_cut_left(&r, cap_width - pos_width);
 	
-								pos_r = rng2_shift(pos_r, v2(0, height_off));
-								cap_r = rng2_shift(cap_r, v2(0, height_off));
+								pos_r = rng2_shift(pos_r, V2{0, height_off});
+								cap_r = rng2_shift(cap_r, V2{0, height_off});
 								height_off += height;
 	
 								pos_r = world_to_screen(prof_win.mem_cam, pos_r, info_rect.min);
@@ -2836,7 +2848,7 @@ void dev_update() {
 	
 								var pos_fmt = mem_format_size(infos[i].pos);
 								var cap_fmt = mem_format_size(infos[i].cap);
-								imgui_draw_text(draw, pos_r.min, ColorWhite, push_strf(scratch, "%s pos: %.2f%s cap: %.2f%s", infos[i].name, pos_fmt.size, pos_fmt.format, cap_fmt.size, cap_fmt.format));
+								imgui_draw_text(draw, pos_r.min, ColorWhite, strf(scratch, "%s pos: %.2f%s cap: %.2f%s", infos[i].name, pos_fmt.size, pos_fmt.format, cap_fmt.size, cap_fmt.format));
 							}
 						}
 					}tab_mouse_click_handle(ProfileTabActive_Memory);
@@ -2849,10 +2861,10 @@ void dev_update() {
 
 MeshDesc load_obj(Allocator arena, String name) {
 	Scratch scratch(arena);
-	var positions = array_make<v3>(scratch);
-	var normals = array_make<v3>(scratch);
-	var uvs = array_make<v2>(scratch);
-	var indexes = array_make<v3u>(scratch);
+	var positions = array_make<V3>(scratch);
+	var normals = array_make<V3>(scratch);
+	var uvs = array_make<V2>(scratch);
+	var indexes = array_make<V3u>(scratch);
 
 	// String str = R"(
 	//   v  -4.4   14 4.1
@@ -2884,7 +2896,7 @@ MeshDesc load_obj(Allocator arena, String name) {
 	for(String word = {}; (word = word_lexer_next(l)).size;) {
 		// Info("%s", word);
 		if(word.str[0] == 'v' && word.str[1] == ' ') {
-			v3 pos = {
+			V3 pos = {
 			 f32_from_str(word_lexer_next(l)),
 			 f32_from_str(word_lexer_next(l)),
 			 f32_from_str(word_lexer_next(l)),
@@ -2892,7 +2904,7 @@ MeshDesc load_obj(Allocator arena, String name) {
 			array_push(positions, pos);
 			// Info("%f %f %f", pos.x, pos.y, pos.z);
 		} else if(word.str[0] == 'v' && word.str[1] == 'n') {
-			v3 norm = {
+			V3 norm = {
 				f32_from_str(word_lexer_next(l)),
 				f32_from_str(word_lexer_next(l)),
 				f32_from_str(word_lexer_next(l)),
@@ -2900,7 +2912,7 @@ MeshDesc load_obj(Allocator arena, String name) {
 			array_push(normals, norm);
 			// Info("%f %f %f", norm.x, norm.y, norm.z);
 		} else if(word.str[0] == 'v' && word.str[1] == 't') {
-			v2 uv = {
+			V2 uv = {
 				f32_from_str(word_lexer_next(l)),
 				f32_from_str(word_lexer_next(l)),
 			};
@@ -2908,7 +2920,7 @@ MeshDesc load_obj(Allocator arena, String name) {
 			// Info("%f %f", uv.x, uv.y);
 		} else if(word.str[0] == 'f' && word.str[1] == ' ') {
 			Loop(i, 3) {
-				v3u raw = {};
+				V3u raw = {};
 				String word = word_lexer_next(l);
 				u32 cursor = 0;
 				String r = {};
@@ -2922,7 +2934,7 @@ MeshDesc load_obj(Allocator arena, String name) {
 					cursor++;
 				}
 				// Info("%u %u %u", raw.x, raw.y, raw.z);
-				v3u v = {raw.x, raw.z, raw.y};
+				V3u v = {raw.x, raw.z, raw.y};
 				array_push(indexes, v);
 			}
 		}
@@ -2932,17 +2944,17 @@ MeshDesc load_obj(Allocator arena, String name) {
 	var final_indices = array_make<u16>(arena);
 	var map = map_make<u16>(scratch);
 	Loop(i, indexes.count) {
-		v3u idx = indexes[i];
-		u64 h = hash_bytes(&idx, sizeof(v3u));
+		V3u idx = indexes[i];
+		u64 h = hash_bytes(&idx, sizeof(V3u));
 		u16 value = 0;
 		if(map_get(map, h, &value)) {
 			array_push(final_indices, value);
 		} else {
 			Vertex v = {
-			 .pos = positions[idx.x],
+			 .pos = v3f16(positions[idx.x]),
 			 // .norm = normals[idx.y],
-			 // .uv = v2_to_v2u16(uvs[idx.z]),
-			 // .uv = v2_to_v2i8(uvs[idx.z]),
+			 // .uv = v2_to_V2u16(uvs[idx.z]),
+			 // .uv = v2_to_V2i8(uvs[idx.z]),
 			 // .uv = uvs[idx.z],
 			};
 			u16 new_index = vertices.count;
@@ -2965,320 +2977,9 @@ MeshDesc load_obj(Allocator arena, String name) {
 #define Gltf_u32 5125
 #define Gltf_f32 5126
 
-GltfInfo load_gltf(Allocator arena, String name, b32 is_glb) {
-	Scratch scratch(arena);
-	String path = push_strf(scratch, "%s/%s", st->models_dir, name);
-	String json = {};
-	Slice<u8> cursor = {};
-	if(is_glb) {
-		struct FileHeader {
-			u32 magic;
-			u32 version;
-			u32 size;
-		};
-		struct ChunkHeader {
-			u32 chunk_length;
-			u32 chunk_type;
-		};
-		cursor = os_file_path_read_all(scratch, path);
-
-		FileHeader* header = (FileHeader*)cursor.data;
-		NoOp(header);
-		Assert(str_match(String((u8*)&header->magic, 4), "glTF"));
-		cursor = slice_skip(cursor, sizeof(FileHeader));
-
-		ChunkHeader* json_chunk = (ChunkHeader*)cursor.data;
-		Assert(str_match(String((u8*)&json_chunk->chunk_type, 4), "JSON"));
-		cursor = slice_skip(cursor, sizeof(ChunkHeader));
-		json = str_make(slice_prefix(cursor, json_chunk->chunk_length));
-		cursor = slice_skip(cursor, json_chunk->chunk_length);
-
-		ChunkHeader* bin_chunk = (ChunkHeader*)cursor.data;
-		NoOp(bin_chunk);
-		Assert(str_match(String((u8*)&bin_chunk->chunk_type, 3), "BIN"));
-		cursor = slice_skip(cursor, sizeof(ChunkHeader));
-	} else {
-		json = os_file_path_read_all_str(scratch, path);
-	}
-
-	String bin_path = push_strf(scratch, "%s.bin", str_chop_last_dot(path));
-	Slice data = is_glb ? cursor : os_file_path_read_all(scratch, bin_path);
-
-	DArray<MeshDesc> meshes_desc = array_make<MeshDesc>(arena);
-	DArray<TextureDesc> texture_desc = array_make<TextureDesc>(arena);
-	Slice<m4x4> inv_matrices = {};
-	Slice<Bone> bones = {};
-	Slice<Channel> channels = {};
-	Slice<Sampler> samplers = {};
-
-	JsParser p = js_parse_make(scratch, json);
-	JsObj root = js_parse(p).obj;
-	Slice<JsVal> nodes; AssertOk(js_array(root, "nodes", &nodes));
-	Slice<JsVal> accessors; AssertOk(js_array(root, "accessors", &accessors));
-	Slice<JsVal> buffer_views; AssertOk(js_array(root, "bufferViews", &buffer_views));
-	Slice<JsVal> materials = {}; js_array(root, "materials", &materials);
-	Slice<JsVal> textures = {}; js_array(root, "textures", &textures);
-	Slice<JsVal> images = {}; js_array(root, "images", &images);
-
-	///////////////////////////////////
-	// Mesh
-	struct Attributes {
-		Slice<v3> pos;
-		Slice<v3> norm;
-		Slice<v2> texcoord;
-		u32 indices_type;
-		u32 indices_count;
-		Slice<u32> indices32;
-		Slice<u16> indices16;
-		Slice<v4u8> joints;
-		Slice<v4> weights;
-		TextureDesc base_color;
-	};
-	var make_attributes = [&](JsObj primitive)->Attributes{
-		Attributes res = {};
-		JsObj attributes; AssertOk(js_obj(primitive, "attributes", &attributes));
-		{
-			u32 attribute; AssertOk(js_u32(attributes, "POSITION", &attribute));
-			JsObj accessor = accessors[attribute].obj;
-			u64 count; AssertOk(js_u64(accessor, "count", &count));
-			u32 buffer_view; AssertOk(js_u32(accessor, "bufferView", &buffer_view));
-			JsObj buffer_view_obj = buffer_views[buffer_view].obj;
-			u64 off = 0; js_u64(buffer_view_obj, "byteOffset", &off);
-			res.pos = {(v3*)(data.data+off), count};
-		}
-		{
-			u32 attribute; AssertOk(js_u32(attributes, "NORMAL", &attribute));
-			JsObj accessor = accessors[attribute].obj;
-			u64 count; AssertOk(js_u64(accessor, "count", &count));
-			u32 buffer_view; AssertOk(js_u32(accessor, "bufferView", &buffer_view));
-			JsObj buffer_view_obj = buffer_views[buffer_view].obj;
-			u64 off = 0; js_u64(buffer_view_obj, "byteOffset", &off);
-			res.norm = {(v3*)(data.data+off), count};
-		}
-		{
-			u32 attribute; AssertOk(js_u32(attributes, "TEXCOORD_0", &attribute));
-			JsObj accessor = accessors[attribute].obj;
-			u64 count; AssertOk(js_u64(accessor, "count", &count));
-			u32 buffer_view; AssertOk(js_u32(accessor, "bufferView", &buffer_view));
-			JsObj buffer_view_obj = buffer_views[buffer_view].obj;
-			u64 off = 0; js_u64(buffer_view_obj, "byteOffset", &off);
-			res.texcoord = {(v2*)(data.data+off), count};
-		}
-		{
-			u32 attribute; AssertOk(js_u32(primitive, "indices", &attribute));
-			JsObj accessor = accessors[attribute].obj;
-			AssertOk(js_u32(accessor, "componentType", &res.indices_type));
-			u64 count; AssertOk(js_u64(accessor, "count", &count));
-			res.indices_count = count;
-			u32 buffer_view; AssertOk(js_u32(accessor, "bufferView", &buffer_view));
-			JsObj buffer_view_obj = buffer_views[buffer_view].obj;
-			u64 size; Assert(js_u64(buffer_view_obj, "byteLength", &size));
-			u64 off = 0; js_u64(buffer_view_obj, "byteOffset", &off);
-			if(res.indices_type == Gltf_u32) {
-				res.indices32 = {(u32*)(data.data+off), count};
-			} else {
-				res.indices16 = {(u16*)(data.data+off), count};
-			}
-		}
-		{
-			u32 attribute = 0;
-			if(js_u32(attributes, "JOINTS_0", &attribute)) {
-				JsObj accessor = accessors[attribute].obj;
-				u32 buffer_view; AssertOk(js_u32(accessor, "bufferView", &buffer_view));
-				u64 count; AssertOk(js_u64(accessor, "count", &count));
-				JsObj buffer_view_obj = buffer_views[buffer_view].obj;
-				u64 off; AssertOk(js_u64(buffer_view_obj, "byteOffset", &off));
-				res.joints = {(v4u8*)(data.data+off), count};
-			}
-		}
-		{
-			u32 attribute = 0;
-			if(js_u32(attributes, "WEIGHTS_0", &attribute)) {
-				JsObj accessor = accessors[attribute].obj;
-				u32 buffer_view; AssertOk(js_u32(accessor, "bufferView", &buffer_view));
-				u64 count; AssertOk(js_u64(accessor, "count", &count));
-				JsObj buffer_view_obj = buffer_views[buffer_view].obj;
-				u64 size; AssertOk(js_u64(buffer_view_obj, "byteLength", &size));
-				u64 off; AssertOk(js_u64(buffer_view_obj, "byteOffset", &off));
-				res.weights = {(v4*)(data.data+off), count};
-			}
-		}
-		{
-			u32 mat = 0;
-			if(js_u32(primitive, "material", &mat)) {
-				JsObj mat_obj = materials[mat].obj;
-				JsObj pbr;
-				if(js_obj(mat_obj, "pbrMetallicRoughness", &pbr)) {
-					JsObj base_color;
-					if(js_obj(pbr, "baseColorTexture", &base_color)) {
-						u32 idx; AssertOk(js_u32(base_color, "index", &idx));
-						u32 source; AssertOk(js_u32(textures[idx].obj, "source", &source));
-						String name; AssertOk(js_str(images[source].obj, "uri", &name));
-						// res.base_color = load_texture(push_strf(scratch, "sponza/%s", name));
-					}
-				}
-			}
-		}
-		return res;
-	};
-	Slice<JsVal> meshes; AssertOk(js_array(root, "meshes", &meshes));
-	
-	for(var mesh : meshes) {
-		Slice<JsVal> primitives; AssertOk(js_array(mesh.obj, "primitives", &primitives));
-		for(var prim : primitives) {
-			var att = make_attributes(prim.obj);
-			Slice vertices = push_slice(arena, Vertex, att.pos.count);
-			Slice indices = push_slice(arena, u32, att.indices_count);
-			Loop(i, indices.count) {
-				if(att.indices_type == Gltf_u32) {
-					indices[i] = att.indices32[i];
-				} else {
-					indices[i] = att.indices16[i];
-				}
-			}
-			Loop(i, vertices.count) {
-				vertices[i] = {
-					.pos = att.pos[i],
-					.norm = v3i8_from_v3(att.norm[i]),
-					.uv = att.texcoord[i],
-				};
-			}
-			if(att.joints.count) {
-				Loop(i, vertices.count) {
-					vertices[i].joints.v[0] = att.joints[i].v[0];
-					vertices[i].joints.v[1] = att.joints[i].v[1];
-					vertices[i].joints.v[2] = att.joints[i].v[2];
-					vertices[i].joints.v[3] = att.joints[i].v[3];
-					vertices[i].weights.v[0] = att.weights[i].v[0] * 255;
-					vertices[i].weights.v[1] = att.weights[i].v[1] * 255;
-					vertices[i].weights.v[2] = att.weights[i].v[2] * 255;
-					vertices[i].weights.v[3] = att.weights[i].v[3] * 255;
-				}
-			}
-			array_push(meshes_desc, {.vertices = vertices, .indices = indices});
-			array_push(texture_desc, att.base_color);
-		}
-	}
-
-	///////////////////////////////////
-	// Skin
-	{
-		Slice<JsVal> skins = {};
-		if(js_array(root, "skins", &skins)) {
-			JsObj first_skin = skins[0].obj;
-			u32 inv_matrices_attribute; AssertOk(js_u32(first_skin, "inverseBindMatrices", &inv_matrices_attribute));
-			JsObj inv_matrices_accessor = accessors[inv_matrices_attribute].obj;
-			u32 buffer_view; AssertOk(js_u32(inv_matrices_accessor, "bufferView", &buffer_view));
-			JsObj inv_matrices_buffer_view = buffer_views[buffer_view].obj;
-			u64 size; AssertOk(js_u64(inv_matrices_buffer_view, "byteLength", &size));
-			u64 off; AssertOk(js_u64(inv_matrices_buffer_view, "byteOffset", &off));
-			var matrices = slice_reinterpret<m4x4>(slice_n(data, off, size));
-			inv_matrices = push_slice(arena, m4x4, matrices.count);
-			Slice<JsVal> joints_indices; AssertOk(js_array(first_skin, "joints", &joints_indices));
-			bones = push_slice(arena, Bone, joints_indices.count);
-			u32 bone_count = 0;
-			u32 node_to_joint[255] = {};
-			u32 node_to_bone[255] = {};
-			Loop(joint_idx, joints_indices.count) {
-				u32 node_idx = joints_indices[joint_idx].number;
-				node_to_joint[node_idx] = joint_idx;
-			}
-			var dfs = [&](var dfs, u32 node_idx, u32 parent_idx) -> void {
-				JsObj node = nodes[node_idx].obj;
-				u32 bone_idx = bone_count++;
-				node_to_bone[node_idx] = bone_idx;
-				inv_matrices[bone_idx] = matrices[node_to_joint[node_idx]];
-				Transform trans = {
-					.pos = v3(),
-					.rot = quat_identity,
-					.scale = v3(1),
-				};
-				js_v3(node, "translation", &trans.pos);
-				js_v4(node, "rotation", &trans.rot);
-				js_v3(node, "scale", &trans.scale);
-				bones[bone_idx].local = trans;
-				bones[bone_idx].parent = parent_idx;
-				Slice<JsVal> children = {}; js_array(node, "children", &children);
-				Loop(i, children.count) {
-					dfs(dfs, children[i].number, bone_idx);
-				}
-			};
-			dfs(dfs, joints_indices[0].number, 0);
-
-			// Animation
-			Slice<JsVal> animations = {};
-			if(js_array(root, "animations", &animations)) {
-				var first_animation = animations[0].obj;
-				Slice<JsVal> js_channels; AssertOk(js_array(first_animation, "channels", &js_channels));
-				channels = push_slice(arena, Channel, js_channels.count);
-				Loop(i, js_channels.count) {
-					var channel = js_channels[i].obj;
-					u32 sampler; AssertOk(js_u32(channel, "sampler", &sampler));
-					JsObj target; AssertOk(js_obj(channel, "target", &target));
-					u32 node; AssertOk(js_u32(target, "node", &node));
-					String path; AssertOk(js_str(target, "path", &path));
-					channels[i].bone = node_to_bone[node];
-					channels[i].sampler = sampler;
-					AnimPath anim_path = {};
-					if(str_match(path, "translation")) {
-						anim_path = AnimPath_Pos;
-					} else if(str_match(path, "rotation")) {
-						anim_path = AnimPath_Rot;
-					} else if(str_match(path, "scale")) {
-						anim_path = AnimPath_Scale;
-					} else InvalidPath;
-					channels[i].path = anim_path;
-				}
-				Slice<JsVal> js_samplers; AssertOk(js_array(first_animation, "samplers", &js_samplers));
-				samplers = push_slice(arena, Sampler, js_samplers.count);
-				Loop(i, js_samplers.count) {
-					var sampler = js_samplers[i].obj;
-					u32 input; AssertOk(js_u32(sampler, "input", &input));
-					JsObj input_accessor = accessors[input].obj;
-					u32 input_buffer_view; AssertOk(js_u32(input_accessor, "bufferView", &input_buffer_view));
-					JsObj js_input_buffer_view = buffer_views[input_buffer_view].obj;
-					u64 input_size; AssertOk(js_u64(js_input_buffer_view, "byteLength", &input_size));
-					u64 input_off; AssertOk(js_u64(js_input_buffer_view, "byteOffset", &input_off));
-					var timestamps = slice_reinterpret<f32>(slice_n(data, input_off, input_size));
-					samplers[i].times = slice_clone(arena, timestamps).data;
-					samplers[i].count = timestamps.count;
-
-					u32 output; AssertOk(js_u32(sampler, "output", &output));
-					JsObj output_accessor = accessors[output].obj;
-					u32 output_buffer_view; AssertOk(js_u32(output_accessor, "bufferView", &output_buffer_view));
-					String output_type; AssertOk(js_str(output_accessor, "type", &output_type));
-					JsObj js_output_buffer_view = buffer_views[output_buffer_view].obj;
-					u64 output_size; AssertOk(js_u64(js_output_buffer_view, "byteLength", &output_size));
-					u64 output_off; AssertOk(js_u64(js_output_buffer_view, "byteOffset", &output_off));
-					if(str_match(output_type, "VEC3")) {
-						var values = slice_reinterpret<v3>(slice_n(data, output_off, output_size));
-						samplers[i].values = slice_clone(arena, values).data;
-					} else if(str_match(output_type, "VEC4")) {
-						var values = slice_reinterpret<v4>(slice_n(data, output_off, output_size));
-						samplers[i].values = slice_clone(arena, values).data;
-					} else InvalidPath;
-				}
-			}
-		}
-	}
-
-	GltfInfo res = {
-		.meshes = slice(meshes_desc),
-		.textures = slice(texture_desc),
-		.bones = bones,
-		.inv_matrices = inv_matrices,
-		.anim = {
-			.channels = channels,
-			.samplers = samplers,
-		},
-	};
-	res.anim.duration = animation_duration(res.anim);
-	return res;
-}
-
 GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 	Scratch scratch(arena);
-	String path = push_strf(scratch, "%s/%s", st->models_dir, name);
+	String path = strf(scratch, "%s/%s", st->models_dir, name);
 	String json = {};
 	Slice<u8> cursor = {};
 	if(is_glb) {
@@ -3312,7 +3013,7 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 		json = os_file_path_read_all_str(scratch, path);
 	}
 
-	String bin_path = push_strf(scratch, "%s.bin", str_chop_last_dot(path));
+	String bin_path = strf(scratch, "%s.bin", str_chop_last_dot(path));
 	Slice bin = is_glb ? cursor : os_file_path_read_all(scratch, bin_path);
 
 	GltfInfo2 res = {};
@@ -3338,9 +3039,9 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 			u32 buffer_view; AssertOk(js_u32(accessor, "bufferView", &buffer_view));
 			JsObj buffer_view_obj = buffer_views[buffer_view].obj;
 			u64 off = 0; js_u64(buffer_view_obj, "byteOffset", &off);
-			res.pos = {(v3*)(bin.data+off), count};
-			v3 min; AssertOk(js_v3(accessor, "min", &min));
-			v3 max; AssertOk(js_v3(accessor, "max", &max));
+			res.pos = {(V3*)(bin.data+off), count};
+			V3 min; AssertOk(js_v3(accessor, "min", &min));
+			V3 max; AssertOk(js_v3(accessor, "max", &max));
 			res.aabb = {min, max};
 		}
 		{
@@ -3350,7 +3051,7 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 			u32 buffer_view; AssertOk(js_u32(accessor, "bufferView", &buffer_view));
 			JsObj buffer_view_obj = buffer_views[buffer_view].obj;
 			u64 off = 0; js_u64(buffer_view_obj, "byteOffset", &off);
-			res.norm = {(v3*)(bin.data+off), count};
+			res.norm = {(V3*)(bin.data+off), count};
 		}
 		{
 			u32 attribute; AssertOk(js_u32(attributes, "TEXCOORD_0", &attribute));
@@ -3359,7 +3060,7 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 			u32 buffer_view; AssertOk(js_u32(accessor, "bufferView", &buffer_view));
 			JsObj buffer_view_obj = buffer_views[buffer_view].obj;
 			u64 off = 0; js_u64(buffer_view_obj, "byteOffset", &off);
-			res.texcoord = {(v2*)(bin.data+off), count};
+			res.texcoord = {(V2*)(bin.data+off), count};
 		}
 		{
 			u32 attribute; AssertOk(js_u32(primitive, "indices", &attribute));
@@ -3385,7 +3086,7 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 				u64 count; AssertOk(js_u64(accessor, "count", &count));
 				JsObj buffer_view_obj = buffer_views[buffer_view].obj;
 				u64 off; AssertOk(js_u64(buffer_view_obj, "byteOffset", &off));
-				res.joints = {(v4u8*)(bin.data+off), count};
+				res.joints = {(V4u8*)(bin.data+off), count};
 			}
 		}
 		{
@@ -3397,7 +3098,7 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 				JsObj buffer_view_obj = buffer_views[buffer_view].obj;
 				u64 size; AssertOk(js_u64(buffer_view_obj, "byteLength", &size));
 				u64 off; AssertOk(js_u64(buffer_view_obj, "byteOffset", &off));
-				res.weights = {(v4*)(bin.data+off), count};
+				res.weights = {(V4*)(bin.data+off), count};
 			}
 		}
 		{
@@ -3442,9 +3143,9 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 			JsObj inv_matrices_buffer_view = buffer_views[buffer_view].obj;
 			u64 size; AssertOk(js_u64(inv_matrices_buffer_view, "byteLength", &size));
 			u64 off; AssertOk(js_u64(inv_matrices_buffer_view, "byteOffset", &off));
-			var matrices = slice_reinterpret<m4x4>(slice_n(bin, off, size));
+			var matrices = slice_reinterpret<M4x4>(slice_n(bin, off, size));
 			var& inv_matrices = res.inv_matrices;
-			inv_matrices = push_slice(arena, m4x4, matrices.count);
+			inv_matrices = push_slice(arena, M4x4, matrices.count);
 			Slice<JsVal> joints_indices; AssertOk(js_array(first_skin, "joints", &joints_indices));
 			var& bones = res.bones;
 			bones = push_slice(arena, Bone, joints_indices.count);
@@ -3461,7 +3162,7 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 				node_to_bone[node_idx] = bone_idx;
 				inv_matrices[bone_idx] = matrices[node_to_joint[node_idx]];
 				Transform trans = {
-					.pos = v3(),
+					.pos = V3(),
 					.rot = quat_identity,
 					.scale = v3(1),
 				};
@@ -3525,10 +3226,10 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 					u64 output_size; AssertOk(js_u64(js_output_buffer_view, "byteLength", &output_size));
 					u64 output_off; AssertOk(js_u64(js_output_buffer_view, "byteOffset", &output_off));
 					if(str_match(output_type, "VEC3")) {
-						var values = slice_reinterpret<v3>(slice_n(bin, output_off, output_size));
+						var values = slice_reinterpret<V3>(slice_n(bin, output_off, output_size));
 						samplers[i].values = slice_clone(arena, values).data;
 					} else if(str_match(output_type, "VEC4")) {
-						var values = slice_reinterpret<v4>(slice_n(bin, output_off, output_size));
+						var values = slice_reinterpret<V4>(slice_n(bin, output_off, output_size));
 						samplers[i].values = slice_clone(arena, values).data;
 					} else InvalidPath;
 				}
@@ -3554,9 +3255,9 @@ Slice<MeshDesc> gltf_mesh_descs(Allocator arena, GltfInfo2 gltf) {
 		}
 		Loop(i, vertices.count) {
 			vertices[i] = {
-				.pos = att.pos[i],
-				.norm = v3i8_from_v3(att.norm[i]),
-				.uv = att.texcoord[i],
+				.pos = v3f16(att.pos[i]),
+				.norm = pack_v3_snorm8(att.norm[i]),
+				.uv = v2f16(att.texcoord[i]),
 			};
 		}
 		if(att.joints.count) {
@@ -3576,7 +3277,7 @@ Slice<MeshDesc> gltf_mesh_descs(Allocator arena, GltfInfo2 gltf) {
 	return slice(meshes);
 }
 
-v3 sample_v3(Sampler s, f32 time) {
+V3 sample_v3(Sampler s, f32 time) {
 	u32 found = -1;
 	LoopOff(i, 1, s.count) {
 		if(time < s.times[i]) {
@@ -3585,15 +3286,15 @@ v3 sample_v3(Sampler s, f32 time) {
 		}
 	}
 	if(found == -1)
-		return ((v3*)s.values)[s.count - 1];
+		return ((V3*)s.values)[s.count - 1];
 	f32 t0 = s.times[found];
 	f32 t1 = s.times[found + 1];
-	f32 t = unlerp(t0, time, t1);
-	v3 a = ((v3*)s.values)[found];
-	v3 b = ((v3*)s.values)[found + 1];
-	return v3_lerp(a, t, b);
+	f32 t = unlerp(t0, t1, time);
+	V3 a = ((V3*)s.values)[found];
+	V3 b = ((V3*)s.values)[found + 1];
+	return v3_lerp(a, b, t);
 }
-v4 sample_quat(Sampler s, f32 time) {
+V4 sample_quat(Sampler s, f32 time) {
 	u32 found = -1;
 	LoopOff(i, 1, s.count) {
 		if(time < s.times[i]) {
@@ -3602,13 +3303,13 @@ v4 sample_quat(Sampler s, f32 time) {
 		}
 	}
 	if(found == -1)
-		return ((v4*)s.values)[s.count - 1];
+		return ((V4*)s.values)[s.count - 1];
 	f32 t0 = s.times[found];
 	f32 t1 = s.times[found + 1];
-	f32 t = unlerp(t0, time, t1);
-	v4 a = ((v4*)s.values)[found];
-	v4 b = ((v4*)s.values)[found + 1];
-	return quat_slerp(a, t, b);
+	f32 t = unlerp(t0, t1, time);
+	V4 a = ((V4*)s.values)[found];
+	V4 b = ((V4*)s.values)[found + 1];
+	return quat_slerp(a, b, t);
 }
 
 void update_animation(Animation anim, Slice<Bone> bones, f32 time) {
@@ -3839,10 +3540,10 @@ b32 js_obj(JsObj obj, String key, JsObj* out) {
 	}
 	return false;
 }
-b32 js_v3(JsObj obj, String key, v3* out) {
+b32 js_v3(JsObj obj, String key, V3* out) {
 	JsVal v = {};
 	if(js_val({.obj = obj}, key, &v)) {
-		v3 res = {};
+		V3 res = {};
 		Loop(i, 3) {
 			res.v[i] = v.array[i].number;
 		}
@@ -3851,10 +3552,10 @@ b32 js_v3(JsObj obj, String key, v3* out) {
 	}
 	return false;
 }
-b32 js_v4(JsObj obj, String key, v4* out) {
+b32 js_v4(JsObj obj, String key, V4* out) {
 	JsVal v = {};
 	if(js_val({.obj = obj}, key, &v)) {
-		v4 res = {};
+		V4 res = {};
 		Loop(i, 4) {
 			res.v[i] = v.array[i].number;
 		}
@@ -3891,78 +3592,74 @@ f32 parse_i32(Parser& p) {
 	i32 v = i32_from_str(tok.str);
 	return negative ? -v : v;
 }
-v3 parse_v3(Parser& p) {
-	return v3(parse_f32(p), parse_f32(p), parse_f32(p));
-}
-v4 parse_v4(Parser& p) {
-	return v4(parse_f32(p), parse_f32(p), parse_f32(p), parse_f32(p));
-}
-String write_v3(Allocator alloc, v3 v) { return push_strf(alloc, "%f %f %f", v.x, v.y, v.z); }
-String write_v4(Allocator alloc, v4 v) { return push_strf(alloc, "%f %f %f %f", v.x, v.y, v.z, v.w); }
+V3 parse_v3(Parser& p) { return {parse_f32(p), parse_f32(p), parse_f32(p)}; }
+V4 parse_v4(Parser& p) { return {parse_f32(p), parse_f32(p), parse_f32(p), parse_f32(p)}; }
+String write_v3(Allocator alloc, V3 v) { return strf(alloc, "%f %f %f", v.x, v.y, v.z); }
+String write_v4(Allocator alloc, V4 v) { return strf(alloc, "%f %f %f %f", v.x, v.y, v.z, v.w); }
 
-v2 world_to_screen(Camera2 c, v2 p, v2 screen_center) {
+V2 world_to_screen(Camera2 c, V2 p, V2 screen_center) {
 	return screen_center + (p - c.pos) * c.zoom;
 }
-Rng2 world_to_screen(Camera2 c, Rng2 rect, v2 screen_center) {
+Rng2 world_to_screen(Camera2 c, Rng2 rect, V2 screen_center) {
 	Rng2 res = {
 		screen_center + (rect.min - c.pos) * c.zoom,
 		screen_center + (rect.max - c.pos) * c.zoom,
 	};
 	return res;
 }
-v2 world_to_screen2(Camera2 c, v2 p, v2 screen_center) {
-	v2 res = {
+V2 world_to_screen2(Camera2 c, V2 p, V2 screen_center) {
+	V2 res = {
 		screen_center.x + (p.x - c.pos.x) * c.zoom2.x,
 		screen_center.y + (p.y - c.pos.y) * c.zoom2.y,
 	};
 	return res;
 }
-v2 screen_to_world(Camera2 c, v2 p, v2 screen_center) {
+V2 screen_to_world(Camera2 c, V2 p, V2 screen_center) {
 	return c.pos + (p - screen_center) / c.zoom;
 }
-v2 screen_to_world2(Camera2 c, v2 p, v2 screen_center) {
-	v2 res = {
+V2 screen_to_world2(Camera2 c, V2 p, V2 screen_center) {
+	V2 res = {
 		c.pos.x + (p.x - screen_center.x) / c.zoom2.x,
 		c.pos.y + (p.y - screen_center.y) / c.zoom2.y,
 	};
 	return res;
 }
-void camera_zoom_at(Camera2& c, v2 mouse, v2 screen_center, f32 factor) {
-	v2 before = screen_to_world(c, mouse, screen_center);
+void camera_zoom_at(Camera2& c, V2 mouse, V2 screen_center, f32 factor) {
+	V2 before = screen_to_world(c, mouse, screen_center);
 	c.zoom *= factor;
-	v2 after = screen_to_world(c, mouse, screen_center);
+	V2 after = screen_to_world(c, mouse, screen_center);
 	c.pos += before - after;
 }
-void camera_zoom_at2(Camera2& c, v2 mouse, v2 screen_center, f32 factor) {
-	v2 before = screen_to_world2(c, mouse, screen_center);
+void camera_zoom_at2(Camera2& c, V2 mouse, V2 screen_center, f32 factor) {
+	V2 before = screen_to_world2(c, mouse, screen_center);
 	c.zoom *= factor;
-	v2 after = screen_to_world2(c, mouse, screen_center);
+	V2 after = screen_to_world2(c, mouse, screen_center);
 	c.pos += before - after;
 }
-void camera_zoom_at_pow_clamp(Camera2& c, v2 mouse, v2 screen_center, f32 factor) {
-	v2 before = screen_to_world2(c, mouse, screen_center);
+void camera_zoom_at_pow_clamp(Camera2& c, V2 mouse, V2 screen_center, f32 factor) {
+	V2 before = screen_to_world2(c, mouse, screen_center);
 	c.zoom *= factor;
 	c.zoom = ClampBot(c.zoom, 0.02);
-	c.zoom2.y = Clamp(0.01, c.zoom, 3);
+	c.zoom2.y = Clamp(c.zoom, 0.01, 3);
 	f32 t = Pow(c.zoom + 1, 2);
 	f32 ratio = t * 0.3;
 	c.zoom2.x = c.zoom2.y * ratio;
 	if(c.zoom2.y > 1) {
 		f32 inv = 1.0f / c.zoom;
 		f32 target = inv / (1.0f + inv);
-		c.zoom2.y = lerp(1.0f, 0.3f, target);
+		c.zoom2.y = lerp(1.0f, target, 0.3f);
 	}
-	v2 after = screen_to_world2(c, mouse, screen_center);
+	V2 after = screen_to_world2(c, mouse, screen_center);
 	c.pos += before - after;
 }
-void camera_pan(Camera2& camera, v2 screen_delta) {
+void camera_pan(Camera2& camera, V2 screen_delta) {
 	camera.pos -= screen_delta / camera.zoom;
 }
-void camera_pan2(Camera2& camera, v2 screen_delta) {
+void camera_pan2(Camera2& camera, V2 screen_delta) {
 	camera.pos.x -= screen_delta.x / camera.zoom2.x;
 	camera.pos.y -= screen_delta.y / camera.zoom2.y;
 }
-void camera_zoom_and_pan(Camera2& c, v2 screen_center, b32 linear) {
+void camera_zoom_and_pan(Camera2& c, V2 screen_center, b32 linear) {
 	f32 wheel = os_mouse_wheel();
 	if(wheel) {
 		if(os_key_is_down(Key_LControl)) {
@@ -3973,11 +3670,11 @@ void camera_zoom_and_pan(Camera2& c, v2 screen_center, b32 linear) {
 			}
 		} else {
 			f32 wheel_h = os_mouse_wheel_horizontal();
-			camera_pan2(c, v2(wheel_h * 100, wheel * 100));
+			camera_pan2(c, V2{wheel_h * 100, wheel * 100});
 		}
 	} else {
 		f32 wheel_h = os_mouse_wheel_horizontal();
-		camera_pan2(c, v2(wheel_h * 100, wheel * 100));
+		camera_pan2(c, V2{wheel_h * 100, wheel * 100});
 	}
 }
 
@@ -3994,7 +3691,7 @@ void watch_add(String watch_name, WatchOp op) {
 
 void watch_directory_add(String watch_name, WatchOp op, OS_WatchFlags flags) {
 	var& g = *st;
-	String dir_path = push_strf(st->arena, "%s", watch_name);
+	String dir_path = strf(st->arena, "%s", watch_name);
 	OS_Watch watch = os_watch_open(flags);
 	os_watch_attach(watch, dir_path);
 	WatchDirectory dir_watch = {
@@ -4013,10 +3710,10 @@ void watch_update() {
 		FileProperties props = os_file_path_properties(x.path);
 		if(props.modified > x.modified) {
 			switch(x.op) {
+				InvalidDefaultCase;
 				case WatchOp_NotifyHotreload: {
 					st->should_hotreload = true;
 				}break;
-				InvalidDefaultCase;
 			}
 			x.modified = props.modified;
 		}
@@ -4026,11 +3723,12 @@ void watch_update() {
 		Loop(i, strs.count) {
 			String name = strs[i];
 			switch(dir.op) {
+				InvalidDefaultCase;
 				case WatchOp_RecompileShader: {
 					GlobalState& g = *st;
 					Scratch scratch;
-					String shader_filepath = push_strf(scratch, "%s/%s", g.shader_dir, name);
-					String shader_compiled_filepath = push_strf(scratch, "%s/%s%s", g.shader_compiled_dir, str_chop_last_dot(name), String(".spv"));
+					String shader_filepath = strf(scratch, "%s/%s", g.shader_dir, name);
+					String shader_compiled_filepath = strf(scratch, "%s/%s%s", g.shader_compiled_dir, str_chop_last_dot(name), String(".spv"));
 					StringList list = {};
 					str_list_push(scratch, list, "slangc");
 					str_list_push(scratch, list, shader_filepath);
@@ -4044,13 +3742,12 @@ void watch_update() {
 				case WatchOp_ShaderReload: {
 					GlobalState& g = *st;
 					String shader_name = str_chop_last_dot(name);
-					String shader_name_slang = push_strf(scratch, "%s.slang", shader_name);
-					String shader_filepath = push_strf(scratch, "%s/%s", g.shader_dir, shader_name_slang);
-					String shader_compiled_filepath = push_strf(scratch, "%s/%s", g.shader_compiled_dir, name);
+					String shader_name_slang = strf(scratch, "%s.slang", shader_name);
+					String shader_filepath = strf(scratch, "%s/%s", g.shader_dir, shader_name_slang);
+					String shader_compiled_filepath = strf(scratch, "%s/%s", g.shader_compiled_dir, name);
 					os_file_path_copy_mtime(shader_filepath, shader_compiled_filepath);
 					reload_shader(shader_name);
 				}break;
-				InvalidDefaultCase;
 			}
 		}
 	}
@@ -4094,44 +3791,44 @@ String dumb_struct(Allocator arena, Slice<MemberDefinition> members, void* ptr, 
 		switch(member.type) {
 			default:break;
 			case MetaType_u32: {
-				dstr_push(string, push_strf(scratch, "%s %u\n", member.name, *(u32*)member_ptr));
+				dstr_push(string, strf(scratch, "%s %u\n", member.name, *(u32*)member_ptr));
 			}break;
 			case MetaType_i32: {
-				dstr_push(string, push_strf(scratch, "%s %u\n", member.name, *(i32*)member_ptr));
+				dstr_push(string, strf(scratch, "%s %u\n", member.name, *(i32*)member_ptr));
 			}break;
 			case MetaType_b32: {
-				dstr_push(string, push_strf(scratch, "%s %u\n", member.name, *(b32*)member_ptr));
+				dstr_push(string, strf(scratch, "%s %u\n", member.name, *(b32*)member_ptr));
 			}break;
 			case MetaType_f32: {
-				dstr_push(string, push_strf(scratch, "%s %f\n", member.name, *(f32*)member_ptr));
+				dstr_push(string, strf(scratch, "%s %f\n", member.name, *(f32*)member_ptr));
 			}break;
 			case MetaType_v2: {
-				v2 v = *(v2*)member_ptr;
-				dstr_push(string, push_strf(scratch, "%s %f %f\n", member.name, v.x, v.y));
+				V2 v = *(V2*)member_ptr;
+				dstr_push(string, strf(scratch, "%s %f %f\n", member.name, v.x, v.y));
 			}break;
 			case MetaType_v3: {
-				v3 v = *(v3*)member_ptr;
-				dstr_push(string, push_strf(scratch, "%s %f %f %f\n", member.name, v.x, v.y, v.z));
+				V3 v = *(V3*)member_ptr;
+				dstr_push(string, strf(scratch, "%s %f %f %f\n", member.name, v.x, v.y, v.z));
 			}break;
 			case MetaType_v4: {
-				v4 v = *(v4*)member_ptr;
-				dstr_push(string, push_strf(scratch, "%s %f %f %f %f\n", member.name, v.x, v.y, v.z, v.w));
+				V4 v = *(V4*)member_ptr;
+				dstr_push(string, strf(scratch, "%s %f %f %f %f\n", member.name, v.x, v.y, v.z, v.w));
 			}break;
 			case MetaType_Rng3: {
 				Rng3 v = *(Rng3*)member_ptr;
-				dstr_push(string, push_strf(scratch, "%s %f %f %f %f %f %f\n", member.name, v.min.x,v.min.y,v.min.z, v.max.x,v.max.y,v.max.z));
+				dstr_push(string, strf(scratch, "%s %f %f %f %f %f %f\n", member.name, v.min.x,v.min.y,v.min.z, v.max.x,v.max.y,v.max.z));
 			}break;
 			case MetaType_String: {
 				String v = *(String*)member_ptr;
-				dstr_push(string, push_strf(scratch, "%s \"%s\"\n", member.name, v));
+				dstr_push(string, strf(scratch, "%s \"%s\"\n", member.name, v));
 			}break;
 			case MetaType_MeshId: {
 				MeshId v = *(MeshId*)member_ptr;
-				dstr_push(string, push_strf(scratch, "%s \"%s\"\n", member.name, st->mesh_id_to_str[v.idx]));
+				dstr_push(string, strf(scratch, "%s \"%s\"\n", member.name, st->mesh_id_to_str[v.idx]));
 			}break;
 			case MetaType_MaterialId: {
 				MaterialId v = *(MaterialId*)member_ptr;
-				dstr_push(string, push_strf(scratch, "%s \"%s\"\n", member.name, st->material_id_to_str[v.idx]));
+				dstr_push(string, strf(scratch, "%s \"%s\"\n", member.name, st->material_id_to_str[v.idx]));
 			}break;
 		}
 	}
@@ -4169,16 +3866,16 @@ void dumb_struct_load(Slice<MemberDefinition> members, void* ptr, Parser* parser
 				*(f32*)mem = parse_f32(p);
 			}break;
 			case MetaType_v2: {
-				*(v2*)mem = v2(parse_f32(p), parse_f32(p));
+				*(V2*)mem = {parse_f32(p), parse_f32(p)};
 			}break;
 			case MetaType_v3: {
-				*(v3*)mem = v3(parse_f32(p), parse_f32(p), parse_f32(p));
+				*(V3*)mem = parse_v3(p);
 			}break;
 			case MetaType_v4: {
-				*(v4*)mem = v4(parse_f32(p), parse_f32(p), parse_f32(p), parse_f32(p));
+				*(V4*)mem = parse_v4(p);
 			}break;
 			case MetaType_Rng3: {
-				*(Rng3*)mem = Rng3(v3(parse_f32(p), parse_f32(p), parse_f32(p)), v3(parse_f32(p), parse_f32(p), parse_f32(p)));
+				*(Rng3*)mem = {parse_v3(p), parse_v3(p)};
 			}break;
 			// case MetaType_R_MeshId: {
 			// 	Token tok = tok_expect(p, TokenType_String);
@@ -4252,9 +3949,9 @@ u32 add_observation(ThingId observer, ThingId observed) {
 		u64 key = observer.idx;
 		u32 first = 0;
 		if(map_get(first_observed, key, &first)) {
-			DLL_insert_before(observations.data, first, idx, next_observed, prev_observed);
+			dll_insert_before_ex(observations.data, first, idx, next_observed, prev_observed);
 		} else {
-			DLL_list_init(observations.data, idx, next_observed, prev_observed);
+			dll_list_init_ex(observations.data, idx, next_observed, prev_observed);
 			map_set(first_observed, key, idx);
 		}
 	}
@@ -4262,9 +3959,9 @@ u32 add_observation(ThingId observer, ThingId observed) {
 		u64 key = observed.idx;
 		u32 first = 0;
 		if(map_get(first_observer, key, &first)) {
-			DLL_insert_before(observations.data, first, idx, next_observer, prev_observer);
+			dll_insert_before_ex(observations.data, first, idx, next_observer, prev_observer);
 		} else {
-			DLL_list_init(observations.data, idx, next_observer, prev_observer);
+			dll_list_init_ex(observations.data, idx, next_observer, prev_observer);
 			map_set(first_observer, key, idx);
 		}
 	}
@@ -4274,7 +3971,7 @@ u32 add_observation(ThingId observer, ThingId observed) {
 void remove_observation(u32 idx) {
 	var o = observations.data[idx];
 	{
-		DLL_remove(observations.data, idx, next_observed, prev_observed);
+		dll_remove_ex(observations.data, idx, next_observed, prev_observed);
 		u64 key = o.observer.idx;
 		u32 first = 0;
 		map_get(first_observed, key, &first);
@@ -4287,7 +3984,7 @@ void remove_observation(u32 idx) {
 		}
 	}
 	{
-		DLL_remove(observations.data, idx, next_observer, prev_observer);
+		dll_remove_ex(observations.data, idx, next_observer, prev_observer);
 		u64 key = o.observed.idx;
 		u32 first = 0;
 		map_get(first_observer, key, &first);
@@ -4349,11 +4046,12 @@ void init() {
 	Scratch scratch;
 	var& g = *st;
 	
-	g.asset_dir = push_strf(g.arena, "%s/%s", os_cur_directory(), String("../assets"));
-	g.shader_dir = push_str_cat(g.arena, g.asset_dir, "/shaders");
-	g.shader_compiled_dir = push_str_cat(g.arena, g.shader_dir, "/compiled");
-	g.models_dir = push_str_cat(g.arena, g.asset_dir, "/models");
-	g.textures_dir = push_str_cat(g.arena, g.asset_dir, "/textures");
+	
+	g.asset_dir = strf(g.arena, "%s/%s", os_cur_directory(), String("../assets"));
+	g.shader_dir = str_cat(g.arena, g.asset_dir, "/shaders");
+	g.shader_compiled_dir = str_cat(g.arena, g.shader_dir, "/compiled");
+	g.models_dir = str_cat(g.arena, g.asset_dir, "/models");
+	g.textures_dir = str_cat(g.arena, g.asset_dir, "/textures");
 
 	for(var s : os_args()) {
 		if(str_match(s, "compile_shaders")) {
@@ -4369,7 +4067,6 @@ void init() {
 	g.frame_arena = arena_make();
 	shaders_compile(scratch);
 	cpu_find_frequency();
-	prof_init(g.arena);
 	prof_launch_begin();
 	{
 		ProfBlock("init");
@@ -4448,10 +4145,10 @@ if(data->ctx == null) {
 }
 
 // b32 ray_intersect_AABB(Ray ray, AABB aabb) {
-//   v3 tMin = v3_hadamard_div(aabb.min - ray.origin, ray.dir);
-//   v3 tMax = v3_hadamard_div(aabb.max - ray.origin, ray.dir);
-//   v3 t1 = v3_less(tMin, tMax);
-//   v3 t2 = v3_greater(tMin, tMax);
+//   V3 tMin = v3_hadamard_div(aabb.min - ray.origin, ray.dir);
+//   V3 tMax = v3_hadamard_div(aabb.max - ray.origin, ray.dir);
+//   V3 t1 = v3_less(tMin, tMax);
+//   V3 t2 = v3_greater(tMin, tMax);
 //   f32 tNear = Max3(t1.x, t1.y, t1.z);
 //   f32 tFar = Min3(t2.x, t2.y, t2.z);
 //   if(tNear > tFar) {
@@ -4564,7 +4261,7 @@ void save_game_state() {
 	// 		dstr_push(data, "}\n");
 	// 	}
 	// }
-	os_file_path_write_all(push_strf(scratch, "%s/saved", os_cur_directory(), String("saved")), dstr_slice(data));
+	os_file_path_write_all(strf(scratch, "%s/saved", os_cur_directory(), String("saved")), dstr_slice(data));
 }
 
 void load_game_state() {
@@ -4576,7 +4273,7 @@ void load_game_state() {
 	}
 	pool_clear(g.things);
 	g.things_count = 0;
-	String str = os_file_path_read_all_str(scratch, push_strf(scratch, "%s/saved", os_cur_directory(), String("saved")));
+	String str = os_file_path_read_all_str(scratch, strf(scratch, "%s/saved", os_cur_directory(), String("saved")));
 	Slice tokens = tokens_from_str(scratch, str);
 	Parser p = parser_make(tokens);
 	while(p.cur < p.tokens.count) {
@@ -4646,13 +4343,13 @@ void load_game_state() {
 	// }
 }
 
-void make_lights(u32 count, v2 rng) {
+void make_lights(u32 count, V2 rng) {
 	var& g = *st;
 	Loop(i, count) {
 		Light light = {
-			.pos = v3_rand(v3(-1300, 0, -600), v3(1200, 800, 500)),
+			.pos = v3_rand(V3{-1300, 0, -600}, V3{1200, 800, 500}),
 			.intensity = rand_f32(0.3f, 1),
-			.color = u32_from_rgb(v3_rand(v3(), v3(1))),
+			.color = u32_from_rgb(v3_rand(V3{}, v3(1))),
 			.rad = rand_f32(rng.x, rng.y),
 			.active = true,
 		};
@@ -4690,18 +4387,22 @@ void init_game() {
 
 		var mesh_set = [&](MeshEnum mesh_enum, MeshId id) { 
 			g.meshes_ids[mesh_enum] = id;
-			String str = push_str_copy(g.arena, meshes_strs[mesh_enum]);
+			String str = str_copy(g.arena, meshes_strs[mesh_enum]);
 			map_set(g.str_to_mesh_id, hash(str), id);
 			g.mesh_id_to_str[id.idx] = str;
 		};
-		mesh_set(Mesh_Triangle, make_mesh({.vertices = slice(triangle_vertices)}));
-		mesh_set(Mesh_Axis, make_mesh({.vertices = slice(axis_vertices)}));
+		Rng3 triangle_aabb = rng3_empty();
+		for(var v : triangle_vertices) rng3_push(triangle_aabb, v3(v.pos));
+		mesh_set(Mesh_Triangle, make_mesh({.vertices = slice(triangle_vertices), .aabb = triangle_aabb}));
+		Rng3 axis_aabb = rng3_empty();
+		for(var v : axis_vertices) rng3_push(axis_aabb, v3(v.pos));
+		mesh_set(Mesh_Axis, make_mesh({.vertices = slice(axis_vertices), .aabb = axis_aabb}));
 
 		// Mesh
 		var load_mesh = [&](MeshEnum enum_name, String name) {
 			MeshId id = make_mesh({.name = name});
 			g.meshes_ids[enum_name] = id;
-			String str = push_str_copy(g.arena, name);
+			String str = str_copy(g.arena, name);
 			map_set(g.str_to_mesh_id, hash(str), id);
 			g.mesh_id_to_str[id.idx] = str;
 		};
@@ -4711,8 +4412,8 @@ void init_game() {
 		load_mesh(Mesh_Barrack, "castle.gltf");
 		load_mesh(Mesh_CubeTest, "test_cube.glb");
 		{
-			var info = load_gltf(g.arena, "t1.gltf", false);
-			mesh_set(Mesh_T, make_mesh(info.meshes[0]));
+			var info = load_gltf2(g.arena, "t1.gltf", false);
+			mesh_set(Mesh_T, make_mesh(gltf_mesh_descs(g.arena, info)[0]));
 			array_push_elems(g.bones, info.bones);
 			array_push_elems(g.inv_matrices, info.inv_matrices);
 			g.anim = info.anim;
@@ -4730,7 +4431,7 @@ void init_game() {
 				g.model.materials[i] = make_material({
 				 .type = ShaderType::Texture,
 				 .pip_state = pip_state,
-				 .base_color = make_texture({.name = push_strf(g.arena, "sponza/%s", info2.attributes[i].texture)}),
+				 .base_color = make_texture({.name = strf(g.arena, "sponza/%s", info2.attributes[i].texture)}),
 				});
 			}
 		}
@@ -4739,7 +4440,7 @@ void init_game() {
 		var load_texture = [&](TextureEnum enum_name, String name) {
 			TextureId id = make_texture({.name = name});
 			g.textures_ids[enum_name] = id;
-			String str = push_str_copy(g.arena, name);
+			String str = str_copy(g.arena, name);
 			map_set(g.str_to_texture_id, hash(str), id);
 			g.texture_id_to_str[id.idx] = str;
 		};
@@ -4752,7 +4453,7 @@ void init_game() {
 		var set_mat = [&](MaterialEnum enum_name, Material desc) {
 			MaterialId id = make_material(desc);
 			g.materials_ids[enum_name] = id;
-			String str = push_str_copy(g.arena, materials_strs[enum_name]);
+			String str = str_copy(g.arena, materials_strs[enum_name]);
 			map_set(g.str_to_material_id, hash(str), id);
 			g.material_id_to_str[id.idx] = str;
 		};
@@ -4802,18 +4503,14 @@ void init_game() {
 		g.view = m4x4_look_at(g.cam.pos, g.cam.dir, v3_up);
 	}
 	
-	//x -1300 1200
-	//y 0 				800
-	//z -600 	500
-
 	g.light = pool_push(g.lights, {
-		.color = WHITE.v,
+		.color = WHITE,
 		.rad = 1000,
 		.intensity = 1,
 		.active = true,
-		.pos = v3(2,2,0),
+		.pos = {2,2,0},
 	});
-	make_lights(25, v2(light_rad_min, light_rad_max));
+	make_lights(25, V2{light_rad_min, light_rad_max});
 	g.lights_count++;
 	g.ambient = 0.1;
 	g.scale = 0.5;
@@ -4828,6 +4525,7 @@ void update_game() {
 	array_clear(g.runtime_bones);
 	array_push_elems(g.runtime_bones, slice(g.bones));
 	update_animation(g.anim, {slice(g.runtime_bones)}, frac(time_now));
+	// return;
 
 	// Test jobs
 	#if 0
@@ -4902,7 +4600,7 @@ void update_game() {
 			g.cam.yaw -= os_mouse_dt().x * time_dt * rot_speed;
 		}
 		f32 speed = 1;
-		v3 mov = {};
+		V3 mov = {};
 		if(os_key_is_down(Key_W)) {
 			mov += m4x4_view_forward(g.view);
 		}
@@ -4933,9 +4631,9 @@ void update_game() {
 		g.cam.vel += mov * dt;
 		g.cam.pos += g.cam.vel * dt;
 		g.cam.vel -= g.cam.vel * g.cam.vel_friction * dt;
-		v4 yaw = quat_axis_angle(v3_up, deg2rad(g.cam.yaw+180));
-		v4 pitch = quat_axis_angle(v3_right, deg2rad(g.cam.pitch));
-		v4 quat = quat_mul(yaw, pitch);
+		V4 yaw = quat_axis_angle(v3_up, deg2rad(g.cam.yaw+180));
+		V4 pitch = quat_axis_angle(v3_right, deg2rad(g.cam.pitch));
+		V4 quat = quat_mul(yaw, pitch);
 		g.cam.dir = quat_back(quat);
 		g.view = m4x4_look_at(g.cam.pos, g.cam.pos + g.cam.dir, quat_up(quat));
 		g.proj = m4x4_perspective(deg2rad(g.cam.fov), f32(os_win_width()) / os_win_height(), 0.1f, 5000.0f);
@@ -4953,7 +4651,7 @@ void update_game() {
 	// XYZ Axis at center
 	{
 		f32 line_len = 5;
-		v3 pos = v3(0, 0.1, 0);
+		V3 pos = {0, 0.1f, 0};
 		draw_line(pos, line_len * v3_right, ColorRed);
 		draw_line(pos, line_len * v3_up, ColorGreen);
 		draw_line(pos, line_len * v3_forward, ColorBlue);
@@ -4961,35 +4659,35 @@ void update_game() {
 
 	// Axis aligned at edge of screen
 	{
-		m4x4& view = st->view;
-		v3 forward = m4x4_view_forward(view);
-		v3 right   = m4x4_view_right(view);
-		v3 up      = m4x4_view_up(view);
+		M4x4& view = st->view;
+		V3 forward = m4x4_view_forward(view);
+		V3 right   = m4x4_view_right(view);
+		V3 up      = m4x4_view_up(view);
 		f32 dist = 1.0f;
 		f32 xoff = 0.3f;
 		f32 yoff = 0.3f;
-		v3 pos = g.cam.pos + forward*dist + right*xoff + up*yoff;
-		draw_mesh_trs(g.meshes_ids[Mesh_Axis], g.materials_ids[Material_Axis], pos, quat_identity, v3(0.1));
+		V3 pos = g.cam.pos + forward*dist + right*xoff + up*yoff;
+		draw_mesh_trs(g.meshes_ids[Mesh_Axis], g.materials_ids[Material_Axis], pos, quat_identity, v3(0.1f));
 	}
-	draw_mesh(g.meshes_ids[Mesh_Barrack], g.materials_ids[Material_Barrack], v3(0,0,-40));
+	draw_mesh(g.meshes_ids[Mesh_Barrack], g.materials_ids[Material_Barrack], V3{0,0,-40});
 	draw_grid(v3(0), 40, 2, u32_from_rgba(v4(0.8)));
 
-	// draw_mesh(g.meshes_ids[Mesh_T], g.materials_ids[Material_Container], v3(-2,0,2), DrawCallFlag_Skeleton);
+	// draw_mesh(g.meshes_ids[Mesh_T], g.materials_ids[Material_Container], V3(-2,0,2), DrawCallFlag_Skeleton);
 	draw_mesh(g.meshes_ids[Mesh_T], g.materials_ids[Material_Container], g_pos, DrawCallFlag_Skeleton);
 	// draw_mesh(g.meshes_ids[Mesh_T], g.materials_ids[Material_Container], g_pos);
 
-	// draw_mesh(g.meshes_ids[Mesh_Cube], g.materials_ids[Material_Container], v3(2,0,3));
-	// draw_mesh(g.meshes_ids[Mesh_CubeTest], g.materials_ids[Material_Orange], v3(2,0,5));
+	// draw_mesh(g.meshes_ids[Mesh_Cube], g.materials_ids[Material_Container], V3(2,0,3));
+	// draw_mesh(g.meshes_ids[Mesh_CubeTest], g.materials_ids[Material_Orange], V3(2,0,5));
 	
 	Loop(i, g.model.meshes.count) {
-		// draw_mesh(g.model.meshes[i], g.materials_ids[Material_Orange], v3());
-		draw_mesh(g.model.meshes[i], g.model.materials[i], v3());
+		// draw_mesh(g.model.meshes[i], g.materials_ids[Material_Orange], V3());
+		draw_mesh(g.model.meshes[i], g.model.materials[i], V3());
 	}
-	// draw_mesh(g.mesh, g.materials_ids[Material_Orange], v3());
+	// draw_mesh(g.mesh, g.materials_ids[Material_Orange], V3());
 
 	// draw_mesh(g.meshes_ids[Mesh_Cube],a, DrawCall)
 	// pool_get(g.lights, g.light).pos = g.cam.pos;
-	// draw_mesh_trs(Mesh_Cube, g.shader, GREEN, pool_get(g.lights, g.light).pos, quat_identity, v3(0.2));
+	// draw_mesh_trs(Mesh_Cube, g.shader, GREEN, pool_get(g.lights, g.light).pos, quat_identity, V3(0.2));
 	draw_mesh_trs(Mesh_Cube, g.shader, GREEN, pool_get(g.lights, g.light).pos, quat_identity, v3(1));
 	LoopOff(i, 1, MaxLights) {
 		var& light = g.lights.data[i];
@@ -4999,12 +4697,12 @@ void update_game() {
 		draw_mesh_trs(Mesh_Cube, g.shader, light.color, light.pos, quat_identity, v3(1));
 	}
 
-	Loop(i, MaxLights) {
-		var& light = g.lights.data[i];
-		if(!light.active) continue;
-		v4 q = quat_axis_angle(v3_up, time_dt);
-		light.pos = quat_rotate(q, light.pos);
-	}
+	// Loop(i, MaxLights) {
+	// 	var& light = g.lights.data[i];
+	// 	if(!light.active) continue;
+	// 	V4 q = quat_axis_angle(v3_up, time_dt);
+	// 	light.pos = quat_rotate(q, light.pos);
+	// }
 
 
 }

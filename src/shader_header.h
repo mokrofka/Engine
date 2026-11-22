@@ -26,13 +26,13 @@ enum class ShaderType {
 };
 
 struct GpuState {
-	alignas(16) m4x4 projection_view;
-	alignas(16) m4x4 projection;
-	alignas(16) m4x4 view;
-	alignas(16) m4x4 mat;
-	alignas(16) v4 ambient_color;
-	alignas(16) v3 cam_pos;
-	alignas(8) v2 res;
+	alignas(16) M4x4 projection_view;
+	alignas(16) M4x4 projection;
+	alignas(16) M4x4 view;
+	alignas(16) M4x4 mat;
+	alignas(16) V4 ambient_color;
+	alignas(16) V3 cam_pos;
+	alignas(8) V2 res;
 	u64 p;
 	f32 time;
 	u32 lights_count;
@@ -41,12 +41,12 @@ struct GpuState {
 };
 
 struct Vertex {
-	alignas(8) v3f16 pos;
+	alignas(8) V3f16 pos;
 	u32 color;
-	alignas(4) v3i8 norm;
-	alignas(4) v4u8 joints;
-	alignas(4) v4u8 weights;
-	alignas(4) v2f16 uv;
+	alignas(4) V3i8 norm;
+	alignas(4) V4u8 joints;
+	alignas(4) V4u8 weights;
+	alignas(4) V2f16 uv;
 };
 
 CONST u32 DrawCallFlag_Skeleton = 1<<1;
@@ -66,7 +66,7 @@ struct DrawCallMesh {
 
 struct Glue(Gpu, DrawCall) {
 	DrawCallMesh mesh;
-	alignas(16) m4x4 model;
+	alignas(16) M4x4 model;
 	ShaderType type;
 	u32 tex;
 	u32 mat;
@@ -76,16 +76,16 @@ struct Glue(Gpu, DrawCall) {
 };
 
 struct Glue(Gpu, Material) {
-	alignas(16) v3 ambient;
-	alignas(16) v3 diffuse;
-	alignas(16) v3 specular;
+	alignas(16) V3 ambient;
+	alignas(16) V3 diffuse;
+	alignas(16) V3 specular;
 	f32 shininess;
 	u32 tex;
 };
 
 struct Glue(Gpu, Light) {
-	alignas(16) v3 pos;
-	alignas(16) v3 dir;
+	alignas(16) V3 pos;
+	alignas(16) V3 dir;
 	u32 type;
 	u32 color;
 	f32 intensity;
@@ -97,11 +97,11 @@ struct Glue(Gpu, Light) {
 CONST u32 GpuUI_RectFlag_IsFont = 1<<0;
 
 struct Glue(Gpu, UI_Rect) {
-	alignas(8) v2 dst_p0;
-	alignas(8) v2 dst_p1;
-	alignas(8) v2 src_p0;
-	alignas(8) v2 src_p1;
-	alignas(8) v2 tex_size;
+	alignas(8) V2 dst_p0;
+	alignas(8) V2 dst_p1;
+	alignas(8) V2 src_p0;
+	alignas(8) V2 src_p1;
+	alignas(8) V2 tex_size;
 	u32 colors[4];
 	u32 texture;
 	u32 flags;

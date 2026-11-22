@@ -34,7 +34,7 @@ struct X11State {
 	u32 screen_height;
 	b32 should_close;
 	b32 cursor_is_hidden;
-	v2 moused_saved_pos;
+	V2 moused_saved_pos;
 	struct KeyboardState {
 		b8 keys[256];
 	};
@@ -58,7 +58,7 @@ struct X11State {
 	OS_Modifiers modifiers;
 };
 
-global_var X11State gfx_st;
+unit_local_var X11State gfx_st;
 
 Key lnx_x11_keycode_translate(u32 keysym) {
 	switch(keysym) {
@@ -365,7 +365,7 @@ void os_gfx_shutdown() { xcb_disconnect(gfx_st.connection); }
 ////////////////////////////////////////////////////////////////////////
 // Window related
 void os_pump_messages() {
-	X11State& g = gfx_st;
+	var& g = gfx_st;
 	os_input_update();
 	array_clear(g.input_events);
 	g.input.wheel = 0;
@@ -576,10 +576,11 @@ void os_pump_messages() {
 
 b32 os_window_should_close() { return gfx_st.should_close; }
 void os_window_close()       { gfx_st.should_close = true; }
-v2u os_win_size()            { return v2u(gfx_st.win_width, gfx_st.win_height); }
+V2u os_win_size()            { return {gfx_st.win_width, gfx_st.win_height}; }
+V2  os_win_sizef()											{ return v2(os_win_size()); }
 u32 os_win_width()           { return gfx_st.win_width; }
 u32 os_win_height()          { return gfx_st.win_height; }
-v2u os_screen_size()         { return v2u(gfx_st.screen_width, gfx_st.screen_height); }
+V2u os_screen_size()         { return {gfx_st.screen_width, gfx_st.screen_height}; }
 u32 os_screen_width()        { return gfx_st.screen_width; }
 u32 os_screen_height()       { return gfx_st.screen_height; }
 void os_get_gfx_handlers(void* out) {
@@ -591,7 +592,7 @@ void os_get_gfx_handlers(void* out) {
 }
 
 void os_clipboard_text_set(String str) {
-	X11State& g = gfx_st;
+	var& g = gfx_st;
 	dstr_clear(g.clipboard.str_to_write);
 	dstr_push(g.clipboard.str_to_write, str);
 	xcb_set_selection_owner(g.connection, g.window, g.clipboard.atom, XCB_CURRENT_TIME);
@@ -599,7 +600,7 @@ void os_clipboard_text_set(String str) {
 }
 
 String os_clipboard_text_get() {
-	X11State& g = gfx_st;
+	var& g = gfx_st;
 	xcb_convert_selection(g.connection, g.window, g.clipboard.atom, g.clipboard.utf8_atom, g.clipboard.property_atom, XCB_CURRENT_TIME);
 	xcb_flush(g.connection);
 
@@ -662,14 +663,14 @@ String os_clipboard_text_get() {
 ////////////////////////////////////////////////////////////////////////
 // Cursor
 void os_cursor_show() {
-	X11State& g = gfx_st;
+	var& g = gfx_st;
 	uint32_t values[] = {XCB_NONE};
 	xcb_change_window_attributes(g.connection, g.window, XCB_CW_CURSOR, values);
 	xcb_flush(g.connection);
 	g.cursor_is_hidden = false;
 }
 void os_cursor_hide() {
-	X11State& g = gfx_st;
+	var& g = gfx_st;
 	xcb_pixmap_t pixmap = xcb_generate_id(g.connection);
 	xcb_create_pixmap( g.connection, 1, pixmap, g.window, 1, 1);
 	xcb_cursor_t cursor = xcb_generate_id(g.connection);
@@ -681,7 +682,7 @@ void os_cursor_hide() {
 }
 b32 os_cursor_is_hiden() { return gfx_st.cursor_is_hidden; }
 void os_cursor_confine_window() {
-	X11State& g = gfx_st;
+	var& g = gfx_st;
 	xcb_grab_pointer(
 		g.connection,
 		1,
@@ -697,20 +698,20 @@ void os_cursor_confine_window() {
 	);
 }
 void os_cursor_release_window() {
-	X11State& g = gfx_st;
+	var& g = gfx_st;
 	xcb_ungrab_pointer(g.connection, XCB_CURRENT_TIME);
 	xcb_flush(g.connection);
 }
 void os_cursor_lock() {
-	X11State& g = gfx_st;
-	g.moused_saved_pos = v2(g.input.mouse_current.x, g.input.mouse_current.y);
+	var& g = gfx_st;
+	g.moused_saved_pos = {g.input.mouse_current.x, g.input.mouse_current.y};
 	os_cursor_hide();
-	os_mouse_set_pos(v2i(g.win_width/2, g.win_height/2));
+	os_mouse_set_pos({i32(g.win_width/2), i32(g.win_height/2)});
 	os_cursor_confine_window();
 }
 void os_cursor_unlock() {
-	X11State& g = gfx_st;
-	os_mouse_set_pos(v2i_of_v2(g.moused_saved_pos));
+	var& g = gfx_st;
+	os_mouse_set_pos(v2i(g.moused_saved_pos));
 	os_cursor_show();
 	os_cursor_release_window();
 }
@@ -738,19 +739,19 @@ b32 os_mouse_was_button_down(MouseButton button)    { return gfx_st.input.mouse_
 b32 os_mouse_was_button_up(MouseButton button)      { return gfx_st.input.mouse_previous.buttons[button] == false; }
 b32 os_mouse_is_button_pressed(MouseButton button)  { return os_mouse_is_button_down(button) && os_mouse_was_button_up(button); }
 b32 os_mouse_is_button_released(MouseButton button) { return os_mouse_is_button_up(button) && os_mouse_was_button_down(button); }
-v2  os_mouse_pos()                              { return v2(gfx_st.input.mouse_current.x, gfx_st.input.mouse_current.y); }
+V2  os_mouse_pos()                              { return {gfx_st.input.mouse_current.x, gfx_st.input.mouse_current.y}; }
 f32 os_mouse_wheel()                            { return gfx_st.input.wheel; }
 f32 os_mouse_wheel_horizontal()                 { return gfx_st.input.wheel_horizontal; }
-v2  os_mouse_dt()                            { return v2(gfx_st.input.mouse_x_delta, gfx_st.input.mouse_y_delta); }
-void os_mouse_set_pos(v2i pos) {
-	X11State& g = gfx_st;
+V2  os_mouse_dt()                            			{ return {f32(gfx_st.input.mouse_x_delta), f32(gfx_st.input.mouse_y_delta)}; }
+void os_mouse_set_pos(V2i pos) {
+	var& g = gfx_st;
 	xcb_warp_pointer(g.connection, XCB_NONE, g.window, 0, 0, 0, 0, pos.x, pos.y);
 	xcb_flush(g.connection);
 }
 
 const char* imgui_platform_get_clipboard_text(struct ImGuiContext* ctx) {
 	Scratch scratch;
-	String str = push_str_copy(scratch, os_clipboard_text_get());
+	String str = str_copy(scratch, os_clipboard_text_get());
 	return (const char*)str.str;
 }
 

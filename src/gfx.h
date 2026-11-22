@@ -180,7 +180,7 @@ struct Gfx_Pass {
 	Gfx_StoreOp depth_store;
 	Gfx_LoadOp stencil_load;
 	Gfx_StoreOp stencil_store;
-	v4 color_clear;
+	V4 color_clear;
 	f32 depth_clear;
 	u8 stencil_clear;
 };
@@ -231,7 +231,7 @@ struct Gfx_PipelineDesc {
 	Gfx_Shader shader;
 	Gfx_Format pixel_format;
 	Gfx_Format depth_pixel_format;
-	v4 blend_color;
+	V4 blend_color;
 	b32 only_vert;
 	b32 only_depth;
 };
@@ -300,6 +300,7 @@ struct Gfx_BufferDesc {
 	b32 gpu;
 	void** out_cpu_ptr;
 	Gfx_Buffer* out_buffer;
+	b32 no_double;
 };
 
 enum Gfx_StageType {
@@ -323,6 +324,11 @@ struct Gfx_Stage {
 
 struct Gfx_DrawCtx {
 	u32 idx;
+};
+
+struct Gfx_DoubleBuffer {
+	void** p;
+	u64 size;
 };
 
 ////////////////////////////////////////////////////////////////////////
@@ -444,7 +450,9 @@ struct VK_Pipeline {
 	b32 compute;
 	Gfx_Format pixel_format;
 	Gfx_Format depth_pixel_format;
-	v4 blend_color;
+	V4 blend_color;
+	b32 only_vert;
+	b32 only_depth;
 };
 
 struct VK_Device {
@@ -621,7 +629,7 @@ struct Gfx_State {
 	// u64 cpu_buf_address;
 	Gfx_Buffer stage_buffer;
 
-	v2u size;
+	V2u size;
 	b32 swapchain_resized;
 	u32 images_in_flight;
 	u32 frames_in_flight;
