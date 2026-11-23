@@ -3270,16 +3270,16 @@ String::String(const char* str_) {
 	size = cstr_len(str);
 }
 
-Slice<u8> dstr_slice(Dstring dstr) {
+Slice<u8> dstr_slice(DString dstr) {
 	return Slice(dstr.str, dstr.size);
 }
-Dstring dstr_make(Allocator alloc) {
-	Dstring res = {
+DString dstr_make(Allocator alloc) {
+	DString res = {
 		.alloc = alloc,
 	};
 	return res;
 }
-u8* dstr_alloc(Dstring& arr, u64 size) {
+u8* dstr_alloc(DString& arr, u64 size) {
 	if(size + arr.size > arr.cap) {
 		if(arr.str) {
 			u32 modifier = div_ceil(size+arr.size, arr.cap);
@@ -3295,11 +3295,11 @@ u8* dstr_alloc(Dstring& arr, u64 size) {
 	arr.size += size;
 	return res;
 }
-void dstr_push(Dstring& arr, String str) {
+void dstr_push(DString& arr, String str) {
 	u8* dst = dstr_alloc(arr, str.size);
 	MemCopy(dst, str.str, str.size);
 }
-void dstr_pushf(Dstring& arr, String fmt, ...) {
+void dstr_pushf(DString& arr, String fmt, ...) {
 	VaList argc;
 	va_start(argc, fmt); 
 	u32 need_bytes = str_fmt(null, fmt, argc);
@@ -3310,11 +3310,11 @@ void dstr_pushf(Dstring& arr, String fmt, ...) {
 	va_end(argc);
 	String res = {buf, final_size};
 }
-void dstr_clear(Dstring&arr) {
+void dstr_clear(DString&arr) {
 	arr.size = 0;
 }
 
-Dstring::operator String() { return String(str, size); }
+DString::operator String() { return String(str, size); }
 String64::operator String() { return String(str, size); }
 
 u64 cstr_len(const void* c) {

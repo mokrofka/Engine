@@ -31,6 +31,7 @@ V3 unpack_v3_snorm8(V3i8 v) 		{ return V3(unpack_snorm8(v.x), unpack_snorm8(v.y)
 V3 unpack_v3_unorm16(V3u16 v) { return V3(unpack_unorm16(v.x), unpack_unorm16(v.y), unpack_unorm16(v.z)); }
 V3 unpack_v3_snorm16(V3i16 v) { return V3(unpack_snorm16(v.x), unpack_snorm16(v.y), unpack_snorm16(v.z)); }
 
+
 VS_Entry VSOutput vs_main(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u32 inst_id: SV_InstanceID) {
 	u32 drawcall_idx = push.idx + draw_id;
 	DrawCall draw = drawcalls[drawcall_idx];

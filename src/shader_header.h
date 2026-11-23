@@ -49,12 +49,12 @@ struct Vertex {
 	alignas(4) V2f16 uv;
 };
 
-CONST u32 DrawCallFlag_Skeleton = 1<<1;
-CONST u32 DrawCallFlag_Indexed = 1<<2;
-CONST u32 DrawCallFlag_CpuVertices = 1<<3;
-CONST u32 LightType_Point = 0;
-CONST u32 LightType_Dir = 1;
-CONST u32 LightType_Spot = 2;
+static const u32 DrawCallFlag_Skeleton = 1<<1;
+static const u32 DrawCallFlag_Indexed = 1<<2;
+static const u32 DrawCallFlag_CpuVertices = 1<<3;
+static const u32 LightType_Point = 0;
+static const u32 LightType_Dir = 1;
+static const u32 LightType_Spot = 2;
 
 struct DrawCallMesh {
 	u32 count;
@@ -94,7 +94,7 @@ struct Glue(Gpu, Light) {
 	f32 outer_angle;
 };
 
-CONST u32 GpuUI_RectFlag_IsFont = 1<<0;
+static const u32 GpuUI_RectFlag_IsFont = 1<<0;
 
 struct Glue(Gpu, UI_Rect) {
 	alignas(8) V2 dst_p0;

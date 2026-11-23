@@ -12,8 +12,9 @@
 // that scene, lighting, cvar, console, double buffering, profiler, serialization
 // remove allocator hierarchy
 // make infinite grid
+// imgui vk backend
+// top window bar, menu to search window
 
-#define CONST const
 #include "shader_header.h"
 
 #define IMGUI_DISABLE_OBSOLETE_FUNCTIONS
@@ -21,16 +22,20 @@
 	constexpr ImVec2(const V2& f) : x(f.x), y(f.y) {} \
 	operator V2() const { return {x, y}; }
 #include "../vendor/imgui/imgui.h"
+#include "../vendor/imgui/imgui_impl_vulkan.h"
 
 #define ImGuiBegin(str, ...) 						 DeferLoop(ImGui::Begin(str, null, ##__VA_ARGS__), ImGui::End())
 #define ImGuiBeginChild(str, ...) 		DeferLoop(ImGui::BeginChild(str, ##__VA_ARGS__), ImGui::EndChild())
 #define ImGuiBeginGroup()											DeferLoop(ImGui::BeginGroup(), ImGui::EndGroup())
-#define ImGuiPushID(id) 												DeferLoop(ImGui::PushID(id), ImGui::PopID())
-#define ImGuiPushFont(font, size) 		DeferLoop(ImGui::PushFont(font, size), ImGui::PopFont())
-#define ImGuiTreeNode(str)										DeferLoopIf(ImGui::TreeNode(str), ImGui::TreePop())
-#define ImGuiBeginToolTip()									DeferLoop(ImGui::BeginTooltip(), ImGui::EndTooltip())
+#define ImGuiBeginToolTip()									DeferLoopIf(ImGui::BeginTooltip(), ImGui::EndTooltip())
 #define ImGuiBeginTabBar(str)							DeferLoopIf(ImGui::BeginTabBar(str), ImGui::EndTabBar())
 #define ImGuiBeginTabItem(str, ...)	DeferLoopIf(ImGui::BeginTabItem(str, null, ##__VA_ARGS__), ImGui::EndTabItem())
+#define ImGuiBeginMainMenuBar()					DeferLoopIf(ImGui::BeginMainMenuBar(), ImGui::EndMainMenuBar())
+#define ImGuiBeginMenuBar(str)						DeferLoopIf(ImGui::BeginMenuBar(str), ImGui::EndMenuBar())
+#define ImGuiBeginMenu(str)									DeferLoopIf(ImGui::BeginMenu(str), ImGui::EndMenu())
+#define ImGuiTreeNode(str)										DeferLoopIf(ImGui::TreeNode(str), ImGui::TreePop())
+#define ImGuiPushID(id) 												DeferLoop(ImGui::PushID(id), ImGui::PopID())
+#define ImGuiPushFont(font, size) 		DeferLoop(ImGui::PushFont(font, size), ImGui::PopFont())
 #define ImGuiPushClipRect(rect)   		DeferLoop(ImGui::PushClipRect(rect.min, rect.max, true), ImGui::PopClipRect())
 struct _ImGuiPushClipRect {
 	_ImGuiPushClipRect(Rng2 rect) {ImGui::PushClipRect(rect.min,rect.max, true);}
@@ -249,7 +254,7 @@ struct DrawCall {
 
 struct DrawBatch {
 	Gfx_PipelineState state;
-	DArray<DrawCall> draws;
+	VArray<DrawCall> draws;
 };
 
 struct ShaderModuleWithPipelines {
@@ -388,6 +393,21 @@ enum FontEnum {
 	Font_COUNT,
 };
 
+enum WindowOp {
+	WindowOp_Game,
+	WindowOp_Demo,
+};
+
+struct WindowDef {
+	String name;
+	ImGuiKeyChord chord;
+	String chord_name;
+	WindowOp op;
+	b32 open;
+	b32 focused;
+	b32 focus_next;
+};
+
 struct MemberDefinition {
 	u32 type;
 	String name;
@@ -479,7 +499,7 @@ struct JsParser {
 enum WatchOp {
 	WatchOp_NotifyHotreload = 1,
 	WatchOp_RecompileShader,
-	WatchOp_ShaderReload,
+	WatchOp_ReloadShader,
 };
 
 struct WatchFile {
@@ -626,41 +646,42 @@ struct GlobalState {
 	Arena arena;
 	Arena frame_arena;
 	Alloc gpa;
-	b32 should_hotreload;
+	b32 hotreload;
 	M4x4 view;
 	M4x4 proj;
-	M4x4 proj_view;
+	M4x4 view_proj;
 	M4x4 inv_view;
 	M4x4 inv_proj;
 	M4x4 inv_view_proj;
 	V4 ambient_color;
 	u32 fps;
 	
-	b32 visible;
-	V3 euler;
-	Array<V3, KB(1)> lines;
-
 	Gfx_State gfx;
-
-	MeshId meshes_ids[Mesh_COUNT];
-	TextureId textures_ids[Texture_COUNT];
-	MaterialId materials_ids[Material_COUNT];
-	FontId fonts_ids[Font_COUNT];
 
 	String asset_dir;
 	String shader_dir;
 	String shader_compiled_dir;
 	String models_dir;
 	String textures_dir;
-	Map<TextureId, MaxTextures> str_to_texture_id;
-	Map<MeshId, MaxMeshes> str_to_mesh_id;
-	Map<MaterialId, MaxMaterials> str_to_material_id;
-	Array<String, MaxTextures> texture_id_to_str;
-	Array<String, MaxMeshes> mesh_id_to_str;
-	Array<String, MaxMaterials> material_id_to_str;
+	String fonts_dir;
+	
+	MeshId meshes_ids[Mesh_COUNT];
+	TextureId textures_ids[Texture_COUNT];
+	MaterialId materials_ids[Material_COUNT];
+	FontId fonts_ids[Font_COUNT];
 
-	Slice<OS_Handle> shader_module_compilation_pids;
-	Slice<String> shaders_to_compile;
+	Map<TextureId, MaxTextures> texture_id_from_str;
+	Map<MeshId, MaxMeshes> mesh_id_from_str;
+	Map<MaterialId, MaxMaterials> material_id_from_str;
+	Array<String, MaxTextures> str_from_texture_id;
+	Array<String, MaxMeshes> str_from_mesh_id;
+	Array<String, MaxMaterials> str_from_material_id;
+
+	struct ShaderCompile {
+		OS_Handle pid;
+		String name;
+	};
+	Slice<ShaderCompile> shaders_compile;
 
 	Array<WatchFile, 8> watches;
 	Array<WatchDirectory, 8> watch_directories;
@@ -676,6 +697,9 @@ struct GlobalState {
 	} prof_win;
 	DebugWindow game_win;
 	b32 imgui_demo_open;
+	
+	Array<WindowDef, 8> windows;
+	b32 open_palette;
 
 	struct {
 		V3 pos;
@@ -686,14 +710,14 @@ struct GlobalState {
 		f32 accel;
 		V3 vel;
 		f32 vel_friction;
+		b32 fps;
 	} cam;
-
-	b32 fps_camera;
+	b32 game_input;
 
 	u32 things_count;
-	Pool<Thing, MaxThings, ThingId> things;
+	PoolGen<Thing, MaxThings, ThingId> things;
 	u32 lights_count;
-	Pool<Light, MaxLights, LightId> lights;
+	PoolGen<Light, MaxLights, LightId> lights;
 	
 	i32 add_lights_count;
 	f32 ambient;
@@ -707,14 +731,14 @@ struct GlobalState {
 	
 	Map<ShaderModuleWithPipelines, Gfx_MaxShaders> shader_to_module;
 	Array<Material, MaxMaterials> materials;
-	Array<DrawBatch, 8> batches;
+	Array<Gfx_PipelineState, 8> pip_states;
+	Array<VArray<DrawCall>, 8> draws;
 	Array<Bone, MaxBones> bones;
 	Array<M4x4, MaxSkinMatrices> inv_matrices;
 	Array<M4x4, MaxSkinMatrices> global_matrices;
 	Array<M4x4, MaxSkinMatrices> skin_matrices;
 	Array<Bone, MaxRuntimeBones> runtime_bones;
 	Animation anim;
-	// Slice<MeshId> scene_meshes;
 	Model model;
 
 	Array<Gfx_Mesh, MaxMeshes> meshes;
@@ -732,7 +756,7 @@ struct GlobalState {
 	RenderTarget world_rt;
 
 	Array<Vertex, MaxDebugLines> draw_lines;
-	Array<Vertex, MaxDebugLines> draw_lines_persistent;
+	Array<V3, KB(1)> persistent_lines;
 	Array<UI_Rect, MaxDebugLines> draw_rects;
 
 	QueueSPSC<FinishedGpuTask, 256> finished_gpu_queue;
@@ -762,8 +786,6 @@ struct GlobalState {
 
 forward_var GlobalState* st;
 
-DrawBatch make_draw_batch(Allocator alloc, Gfx_Pipeline pip);
-
 Attachment make_attachment(V2u size, Gfx_Format fmt, u32 samples, b32 sampled);
 void destroy_attachment(Attachment& attachment);
 RenderTarget make_render_target(RenderTargetDesc desc);
@@ -779,7 +801,6 @@ TextureId make_texture_idle(TextureDesc desc);
 MeshId make_mesh(MeshDesc desc);
 MeshId try_make_mesh(MeshDesc desc);
 MeshId make_mesh_idle(MeshDesc desc);
-u32 make_pipeline_state(Gfx_PipelineState s);
 MaterialId make_material(Material mat);
 Gfx_Pipeline make_pipeline(String name, Gfx_PipelineDesc desc);
 FontId make_font(FontDesc desc);
@@ -813,7 +834,6 @@ void draw_mesh_trs(MeshEnum mesh, Shader shader, u32 col, V3 pos, V4 rot, V3 sca
 void draw_thing(ThingId id);
 
 void draw_line(V3 a, V3 b, u32 col);
-void draw_line_persistent(V3 a, V3 b, u32 col);
 void draw_grid(V3 center, u32 slices, f32 spacing, u32 col);
 void draw_cuboid(Rng3 rng, u32 col);
 void draw_rect(Rng2 rect, u32 col, f32 corner_radius = 0, f32 border_thickness = 0, f32 edge_softness = 0);
@@ -822,8 +842,6 @@ void draw_texture(Rng2 rect, TextureId tex);
 void draw_text(FontId font, V2 pos, String str, u32 col, u32 font_height);
 
 void imgui_init();
-void imgui_begin_frame();
-void imgui_end_frame();
 void imgui_image(TextureId id, V2 pos);
 void imgui_draw_rect(ImDrawList* draw, Rng2 rect, u32 col, f32 rounding = 0, ImDrawFlags flags = 0, f32 thickness = 1);
 void imgui_draw_rect_filled(ImDrawList* draw, Rng2 rect, u32 col, f32 rounding = 0, ImDrawFlags flags = 0);
@@ -833,6 +851,13 @@ void imgui_draw_text(ImDrawList* draw, f32 font_size, V2 pos, u32 col, String fm
 void imgui_text(String fmt, ...);
 V2 imgui_calc_text_size(String str);
 b32 imgui_color_edit(String label, u32* col, ImGuiColorEditFlags flags = 0);
+void window_toggle(WindowDef& w);
+void window_show(WindowDef& w);
+void windows_hotkeys();
+void main_menu_bar();
+void window_palette();
+void windows_draw_all();
+u32 fuzzy_score(String q, String s);
 
 void test();
 f64 tsc_to_ms(u64 tsc);
@@ -861,8 +886,10 @@ f64 time_until(f64 timestamp);
 void debug_window_apply_state(DebugWindow& win);
 void debug_window_track_state(DebugWindow& win);
 void debug_window_toggle_fullscreen(DebugWindow& win);
+#if BUILD_DEV
 void dev_init();
 void dev_update();
+#endif
 
 MeshDesc load_obj(Allocator arena, String name);
 GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb);

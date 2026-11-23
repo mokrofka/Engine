@@ -1669,7 +1669,7 @@ void tctx_init();
 
 ////////////////////////////////////////////////////////////////////////
 // @Str
-struct Dstring {
+struct DString {
 	u8* str;
 	u32 size;
 	u32 cap;
@@ -1689,13 +1689,15 @@ struct StringList {
 	u32 total_size;
 };
 
-Slice<u8> dstr_slice(Dstring dstr);
-Dstring dstr_make(Allocator alloc);
-void dstr_push(Dstring& arr, String str);
-void dstr_pushf(Dstring& arr, String fmt, ...);
-void dstr_clear(Dstring& arr);
+Slice<u8> dstr_slice(DString dstr);
+DString dstr_make(Allocator alloc);
+void dstr_push(DString& arr, String str);
+void dstr_pushf(DString& arr, String fmt, ...);
+void dstr_clear(DString& arr);
 
 u64 cstr_len(const void* c);
+#define str_args(s) ((const char*)(s).str, (const char*)((s).str+(s).size))
+#define str_to_c(s) ((const char*)(s).str)
 
 ////////////////////////////////////////////////////////////////////////
 // String <=> Integer Conversions
@@ -1986,90 +1988,77 @@ template<i32 N> void sparse_set_remove(SparseSetIdx<N>& a, u32 id) {
 }
 
 ////////////////////////////////////////////////////////////////////////
-// Poolu32
-template<typename T, i32 N> struct Poolu32 {
+// Pool
+template<typename T, i32 N> struct Pool {
 	static_assert(sizeof(T) >= 4);
-	u32 head;
 	static constexpr i32 cap = N;
 	u32 max_idx;
 	T data[N];
 };
 
-template<typename T, i32 N> T& pool_get(Poolu32<T, N>& p, u32 idx) {
+template<typename T, i32 N> T& pool_get(Pool<T, N>& p, u32 idx) {
 	Assert(idx > 0);
 	return p.data[idx];
 }
-template<typename T, i32 N> u32 pool_push_empty(Poolu32<T, N>& p) {
-	u32 idx = p.head;
+template<typename T, i32 N> u32 pool_push_empty(Pool<T, N>& p) {
+	u32 idx = *(u32*)p.data;
 	if(idx > 0) {
-		p.head = *(u32*)&p.data[idx];
+		*(u32*)p.data = *(u32*)&p.data[idx];
 	} else {
 		idx = ++p.max_idx;
 		Assert(idx < p.cap);
 	}
 	return idx;
 }
-template<typename T, i32 N> u32 pool_push(Poolu32<T, N>& p, T a) {
+template<typename T, i32 N> u32 pool_push(Pool<T, N>& p, T a) {
 	u32 idx = pool_push_empty(p);
 	p.data[idx] = a;
 	return idx;
 }
-template<typename T, i32 N> void pool_remove(Poolu32<T, N>& p, u32 idx) {
-	*(u32*)&p.data[idx] = p.head;
-	p.head = idx;
+template<typename T, i32 N> void pool_remove(Pool<T, N>& p, u32 idx) {
+	*(u32*)&p.data[idx] = *(u32*)p.data;
+	*(u32*)p.data = idx;
 }
-template<typename T, i32 N> void pool_clear(Poolu32<T, N>& p) {
-	p.head = 0;
+template<typename T, i32 N> void pool_clear(Pool<T, N>& p) {
+	*(u32*)p.data = 0;
 	p.max_idx = 0;
-	ArrayZero(p.data);
 }
 
 ////////////////////////////////////////////////////////////////////////
-// Pool
-template<typename T, i32 N, typename Handle> struct Pool {
+// PoolGen
+template<typename T, i32 N, typename Handle> struct PoolGen {
 	static_assert(sizeof(T) >= 4);
-	u32 head;
-	static constexpr i32 cap = N;
-	u32 max_idx;
-	T data[N];
+	Pool<T, N> pool;
 	u8 gens[N];
 };
 
-template<typename T, i32 N, typename Handle> T& pool_get(Pool<T, N, Handle>& p, Handle h) {
+template<typename T, i32 N, typename Handle> T& pool_get(PoolGen<T, N, Handle>& p, Handle h) {
 	Assert(pool_is_valid_handle(p, h));
-	return p.data[h.idx];
+	return p.pool.data[h.idx];
 }
-template<typename T, i32 N, typename Handle> Handle pool_push_empty(Pool<T, N, Handle>& p) {
-	u32 idx = p.head;
-	if(idx > 0) {
-		p.head = *(u32*)&p.data[idx];
-	} else {
-		idx = ++p.max_idx;
-		Assert(idx < p.cap);
-	}
+template<typename T, i32 N, typename Handle> Handle pool_push_empty(PoolGen<T, N, Handle>& p) {
+	u32 idx = pool_push_empty(p.pool);
 	Handle res = {idx, p.gens[idx]};
 	return res;
 }
-template<typename T, i32 N, typename Handle> Handle pool_push(Pool<T, N, Handle>& p, T a) {
+template<typename T, i32 N, typename Handle> Handle pool_push(PoolGen<T, N, Handle>& p, T a) {
 	Handle h = pool_push_empty(p);
-	p.data[h.idx] = a;
+	p.pool.data[h.idx] = a;
 	return h;
 }
-template<typename T, i32 N, typename Handle> void pool_remove(Pool<T, N, Handle>& p, Handle h) {
+template<typename T, i32 N, typename Handle> void pool_remove(PoolGen<T, N, Handle>& p, Handle h) {
 	Assert(pool_is_valid_handle(p, h));
 	p.gens[h.idx]++;
-	*(u32*)&p.data[h.idx] = p.head;
-	p.head = h.idx;
+	pool_remove(p.pool, h.idx);
 }
-template<typename T, i32 N, typename Handle> Handle pool_get_handle(Pool<T, N, Handle>& p, u32 idx) {
+template<typename T, i32 N, typename Handle> Handle pool_get_handle(PoolGen<T, N, Handle>& p, u32 idx) {
 	Handle res = {idx, p.gens[idx]};
 	return res;
 }
-template<typename T, i32 N, typename Handle> void pool_clear(Pool<T, N, Handle>& p) {
-	p.head = 0;
-	p.max_idx = 0;
+template<typename T, i32 N, typename Handle> void pool_clear(PoolGen<T, N, Handle>& p) {
+	pool_clear(p.pool);
 }
-template <typename T, i32 N, typename Handle> b32 pool_is_valid_handle(Pool<T, N, Handle>& p, Handle h) {
+template <typename T, i32 N, typename Handle> b32 pool_is_valid_handle(PoolGen<T, N, Handle>& p, Handle h) {
 	if(h.idx == 0 || p.gens[h.idx] != h.gen) {
 		return false;
 	}
@@ -2978,10 +2967,9 @@ struct OS_InputEvent {
 	f32 scroll;
 };
 
-u32 os_key_to_character(Key key, OS_Modifiers modifiers);
+u8 os_key_to_character(Key key, OS_Modifiers modifiers);
 
 void os_gfx_init();
-void os_gfx_shutdown();
 
 ////////////////////////////////////////////////////////////////////////
 // Window related
@@ -3011,15 +2999,14 @@ void os_cursor_unlock();
 
 ////////////////////////////////////////////////////////////////////////
 // Input
-void os_input_update();
 Slice<OS_InputEvent> os_get_input_events();
 
-b32 os_key_is_down(Key key);
-b32 os_key_is_up(Key key);
+b32 os_key_down(Key key);
+b32 os_key_up(Key key);
 b32 os_key_was_down(Key key);
 b32 os_key_was_up(Key key);
-b32 os_key_is_pressed(Key key);
-b32 os_key_is_released(Key key);
+b32 os_key_pressed(Key key);
+b32 os_key_released(Key key);
 
 OS_Modifiers os_key_modifiers();
 

@@ -637,12 +637,12 @@ struct Gfx_State {
 	u32 cur_frame_idx;
 	u32 current_frame_idx_plus_one;
 
-	Pool<VK_Shader, Gfx_MaxShaders, Gfx_Shader> shaders;
-	Pool<VK_Pipeline, Gfx_MaxPipelines, Gfx_Pipeline> pipelines;
-	Pool<VK_Image, Gfx_MaxImages, Gfx_Image> images;
-	Pool<VK_View, Gfx_MaxViews, Gfx_View> views;
-	Pool<VK_View, Gfx_MaxCubeViews, Gfx_View> cubemap_views;
-	Pool<VK_Sampler, Gfx_MaxSamplers, Gfx_Sampler> samplers;
+	PoolGen<VK_Shader, Gfx_MaxShaders, Gfx_Shader> shaders;
+	PoolGen<VK_Pipeline, Gfx_MaxPipelines, Gfx_Pipeline> pipelines;
+	PoolGen<VK_Image, Gfx_MaxImages, Gfx_Image> images;
+	PoolGen<VK_View, Gfx_MaxViews, Gfx_View> views;
+	PoolGen<VK_View, Gfx_MaxCubeViews, Gfx_View> cubemap_views;
+	PoolGen<VK_Sampler, Gfx_MaxSamplers, Gfx_Sampler> samplers;
 
 	RingBuffer stage_ring;
 	u64 stage_in_flight_write;
