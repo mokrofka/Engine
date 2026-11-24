@@ -2580,15 +2580,15 @@ u32 sort_i32_key_to_u32(i32 x);
 u32 sort_f32_key_to_u32(f32 sort_key);
 
 struct SortEntry {
-	u32 sort_key;
 	u32 idx;
+	u32 sort_key;
 };
 struct SortEntry64 {
-	u64 sort_key;
 	union {
 		u32 idx;
 		void* p;
 	};
+	u64 sort_key;
 };
 
 void sort_radix(Slice<SortEntry> arr);
@@ -3010,6 +3010,8 @@ void os_mouse_set_pos(V2i pos); // works only when cursor is hidden
 Slice<OS_InputEvent> os_get_input_events();
 u64* os_get_keys();
 OS_Modifiers os_key_modifiers();
+f32 os_key_repeat_delay();
+f32 os_key_repeat_interval();
 
 b32 os_key_down(Key key);
 b32 os_key_up(Key key);

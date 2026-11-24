@@ -1362,7 +1362,7 @@ void imgui_impl_new_frame() {
 	var& io = ImGui::GetIO();
 	io.DeltaTime = time_dt;
 	io.DisplaySize = os_win_sizef();
-	Slice<OS_InputEvent> events = os_get_input_events();
+	var events = os_get_input_events();
 	for(var event : events) switch(event.type) {
 		case OS_EventType_Text: {
 			io.AddInputCharacter(event.codepoint);
@@ -1392,12 +1392,13 @@ void imgui_impl_new_frame() {
 void imgui_init() {
 	ProfFunc;
 	ImGui::CreateContext();
-	ImGuiIO& io = ImGui::GetIO();
-	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;   
-	io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-	ImGuiStyle& style = ImGui::GetStyle();
+	var& io = ImGui::GetIO();
+	io.ConfigFlags = ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_DockingEnable;
+	io.KeyRepeatDelay = os_key_repeat_delay();
+	io.KeyRepeatRate = os_key_repeat_interval();
+	var& style = ImGui::GetStyle();
 	style.FontScaleDpi = 1.3;
-	ImGuiPlatformIO& platform_io = ImGui::GetPlatformIO();
+	var& platform_io = ImGui::GetPlatformIO();
 	platform_io.Platform_GetClipboardTextFn = imgui_platform_get_clipboard_text;
 	platform_io.Platform_SetClipboardTextFn = imgui_platform_set_clipboard_text;
 	VkDescriptorPoolSize pool_sizes[] = {
@@ -1492,158 +1493,12 @@ b32 imgui_color_edit(String label, u32* col, ImGuiColorEditFlags flags) {
 	return res;
 }
 
-void window_toggle(WindowDef& w) {
-	if (!w.open)         { w.open = true; w.focus_next = true; }
-	else if (!w.focused) { w.focus_next = true; }
-	else                 { w.open = false; }
-}
-void window_show(WindowDef& w) { w.open = true; w.focus_next = true; }
-
-void windows_hotkeys() {
-	var& g = *st;
-	// RouteGlobal: works regardless of which window has focus (ImGui 1.90.x+)
-	Loop(i, g.windows.count) {
-		if(g.windows[i].chord && ImGui::Shortcut(g.windows[i].chord, ImGuiInputFlags_RouteGlobal)) {
-			window_toggle(g.windows[i]);
-		}
-	}
-	if(ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_K, ImGuiInputFlags_RouteGlobal)) {
-		g.open_palette = true;
-	}
-	if(ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S, ImGuiInputFlags_RouteGlobal)) {
-		Loop(i, g.windows.count) {
-			g.windows[i].open = true;
-		}
-	}
-	if(ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_H, ImGuiInputFlags_RouteGlobal)) {
-		Loop(i, g.windows.count) {
-			g.windows[i].open = false;
-		}
-	}
-}
-void main_menu_bar() {
-	var& g = *st;
-	ImGuiBeginMainMenuBar() {
-		Loop(i, g.windows.count) {
-			var w = g.windows[i];
-			if(ImGui::MenuItem(str_to_c(w.name))) window_toggle(w);
-			if(ImGui::IsItemHovered()) ImGui::SetItemTooltip("%s", str_to_c(w.chord_name));
-		}
-		if(ImGui::MenuItem("Show all")) {
-			for(var& w : g.windows) w.open = true;
-		}
-		if(ImGui::MenuItem("Hide all", "Ctrl+Shift+H")) {
-			for(var& w : g.windows) w.open = false;
-		}
-		ImGui::Text("game input %s", g.game_input ? "on" : "off");
-	}
-}
-
-void window_palette() {
-	var& g = *st;
-	if(g.open_palette) {
-		ImGui::OpenPopup("##palette");
-		g.open_palette = false;
-	}
-
-	ImGuiViewport* vp = ImGui::GetMainViewport();
-	ImGui::SetNextWindowPos({vp->GetCenter().x, vp->Pos.y + vp->Size.y * 0.15f}, ImGuiCond_Appearing, {0.5f, 0.f});
-	ImGui::SetNextWindowSize({460, 0});
-	if(!ImGui::BeginPopup("##palette", ImGuiWindowFlags_NoMove)) return;
-
-	static char query[64];
-	static int sel;
-	if(ImGui::IsWindowAppearing()) {
-		query[0] = 0;
-		sel = 0;
-		ImGui::SetKeyboardFocusHere();
-	}
-
-	if(ImGui::InputTextWithHint("##q", "Type a window name...", query, sizeof query))
-		sel = 0;
-
-	// collect + sort matches
-	int idx[64], sc[64], n = 0;
-	Loop(i, g.windows.count) {
-		int s = fuzzy_score(query, g.windows[i].name);
-		if(s < 0) continue;
-		int k = n++; // insertion sort, descending score
-		while(k > 0 && sc[k - 1] < s) {
-			idx[k] = idx[k - 1];
-			sc[k] = sc[k - 1];
-			k--;
-		}
-		idx[k] = i;
-		sc[k] = s;
-	}
-
-	if(n) {
-		if(ImGui::IsKeyPressed(ImGuiKey_DownArrow)) sel = (sel + 1) % n;
-		if(ImGui::IsKeyPressed(ImGuiKey_UpArrow)) sel = (sel + n - 1) % n;
-	}
-	int chosen = -1;
-	for(int k = 0; k < n; k++) {
-		WindowDef& w = g.windows[idx[k]];
-		// String sc_name = {};
-		// if(w.chord) sc_name = ImGui::GetKeyName(ImGuiKey(w.chord));
-
-		ImGui::PushID(idx[k]);
-		if(ImGui::Selectable(str_to_c(w.name), k == sel, ImGuiSelectableFlags_SpanAllColumns)) chosen = idx[k];
-		if(w.open) {
-			ImGui::SameLine();
-			ImGui::TextDisabled("(open)");
-		}
-		// if(sc_name.str) {
-		// 	ImGui::SameLine(ImGui::GetContentRegionAvail().x - imgui_calc_text_size(sc_name).x + ImGui::GetCursorPosX());
-		// 	ImGui::TextDisabled("%s", sc_name.str);
-		// }
-		ImGui::PopID();
-		if(k == sel && (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)))
-			ImGui::SetScrollHereY();
-	}
-	if(n && ImGui::IsKeyPressed(ImGuiKey_Enter)) chosen = idx[sel];
-
-	if(chosen >= 0) {
-		window_show(g.windows[chosen]);
-		ImGui::CloseCurrentPopup();
-	}
-	ImGui::EndPopup();
-}
-
-void windows_draw_all() {
-	var& g = *st;
-	Loop(i, g.windows.count) {
-		var& w = g.windows[i];
-		if(!w.open) {
-			w.focused = false;
-			continue;
-		}
-		if(w.focus_next) {
-			ImGui::SetNextWindowFocus();
-			w.focus_next = false;
-		}
-		if(ImGui::Begin(str_to_c(w.name), (bool*)&w.open)) // the X button on the window also updates w.open
-		{
-			switch(w.op) {
-				case WindowOp_Game: {
-					ImGui::Text("yow game");
-				}break;
-				case WindowOp_Demo: {
-					ImGui::ShowDemoWindow();
-				}break;
-			}
-		}
-		w.focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
-		ImGui::End();
-	}
-}
-
 u32 fuzzy_score(String q, String s) {
 	u32 score = 0;
 	u32 run = 0;
 	u32 qi = 0;
 	for(u32 i = 0; i < s.size && qi < q.size; i++) {
-		if(char_to_lower(s.str[i]) == char_to_lower(s.str[qi])) {
+		if(char_to_lower(q.str[i]) == char_to_lower(s.str[qi])) {
 			b32 word_start = i == 0 || s.str[i-1] == ' ' || s.str[i-1] == '_';
 			score += 1 + run * 2 + (word_start ? 5 : 0);
 			run++;
@@ -2045,10 +1900,8 @@ void test_sort() {
 		Scratch scratch;
 		Info("radix");
 		i32 arr[] = {0, -4, -3, 7, 3};
-		Slice<SortEntry> entries = push_slice(scratch, SortEntry, ArrayCount(arr));
-		LoopArray (i, arr) {
-			entries[i] = {sort_i32_key_to_u32(arr[i]), (u32)i};
-		}
+		var entries = push_slice(scratch, SortEntry, ArrayCount(arr));
+		LoopArray (i, arr) entries[i] = {u32(i), sort_i32_key_to_u32(arr[i])};
 		sort_radix(entries);
 		LoopArray (i, arr) {
 			print("%i ", arr[entries[i].idx]);
@@ -2096,10 +1949,8 @@ void test_sort() {
 			Scratch scratch;
 			Info("Count %i", counts[i]);
 			rand_shuffle(arrs[i]);
-			Slice<SortEntry> entries = push_slice(scratch, SortEntry, counts[i]);
-			Loop(j, counts[i]) {
-				entries[j] = {arrs[i][j], (u32)j};
-			}
+			var entries = push_slice(scratch, SortEntry, counts[i]);
+			Loop(j, counts[i]) entries[j] = {u32(j), arrs[i][j]};
 			{
 				u64 s = cpu_now();
 				Scratch scratch;
@@ -2298,7 +2149,7 @@ void dev_init() {
 		.name = str_copy(g.arena, "debug"),
 		.chord = ImGuiMod_Ctrl | ImGuiKey_2,
 		.chord_name = str_copy(g.arena, "Ctrl+2"),
-		.op = WindowOp_Demo,
+		.op = WindowOp_Profiler,
 	});
 }
 
@@ -2308,7 +2159,6 @@ f32 light_rad_max = 600;
 void dev_update() {
 	Scratch scratch;
 	var& g = *st;
-	// if(g.imgui_demo_open) ImGui::ShowDemoWindow();
 	if(os_key_pressed(Key_F1)) g.prof_win.win.open = !g.prof_win.win.open;
 	if(os_key_pressed(Key_F2)) g.imgui_demo_open = !g.imgui_demo_open;
 	if(os_key_pressed(Key_F3)) g.game_win.open = !g.game_win.open;
@@ -2316,77 +2166,189 @@ void dev_update() {
 	var& io = ImGui::GetIO();
 	if(io.WantCaptureKeyboard) {
 		g.game_input = false;
-		if(os_key_down(Key_Ctrl) && os_key_pressed(Key_Space)) ImGui::SetWindowFocus(null);
+		if(os_key_down(Key_Ctrl) && os_key_pressed(Key_L)) ImGui::SetWindowFocus(null);
 	} else g.game_input = true;
-	windows_hotkeys();
-	main_menu_bar();
-	window_palette();
-	windows_draw_all();
-
-	///////////////////////////////////
-	// Game
+	
 	{
-		var& win = st->game_win;
-		if(win.open) {
-			debug_window_apply_state(win);
-			ImGuiBegin("Game", ImGuiWindowFlags_MenuBar) {
+		var window_toggle = [](WindowDef& w) {
+			if (!w.open)         { w.open = true; w.focus_next = true; }
+			else if (!w.focused) { w.focus_next = true; }
+			else                 { w.open = false; }
+		};
+		
+		///////////////////////////////////
+		// Hotkeys
+		{
+			// RouteGlobal: works regardless of which window has focus (ImGui 1.90.x+)
+			Loop(i, g.windows.count) {
+				if(g.windows[i].chord && ImGui::Shortcut(g.windows[i].chord, ImGuiInputFlags_RouteGlobal)) {
+					window_toggle(g.windows[i]);
+				}
+			}
+			if(ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_P, ImGuiInputFlags_RouteGlobal)) {
+				g.open_palette = true;
+			}
+			if(ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_I, ImGuiInputFlags_RouteGlobal)) {
+				Loop(i, g.windows.count) {
+					g.windows[i].open = true;
+				}
+			}
+			if(ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_O, ImGuiInputFlags_RouteGlobal)) {
+				Loop(i, g.windows.count) {
+					g.windows[i].open = false;
+				}
+			}
+		}
 
-				if(ImGui::BeginMenuBar()) {
-					if(ImGui::MenuItem("save")) {
-						Info("save");
+		///////////////////////////////////
+		// Main menu bar
+		{
+			ImGuiBeginMainMenuBar() {
+				Loop(i, g.windows.count) {
+					var& w = g.windows[i];
+					if(ImGui::MenuItem(str_to_c(w.name))) window_toggle(w);
+					if(ImGui::IsItemHovered()) ImGui::SetItemTooltip("%s", ImGui::GetKeyChordName(w.chord));
+				}
+				if(ImGui::MenuItem("Show all")) {
+					for(var& w : g.windows) w.open = true;
+				}
+				if(ImGui::MenuItem("Hide all", "Ctrl+Shift+H")) {
+					for(var& w : g.windows) w.open = false;
+				}
+				if(ImGui::MenuItem("Dear Demo")) {
+					g.show_dear_demo = !g.show_dear_demo;
+				}
+				ImGui::Text("game input %s", g.game_input ? "on" : "off");
+			}
+		}
+
+		///////////////////////////////////
+		// Palette
+		{
+			if(g.open_palette) {
+				ImGui::OpenPopup("##palette");
+				g.open_palette = false;
+			}
+			ImGuiViewport* vp = ImGui::GetMainViewport();
+			ImGui::SetNextWindowPos({vp->GetCenter().x, vp->Pos.y + vp->Size.y * 0.15f}, 0, {0.5f, 0.0f});
+			ImGui::SetNextWindowSize({460, 0});
+			ImGuiBeginPopup("##palette", ImGuiWindowFlags_NoMove) {
+				local_persist char query[64];
+				if(ImGui::IsWindowAppearing()) {
+					query[0] = 0;
+					ImGui::SetKeyboardFocusHere();
+				}
+				ImGui::InputTextWithHint("##q", "Type a window name...", query, sizeof(query));
+				SortEntry entries[g.windows.count];
+				Loop(i, g.windows.count) entries[i] = {u32(i), fuzzy_score(query, g.windows[i].name)};
+				sort_radix_msd(Slice(entries, g.windows.count));
+				i32 chosen = -1;
+				Loop(i, g.windows.count) {
+					var& w = g.windows[entries[i].idx];
+					if(ImGui::Button(str_to_c(w.name))) chosen = entries[i].idx;
+					if(w.open) {
+						ImGui::SameLine();
+						ImGui::TextDisabled("(open)");
 					}
-
-					if(ImGui::BeginMenu("Windows")) {
-						local_persist bool show_scene;
-						local_persist bool show_inspector;
-						local_persist bool show_console;
-						ImGui::MenuItem("Scene", null, &show_scene);
-						ImGui::MenuItem("Inspector", null, &show_inspector);
-						ImGui::MenuItem("Console", null, &show_console);
-						ImGui::EndMenu();
+					if(w.chord) {
+						const char* chord_name = ImGui::GetKeyChordName(w.chord);
+						ImGui::SameLine(ImGui::GetContentRegionAvail().x - imgui_calc_text_size(chord_name).x + ImGui::GetCursorPosX());
+						ImGui::TextDisabled("%s", chord_name);
 					}
+				}
+				if(ImGui::IsKeyPressed(ImGuiKey_Enter)) chosen = entries[0].idx;
+				if(ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+				if(chosen >= 0) {
+					g.windows[chosen].open = true;
+					g.windows[chosen].focus_next = true;
+					ImGui::CloseCurrentPopup();
+				}
+			}
+		}
+		
+		///////////////////////////////////
+		// Draw windows
+		{
+			Loop(i, g.windows.count) {
+				var& w = g.windows[i];
+				if(!w.open) {
+					w.focused = false;
+					continue;
+				}
+				if(w.focus_next) {
+					ImGui::SetNextWindowFocus();
+					w.focus_next = false;
+				}
+				ImGuiWindowFlags flags = 0;
+				if(w.toggle_fullscreen) {
+					w.toggle_fullscreen = false;
+					if(w.fullscreen) {
+						w.fullscreen = false;
+						ImGui::SetNextWindowPos(w.pos);
+						ImGui::SetNextWindowSize(w.size);
+						flags = 0;
+					} else {
+						w.fullscreen = true;
+						ImGuiViewport* vp = ImGui::GetMainViewport();
+						ImGui::SetNextWindowPos(vp->Pos);
+						ImGui::SetNextWindowSize(vp->Size);
+						flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings;
+					}
+				}
+				if(ImGui::Begin(str_to_c(w.name), (bool*)&w.open, w.flags)) {
+					if(!w.fullscreen) {
+						w.pos = ImGui::GetWindowPos();
+						w.size = ImGui::GetWindowSize();
+					}
+					if(ImGui::IsWindowFocused() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_0)) w.open = false;
+					if(ImGui::IsWindowFocused() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_9)) w.toggle_fullscreen = true;
+					switch(w.op) {
+						case WindowOp_Game: {
+							if(ImGui::Button("save state")) {
+								save_game_state();
+							}
+							if(ImGui::Button("load state")) {
+								load_game_state();
+							}
+							ImGui::DragFloat3("cam pos", g.cam.pos.v);
+							ImGui::Text("cam rot x:%f y:%f z:%f yaw: %f pitch: %f", g.cam.dir.x, g.cam.dir.y, g.cam.dir.z, g.cam.yaw, g.cam.pitch);
+							ImGui::DragFloat("cam vel fric", &g.cam.vel_friction, 0.1, 0, 100);
 
-					ImGui::EndMenuBar();
-				}
+							imgui_image(g.textures_ids[Texture_Dummy], v2(100));
+							
+							var& l = pool_get(g.lights, g.light);
+							imgui_color_edit("light col", &l.color);
+							local_persist V4 c;
+							ImGui::ColorEdit3("local col", c.v);
 
-				if(ImGui::IsWindowHovered() && os_key_pressed(Key_V)) {
-					debug_window_toggle_fullscreen(win);
+							ImGui::DragFloat3("light pos", l.pos.v, 0.1);
+							ImGui::DragFloat("light range", &l.rad);
+							ImGui::Text("lights count %u", g.lights_count);
+							ImGui::DragInt("add lights count", &g.add_lights_count);
+							ImGui::DragFloat("min rad light", &light_rad_min);
+							ImGui::DragFloat("max rad light", &light_rad_max);
+							if(ImGui::Button("make lights")) {
+								make_lights(g.add_lights_count, V2{light_rad_min, light_rad_max});
+							}
+							if(ImGui::Button("clear lights")) {
+								pool_clear(g.lights);
+								g.lights_count = 0;
+								MemZeroArray(g.lights.pool.data, MaxLights-1);
+							}
+							ImGui::DragFloat("ambient", &g.ambient, 0.01, 0, 1);
+						}break;
+						case WindowOp_Profiler: {
+							ImGui::Text("demo");
+						}break;
+					}
 				}
-				if(ImGui::Button("save state")) {
-					save_game_state();
-				}
-				if(ImGui::Button("load state")) {
-					load_game_state();
-				}
-				ImGui::DragFloat3("cam pos", g.cam.pos.v);
-				ImGui::Text("cam rot x:%f y:%f z:%f yaw: %f pitch: %f", g.cam.dir.x, g.cam.dir.y, g.cam.dir.z, g.cam.yaw, g.cam.pitch);
-				ImGui::DragFloat("cam vel fric", &g.cam.vel_friction, 0.1, 0, 100);
-
-				imgui_image(g.textures_ids[Texture_Dummy], v2(100));
-				
-				var& l = pool_get(g.lights, g.light);
-				imgui_color_edit("light col", &l.color);
-				local_persist V4 c;
-				ImGui::ColorEdit3("local col", c.v);
-
-				ImGui::DragFloat3("light pos", l.pos.v, 0.1);
-				ImGui::DragFloat("light range", &l.rad);
-				ImGui::Text("lights count %u", g.lights_count);
-				ImGui::DragInt("add lights count", &g.add_lights_count);
-				ImGui::DragFloat("min rad light", &light_rad_min);
-				ImGui::DragFloat("max rad light", &light_rad_max);
-				if(ImGui::Button("make lights")) {
-					make_lights(g.add_lights_count, V2{light_rad_min, light_rad_max});
-				}
-				if(ImGui::Button("clear lights")) {
-					pool_clear(g.lights);
-					g.lights_count = 0;
-					MemZeroArray(g.lights.pool.data, MaxLights-1);
-				}
-				ImGui::DragFloat("ambient", &g.ambient, 0.01, 0, 1);
+				w.focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
+				ImGui::End();
 			}
 		}
 	}
+	
+	if(g.show_dear_demo) ImGui::ShowDemoWindow((bool*)&g.show_dear_demo);
 
 	///////////////////////////////////
 	// Profiler
@@ -2731,11 +2693,7 @@ void dev_update() {
 					// Time
 					ImGuiBeginTabItem("time", active_tab == ProfileTabActive_Time ? ImGuiTabItemFlags_SetSelected : 0) {
 						var sort_entries = push_slice(scratch, SortEntry64, prev_frame.anchors.count);
-						Loop(i, sort_entries.count) {
-							var& entry = sort_entries[i];
-							entry.idx = i;
-							entry.sort_key = prev_frame.anchors[i].tsc_elapsed_excl;
-						}
+						Loop(i, sort_entries.count) sort_entries[i] = {u32(i), prev_frame.anchors[i].tsc_elapsed_excl};
 						sort_radix64_msd(sort_entries);
 						Loop(i, prev_frame.anchors.count) {
 							ProfAnchor anchor = prev_frame.anchors[sort_entries[i].idx];

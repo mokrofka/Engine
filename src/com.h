@@ -13,7 +13,6 @@
 // remove allocator hierarchy
 // make infinite grid
 // imgui vk backend
-// top window bar, menu to search window
 
 #include "shader_header.h"
 
@@ -24,6 +23,8 @@
 #include "../vendor/imgui/imgui.h"
 #include "../vendor/imgui/imgui_impl_vulkan.h"
 
+namespace ImGui {IMGUI_API const char*   GetKeyChordName(ImGuiKeyChord key_chord);}
+
 #define ImGuiBegin(str, ...) 						 DeferLoop(ImGui::Begin(str, null, ##__VA_ARGS__), ImGui::End())
 #define ImGuiBeginChild(str, ...) 		DeferLoop(ImGui::BeginChild(str, ##__VA_ARGS__), ImGui::EndChild())
 #define ImGuiBeginGroup()											DeferLoop(ImGui::BeginGroup(), ImGui::EndGroup())
@@ -33,6 +34,7 @@
 #define ImGuiBeginMainMenuBar()					DeferLoopIf(ImGui::BeginMainMenuBar(), ImGui::EndMainMenuBar())
 #define ImGuiBeginMenuBar(str)						DeferLoopIf(ImGui::BeginMenuBar(str), ImGui::EndMenuBar())
 #define ImGuiBeginMenu(str)									DeferLoopIf(ImGui::BeginMenu(str), ImGui::EndMenu())
+#define ImGuiBeginPopup(str, ...)			DeferLoopIf(ImGui::BeginPopup(str, ##__VA_ARGS__), ImGui::EndPopup())
 #define ImGuiTreeNode(str)										DeferLoopIf(ImGui::TreeNode(str), ImGui::TreePop())
 #define ImGuiPushID(id) 												DeferLoop(ImGui::PushID(id), ImGui::PopID())
 #define ImGuiPushFont(font, size) 		DeferLoop(ImGui::PushFont(font, size), ImGui::PopFont())
@@ -395,7 +397,7 @@ enum FontEnum {
 
 enum WindowOp {
 	WindowOp_Game,
-	WindowOp_Demo,
+	WindowOp_Profiler,
 };
 
 struct WindowDef {
@@ -406,6 +408,11 @@ struct WindowDef {
 	b32 open;
 	b32 focused;
 	b32 focus_next;
+	V2 pos;
+	V2 size;
+	b32 toggle_fullscreen;
+	b32 fullscreen;
+	ImGuiWindowFlags flags;
 };
 
 struct MemberDefinition {
@@ -700,6 +707,7 @@ struct GlobalState {
 	
 	Array<WindowDef, 8> windows;
 	b32 open_palette;
+	b32 show_dear_demo;
 
 	struct {
 		V3 pos;
@@ -853,12 +861,6 @@ void imgui_draw_text(ImDrawList* draw, f32 font_size, V2 pos, u32 col, String fm
 void imgui_text(String fmt, ...);
 V2 imgui_calc_text_size(String str);
 b32 imgui_color_edit(String label, u32* col, ImGuiColorEditFlags flags = 0);
-void window_toggle(WindowDef& w);
-void window_show(WindowDef& w);
-void windows_hotkeys();
-void main_menu_bar();
-void window_palette();
-void windows_draw_all();
 u32 fuzzy_score(String q, String s);
 
 void test();

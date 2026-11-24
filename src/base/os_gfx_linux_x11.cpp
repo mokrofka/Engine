@@ -586,6 +586,8 @@ void os_mouse_set_pos(V2i pos) {
 Slice<OS_InputEvent> os_get_input_events() { return slice(gfx_st.input_events); }
 u64* os_get_keys() { return gfx_st.cur_keys.words; }
 OS_Modifiers os_key_modifiers() { return gfx_st.modifiers; }
+f32 os_key_repeat_delay() { return gfx_st.key_repeat_delay_s; }
+f32 os_key_repeat_interval() { return gfx_st.key_repeat_interval_s; }
 
 b32 os_key_down(Key key)                         { return bit_array_get(gfx_st.cur_keys, key) == true; }
 b32 os_key_up(Key key)                           { return bit_array_get(gfx_st.cur_keys, key) == false; }

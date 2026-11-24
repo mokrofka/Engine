@@ -3964,13 +3964,11 @@ void sort_radix(Slice<SortEntry> arr) {
 	SortEntry* dst = push_array(scratch, SortEntry, arr.size);
 	for(u32 shift = 0; shift < 32; shift += 8) {
 		u32 counts[256] = {};
-
 		// 1) histogram
 		Loop(i, arr.size) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			counts[byte]++;
 		}
-
 		// 2) prefix sum (positions)
 		u32 sum = 0;
 		LoopArray(i, counts) {
@@ -3978,7 +3976,6 @@ void sort_radix(Slice<SortEntry> arr) {
 			counts[i] = sum;
 			sum += c;
 		}
-
 		// 3) distribute (stable)
 		Loop(i, arr.size) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
@@ -3994,19 +3991,16 @@ void sort_radix_msd(Slice<SortEntry> arr) {
 	SortEntry* dst = push_array(scratch, SortEntry, arr.size);
 	for(u32 shift = 0; shift < 32; shift += 8) {
 		u32 counts[256] = {};
-
 		Loop(i, arr.size) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			counts[byte]++;
 		}
-
 		u32 sum = 0;
 		LoopArrayReverse(i, counts) {
 			u32 c = counts[i];
 			counts[i] = sum;
 			sum += c;
 		}
-
 		Loop(i, arr.size) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			dst[counts[byte]++] = src[i];
@@ -4021,19 +4015,16 @@ void sort_radix64(Slice<SortEntry64> arr) {
 	SortEntry64* dst = push_array(scratch, SortEntry64, arr.size);
 	for(u32 shift = 0; shift < 64; shift += 8) {
 		u32 counts[256] = {};
-
 		Loop(i, arr.size) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			counts[byte]++;
 		}
-
 		u32 sum = 0;
 		LoopArray(i, counts) {
 			u32 c = counts[i];
 			counts[i] = sum;
 			sum += c;
 		}
-
 		Loop(i, arr.size) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			dst[counts[byte]++] = src[i];
@@ -4048,19 +4039,16 @@ void sort_radix64_msd(Slice<SortEntry64> arr) {
 	SortEntry64* dst = push_array(scratch, SortEntry64, arr.size);
 	for(u32 shift = 0; shift < 64; shift += 8) {
 		u32 counts[256] = {};
-
 		Loop(i, arr.size) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			counts[byte]++;
 		}
-
 		u32 sum = 0;
 		LoopArrayReverse(i, counts) {
 			u32 c = counts[i];
 			counts[i] = sum;
 			sum += c;
 		}
-
 		Loop(i, arr.size) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			dst[counts[byte]++] = src[i];
