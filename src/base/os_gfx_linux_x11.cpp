@@ -46,27 +46,26 @@ struct X11State {
 	b32 cursor_is_hidden;
 	u32 blank_cursor;
 	V2 moused_saved_pos;
-	struct KeyboardState {
-		b8 keys[256];
-	};
 	struct MouseState {
 		f32 x;
 		f32 y;
 		b8 buttons[MouseButton_COUNT];
 	};
-	struct {
-		KeyboardState keyboard_current;
-		KeyboardState keyboard_previous;
-		MouseState mouse_current;
-		MouseState mouse_previous;
-		f32 wheel;
-		f32 wheel_horizontal;
-		i32 mouse_x_delta;
-		i32 mouse_y_delta;
-	} input;
+	BitArray<256> cur_keys;
+	BitArray<256> prev_keys;
+	MouseState cur_mouse;
+	MouseState prev_mouse;
+	f32 wheel;
+	f32 wheel_horizontal;
+	i32 mouse_x_delta;
+	i32 mouse_y_delta;
+	f32 key_repeat_delay_s;
+	f32 key_repeat_interval_s;
 	Array<OS_InputEvent, 128> input_events;
 	Array<xcb_generic_event_t*, 128> xcb_events;
 	OS_Modifiers modifiers;
+	OS_InputEvent last_key_event;
+	f32 key_repeat_delay_time;
 };
 
 unit_local_var X11State gfx_st;
@@ -82,7 +81,7 @@ Key lnx_x11_keycode_translate(u32 keysym) {
 		case XK_Delete:       return Key_Delete;
 		case XK_Shift_L:      return Key_LShift;
 		case XK_Shift_R:      return Key_RShift;
-		case XK_Control_L:    return Key_LControl;
+		case XK_Control_L:    return Key_LCtrl;
 		case XK_Control_R:    return Key_RControl;
 		case XK_Alt_L:        return Key_LAlt;
 		case XK_Alt_R:        return Key_RAlt;
@@ -235,11 +234,11 @@ unit_local void lnx_x11_handle_selection_request(xcb_selection_request_event_t* 
 
 unit_local b32 lnx_x11_update_modifiers() {
 	var& g = gfx_st;
-	var& k = g.input.keyboard_current.keys;
+	var& k = g.cur_keys;
 	OS_Modifiers m = 0;
-	if(k[Key_LShift]   || k[Key_RShift])   m |= OS_Modifier_Shift;
-	if(k[Key_LAlt]     || k[Key_RAlt])     m |= OS_Modifier_Alt;
-	if(k[Key_LControl] || k[Key_RControl]) m |= OS_Modifier_Ctrl;
+	if(bit_array_get(k, Key_LShift)|| bit_array_get(k, Key_RShift))   m |= OS_Modifier_Shift;
+	if(bit_array_get(k, Key_LAlt)  || bit_array_get(k, Key_RAlt))     m |= OS_Modifier_Alt;
+	if(bit_array_get(k, Key_LCtrl) || bit_array_get(k, Key_RControl)) m |= OS_Modifier_Ctrl;
 	b32 changed = m != g.modifiers;
 	g.modifiers = m;
 	return changed;
@@ -249,29 +248,46 @@ unit_local void lnx_x11_handle_key(xcb_keycode_t keycode, b32 pressed) {
 	var& g = gfx_st;
 	xcb_keysym_t sym = xcb_key_symbols_get_keysym(g.key_symbols, keycode, 0);
 	Key key = lnx_x11_keycode_translate(sym);
-	if(key == Key_Null) return; // unknown key: don't index the array with it
-	// Autorepeat (detectable): a press for a key that's already down.
-	// Dropped here; emit it with a "repeat" flag if you need repeats for text editing.
-	if(pressed && g.input.keyboard_current.keys[key]) return;
-	g.input.keyboard_current.keys[key] = pressed;
-	if(lnx_x11_update_modifiers()) {
-		OS_InputEvent ev = {};
-		ev.type = OS_EventType_Modifier;
-		ev.modifier = g.modifiers;
-		array_push(g.input_events, ev);
+	if(key == Key_Null) return;
+	if(g.last_key_event.is_pressed) {
+		if(time_now - g.key_repeat_delay_time > g.key_repeat_delay_s) {
+			if(time_on_interval(time_now, time_dt, g.key_repeat_interval_s, 0)) {
+				array_push(g.input_events, {
+					.type = OS_EventType_Text,
+					.codepoint = os_key_to_character(key, g.modifiers),
+				});
+			}
+		}
 	}
-	OS_InputEvent ev = {};
-	ev.type = OS_EventType_Key;
-	ev.key = key;
-	ev.is_pressed = pressed;
-	ev.modifier = g.modifiers;
+	if(pressed && bit_array_get(g.cur_keys, key)) return;
+	bit_array_set(g.cur_keys, key, pressed);
+	if(lnx_x11_update_modifiers()) {
+		array_push(g.input_events, {
+			.type = OS_EventType_Modifier,
+			.modifier = g.modifiers,
+		});
+	}
+	if(pressed) {
+		array_push(g.input_events, {
+			.type = OS_EventType_Text,
+			.codepoint = os_key_to_character(key, g.modifiers),
+		});
+	}
+	g.key_repeat_delay_time = time_now;
+	OS_InputEvent ev = {
+		.type = OS_EventType_Key,
+		.key = key,
+		.is_pressed = pressed,
+		.modifier = g.modifiers,
+	};
+	g.last_key_event = ev;
 	array_push(g.input_events, ev);
 }
 
 unit_local void lnx_x11_handle_button(xcb_button_press_event_t* e, b32 pressed) {
 	var& g = gfx_st;
-	g.input.mouse_current.x = e->event_x;
-	g.input.mouse_current.y = e->event_y;
+	g.cur_mouse.x = e->event_x;
+	g.cur_mouse.y = e->event_y;
 	OS_InputEvent ev = {};
 	switch(e->detail) {
 		default: return; // extra buttons (back/forward, ...) are ignored
@@ -283,15 +299,15 @@ unit_local void lnx_x11_handle_button(xcb_button_press_event_t* e, b32 pressed) 
 			if(!pressed) return;
 			ev.type = OS_EventType_Scroll;
 			ev.scroll = e->detail == X11_Button_WheelUp ? 1 : -1;
-			g.input.wheel += ev.scroll;
+			g.wheel += ev.scroll;
 			array_push(g.input_events, ev);
 		} return;
 		case X11_Button_WheelRight:
 		case X11_Button_WheelLeft: {
-			if(pressed) g.input.wheel_horizontal += e->detail == X11_Button_WheelRight ? 1 : -1;
+			if(pressed) g.wheel_horizontal += e->detail == X11_Button_WheelRight ? 1 : -1;
 		} return;
 	}
-	g.input.mouse_current.buttons[ev.mouse_button] = pressed;
+	g.cur_mouse.buttons[ev.mouse_button] = pressed;
 	ev.type = OS_EventType_MouseButton;
 	ev.is_pressed = pressed;
 	array_push(g.input_events, ev);
@@ -346,7 +362,6 @@ void os_gfx_init() {
 	g.clipboard.str_to_write = dstr_make(g.arena);
 	g.clipboard.str_to_read = dstr_make(g.arena);
 
-	///////////////////////////////////
 	// Keysym extension
 	g.key_symbols = xcb_key_symbols_alloc(g.connection);
 
@@ -373,20 +388,24 @@ void os_gfx_init() {
 	};
 	xcb_input_xi_select_events(g.connection, g.screen->root, 1, &evmask.head);
 
+	// Query key repeat frequency
+	xcb_xkb_get_controls_cookie_t cookie = xcb_xkb_get_controls(g.connection, XCB_XKB_ID_USE_CORE_KBD);
+	xcb_xkb_get_controls_reply_t* reply = xcb_xkb_get_controls_reply(g.connection, cookie, null);
+	g.key_repeat_delay_s = f32(reply->repeatDelay) / 1000;
+	g.key_repeat_interval_s = f32(reply->repeatInterval) / 1000;
+
 	xcb_flush(g.connection);
 }
 
-////////////////////////////////////////////////////////////////////////
-// Window related
 void os_pump_messages() {
 	var& g = gfx_st;
-	MemCopyStruct(&gfx_st.input.keyboard_previous, &gfx_st.input.keyboard_current);
-	MemCopyStruct(&gfx_st.input.mouse_previous, &gfx_st.input.mouse_current);
+	MemCopyStruct(&gfx_st.prev_keys, &gfx_st.cur_keys);
+	MemCopyStruct(&gfx_st.prev_mouse, &gfx_st.cur_mouse);
 	array_clear(g.input_events);
-	g.input.wheel = 0;
-	g.input.wheel_horizontal = 0;
-	g.input.mouse_x_delta = 0;
-	g.input.mouse_y_delta = 0;
+	g.wheel = 0;
+	g.wheel_horizontal = 0;
+	g.mouse_x_delta = 0;
+	g.mouse_y_delta = 0;
 	u32 i = 0;
 	For {
 		xcb_generic_event_t* event = xcb_poll_for_event(g.connection);
@@ -402,8 +421,8 @@ void os_pump_messages() {
 				i32* values = (i32*)(mask + motion->valuators_len);
 				i32 dx = values[0];
 				i32 dy = values[2];
-				g.input.mouse_x_delta = dx;
-				g.input.mouse_y_delta = dy;
+				g.mouse_x_delta = dx;
+				g.mouse_y_delta = dy;
 				// Info("%i %i", dx, dy);
 			}
 		}
@@ -414,12 +433,18 @@ void os_pump_messages() {
 			case XCB_BUTTON_RELEASE: lnx_x11_handle_button((xcb_button_press_event_t*)event, false); break;
 			case XCB_MOTION_NOTIFY: {
 				xcb_motion_notify_event_t* motion = (xcb_motion_notify_event_t*)event;
-				g.input.mouse_current.x = motion->event_x;
-				g.input.mouse_current.y = motion->event_y;
+				g.cur_mouse.x = motion->event_x;
+				g.cur_mouse.y = motion->event_y;
 				OS_InputEvent event = {.type = OS_EventType_MouseMove};
-				event.x = g.input.mouse_current.x;
-				event.y = g.input.mouse_current.y;
+				event.x = g.cur_mouse.x;
+				event.y = g.cur_mouse.y;
 				array_push(g.input_events, event);
+			}break;
+			case XCB_CLIENT_MESSAGE: {
+				xcb_client_message_event_t* cm = (xcb_client_message_event_t*)event;
+				if(cm->data.data32[0] == g.wm_delete_window) {
+					g.should_close = true;
+				}
 			}break;
 			case XCB_CONFIGURE_NOTIFY: {
 				xcb_configure_notify_event_t* cfg = (xcb_configure_notify_event_t*)event;
@@ -428,12 +453,6 @@ void os_pump_messages() {
 				}
 				g.win_width = cfg->width;
 				g.win_height = cfg->height;
-			}break;
-			case XCB_CLIENT_MESSAGE: {
-				xcb_client_message_event_t* cm = (xcb_client_message_event_t*)event;
-				if(cm->data.data32[0] == g.wm_delete_window) {
-					g.should_close = true;
-				}
 			}break;
 			case XCB_SELECTION_REQUEST: lnx_x11_handle_selection_request((xcb_selection_request_event_t*)event); break;
 		}
@@ -513,8 +532,8 @@ void os_cursor_hide() {
 	if(!g.blank_cursor) {
 		xcb_pixmap_t pixmap = xcb_generate_id(g.connection);
 		xcb_create_pixmap( g.connection, 1, pixmap, g.window, 1, 1);
-		xcb_cursor_t cursor = xcb_generate_id(g.connection);
-		xcb_create_cursor(g.connection, cursor, pixmap, pixmap, 0, 0, 0, 0, 0, 0, 0, 0);
+		g.blank_cursor = xcb_generate_id(g.connection);
+		xcb_create_cursor(g.connection, g.blank_cursor, pixmap, pixmap, 0, 0, 0, 0, 0, 0, 0, 0);
 	}
 	uint32_t values[] = {g.blank_cursor};
 	xcb_change_window_attributes(g.connection, g.window, XCB_CW_CURSOR, values);
@@ -545,7 +564,7 @@ void os_cursor_release_window() {
 }
 void os_cursor_lock() {
 	var& g = gfx_st;
-	g.moused_saved_pos = {g.input.mouse_current.x, g.input.mouse_current.y};
+	g.moused_saved_pos = {g.cur_mouse.x, g.cur_mouse.y};
 	os_cursor_hide();
 	os_mouse_set_pos({i32(g.win_width/2), i32(g.win_height/2)});
 	os_cursor_confine_window();
@@ -556,35 +575,35 @@ void os_cursor_unlock() {
 	os_cursor_show();
 	os_cursor_release_window();
 }
-
-////////////////////////////////////////////////////////////////////////
-// Input
-Slice<OS_InputEvent> os_get_input_events()       { return slice(gfx_st.input_events); }
-
-b32 os_key_down(Key key)                         { return gfx_st.input.keyboard_current.keys[key] == true; }
-b32 os_key_up(Key key)                           { return gfx_st.input.keyboard_current.keys[key] == false; }
-b32 os_key_was_down(Key key)                     { return gfx_st.input.keyboard_previous.keys[key] == true; }
-b32 os_key_was_up(Key key)                       { return gfx_st.input.keyboard_previous.keys[key] == false; }
-b32 os_key_pressed(Key key)                      { return os_key_down(key) && os_key_was_up(key); }
-b32 os_key_released(Key key)                     { return os_key_up(key) && os_key_was_down(key); }
-
-OS_Modifiers os_key_modifiers() { return gfx_st.modifiers; }
-
-b32 os_mouse_is_button_down(MouseButton button)     { return gfx_st.input.mouse_current.buttons[button] == true; }
-b32 os_mouse_is_button_up(MouseButton button)       { return gfx_st.input.mouse_current.buttons[button] == false; }
-b32 os_mouse_was_button_down(MouseButton button)    { return gfx_st.input.mouse_previous.buttons[button] == true; }
-b32 os_mouse_was_button_up(MouseButton button)      { return gfx_st.input.mouse_previous.buttons[button] == false; }
-b32 os_mouse_is_button_pressed(MouseButton button)  { return os_mouse_is_button_down(button) && os_mouse_was_button_up(button); }
-b32 os_mouse_is_button_released(MouseButton button) { return os_mouse_is_button_up(button) && os_mouse_was_button_down(button); }
-V2  os_mouse_pos()                              				{ return {gfx_st.input.mouse_current.x, gfx_st.input.mouse_current.y}; }
-f32 os_mouse_wheel()                            				{ return gfx_st.input.wheel; }
-f32 os_mouse_wheel_horizontal()                 				{ return gfx_st.input.wheel_horizontal; }
-V2  os_mouse_dt()                            							{ return {f32(gfx_st.input.mouse_x_delta), f32(gfx_st.input.mouse_y_delta)}; }
 void os_mouse_set_pos(V2i pos) {
 	var& g = gfx_st;
 	xcb_warp_pointer(g.connection, XCB_NONE, g.window, 0, 0, 0, 0, pos.x, pos.y);
 	xcb_flush(g.connection);
 }
+
+////////////////////////////////////////////////////////////////////////
+// Input
+Slice<OS_InputEvent> os_get_input_events() { return slice(gfx_st.input_events); }
+u64* os_get_keys() { return gfx_st.cur_keys.words; }
+OS_Modifiers os_key_modifiers() { return gfx_st.modifiers; }
+
+b32 os_key_down(Key key)                         { return bit_array_get(gfx_st.cur_keys, key) == true; }
+b32 os_key_up(Key key)                           { return bit_array_get(gfx_st.cur_keys, key) == false; }
+b32 os_key_was_down(Key key)                     { return bit_array_get(gfx_st.prev_keys, key) == true; }
+b32 os_key_was_up(Key key)                       { return bit_array_get(gfx_st.prev_keys, key) == false; }
+b32 os_key_pressed(Key key)                      { return os_key_down(key) && os_key_was_up(key); }
+b32 os_key_released(Key key)                     { return os_key_up(key) && os_key_was_down(key); }
+
+b32 os_mouse_is_button_down(MouseButton button)     { return gfx_st.cur_mouse.buttons[button] == true; }
+b32 os_mouse_is_button_up(MouseButton button)       { return gfx_st.cur_mouse.buttons[button] == false; }
+b32 os_mouse_was_button_down(MouseButton button)    { return gfx_st.prev_mouse.buttons[button] == true; }
+b32 os_mouse_was_button_up(MouseButton button)      { return gfx_st.prev_mouse.buttons[button] == false; }
+b32 os_mouse_is_button_pressed(MouseButton button)  { return os_mouse_is_button_down(button) && os_mouse_was_button_up(button); }
+b32 os_mouse_is_button_released(MouseButton button) { return os_mouse_is_button_up(button) && os_mouse_was_button_down(button); }
+V2  os_mouse_pos()                              				{ return {gfx_st.cur_mouse.x, gfx_st.cur_mouse.y}; }
+f32 os_mouse_wheel()                            				{ return gfx_st.wheel; }
+f32 os_mouse_wheel_horizontal()                 				{ return gfx_st.wheel_horizontal; }
+V2  os_mouse_dt()                            							{ return {f32(gfx_st.mouse_x_delta), f32(gfx_st.mouse_y_delta)}; }
 
 const char* imgui_platform_get_clipboard_text(struct ImGuiContext* ctx) {
 	Scratch scratch;

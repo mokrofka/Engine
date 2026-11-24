@@ -2565,6 +2565,12 @@ f32 ease_bounce_in_out(f32 t) {
 	}
 }
 
+b32 time_on_interval(f64 time, f32 delta, f32 interval, f32 offset) {
+	u32 last = (time - offset - delta) / interval;
+	u32 next = (time - offset) / interval;
+	return last < next;
+}
+
 ////////////////////////////////////////////////////////////////////////
 // Mem track
 #if MEM_TRACK

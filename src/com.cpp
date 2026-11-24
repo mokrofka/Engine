@@ -1024,12 +1024,10 @@ void r_end() {
 		// };
 		// vk_push_constants({drawcall_count++});
 		// gfx_draw(0, 3);
-#if BUILD_DEV
 		ImGui::Render();
 		ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), st->gfx.render_cmds[st->gfx.cur_frame_idx]);
 		ImGui::UpdatePlatformWindows();
 		ImGui::RenderPlatformWindowsDefault();
-#endif
 	}
 	gfx_end_pass();
 	GfxEndBlock();
@@ -1247,7 +1245,6 @@ void draw_text(FontId font, V2 pos, String str, u32 color, u32 font_height) {
 
 ////////////////////////////////////////////////////////////////////////
 // @Dear imgui
-#if BUILD_DEV
 
 ImGuiKey imgui_keycode_translate(Key key) {
 	switch(key) {
@@ -1276,7 +1273,7 @@ ImGuiKey imgui_keycode_translate(Key key) {
 
 		case Key_LShift:      return ImGuiKey_LeftShift;
 		case Key_RShift:      return ImGuiKey_RightShift;
-		case Key_LControl:    return ImGuiKey_LeftCtrl;
+		case Key_LCtrl:    return ImGuiKey_LeftCtrl;
 		case Key_RControl:    return ImGuiKey_RightCtrl;
 		case Key_LAlt:        return ImGuiKey_LeftAlt;
 		case Key_RAlt:        return ImGuiKey_RightAlt;
@@ -1361,34 +1358,18 @@ u32 imgui_mouse_button_translate(MouseButton button) {
 	}
 }
 
-OS_InputEvent last_key_event;
-Timer _timer_type_repeat_delay = {.interval = 1.0f/6};
-
 void imgui_impl_new_frame() {
-	ImGuiIO& io = ImGui::GetIO();
+	var& io = ImGui::GetIO();
 	io.DeltaTime = time_dt;
 	io.DisplaySize = os_win_sizef();
 	Slice<OS_InputEvent> events = os_get_input_events();
-	if(last_key_event.is_pressed) {
-		_timer_type_repeat_delay.acc += time_dt;
-		if(_timer_type_repeat_delay.acc >= _timer_type_repeat_delay.interval) {
-			if(time_on_interval(1.0/20)) {
-				io.AddInputCharacter(os_key_to_character(last_key_event.key, last_key_event.modifier));
-			}
-		}
-	}
 	for(var event : events) switch(event.type) {
+		case OS_EventType_Text: {
+			io.AddInputCharacter(event.codepoint);
+		}break;
 		case OS_EventType_Key: {
-			if(event.key < Key_COUNT && event.key != Key_Super) {
-				last_key_event = event;
-				_timer_type_repeat_delay.acc = 0;
-			}
 			ImGuiKey key = imgui_keycode_translate(event.key);
 			io.AddKeyEvent(key, event.is_pressed);
-			// Info("%u %u", event.key, event.is_pressed);
-			if(event.is_pressed) {
-				io.AddInputCharacter(os_key_to_character(event.key, event.modifier));
-			}
 		}break;
 		case OS_EventType_MouseButton: {
 			io.AddMouseButtonEvent(imgui_mouse_button_translate(event.mouse_button), event.is_pressed);
@@ -1400,24 +1381,10 @@ void imgui_impl_new_frame() {
 			io.AddMouseWheelEvent(0, event.scroll);
 		}break;
 		case OS_EventType_Modifier: {
-			if(flag_has(event.modifier, OS_Modifier_Shift)) {
-				io.AddKeyEvent(ImGuiMod_Shift, true);
-				// Info("mod shift true");
-			} else {
-				io.AddKeyEvent(ImGuiMod_Shift, false);
-				// Info("mod shift false");
-			}
-			if(flag_has(event.modifier, OS_Modifier_Alt)) {
-				io.AddKeyEvent(ImGuiMod_Alt, true);
-			} else {
-				io.AddKeyEvent(ImGuiMod_Alt, false);
-			}
-			if(flag_has(event.modifier, OS_Modifier_Ctrl)) {
-				io.AddKeyEvent(ImGuiMod_Ctrl, true);
-			} else {
-				io.AddKeyEvent(ImGuiMod_Ctrl, false);
-			}break;
-		}
+			io.AddKeyEvent(ImGuiMod_Shift, flag_has(event.modifier, OS_Modifier_Shift));
+			io.AddKeyEvent(ImGuiMod_Alt, flag_has(event.modifier, OS_Modifier_Alt));
+			io.AddKeyEvent(ImGuiMod_Ctrl, flag_has(event.modifier, OS_Modifier_Ctrl));
+		}break;
 	}
 	ImGui::NewFrame();
 }
@@ -1525,8 +1492,6 @@ b32 imgui_color_edit(String label, u32* col, ImGuiColorEditFlags flags) {
 	return res;
 }
 
-#endif
-
 void window_toggle(WindowDef& w) {
 	if (!w.open)         { w.open = true; w.focus_next = true; }
 	else if (!w.focused) { w.focus_next = true; }
@@ -1570,6 +1535,7 @@ void main_menu_bar() {
 		if(ImGui::MenuItem("Hide all", "Ctrl+Shift+H")) {
 			for(var& w : g.windows) w.open = false;
 		}
+		ImGui::Text("game input %s", g.game_input ? "on" : "off");
 	}
 }
 
@@ -2226,11 +2192,6 @@ void test() {
 }
 
 f64 tsc_to_ms(u64 tsc) { return (f64)tsc/cpu_frequency*1000; }
-b32 time_on_interval(f64 time, f32 delta, f32 interval, f32 offset) {
-	u32 last = (time - offset - delta) / interval;
-	u32 next = (time - offset) / interval;
-	return last < next;
-}
 u32 time_on_interval_steps(f64 time, f32 delta, f32 interval, f32 offset) {
 	u32 last = (time - offset - delta) / interval;
 	u32 next = (time - offset) / interval;
@@ -2253,9 +2214,7 @@ f64 time_saw_wave(f64 time, f32 interval, f32 offset) {
 	f64 t = (time - offset) / interval;
 	return t - Floor(t);
 }
-f32 time_sine_wave(f64 time, f32 period) {
-	return Sin(time / period * 2.0f * PI);
-}
+f32 time_sine_wave(f64 time, f32 period) { return Sin(time / period * Tau); }
 f32 time_smooth_wave(f64 time, f32 period) {
 	f32 p = time_saw_wave(time, period, 0);
 	return 0.5f - 0.5f * Cos(p * 2.0f * PI);
@@ -2264,19 +2223,11 @@ f32 time_triangle_wave(f64 time, f32 period) {
 	f32 p = time_saw_wave(time, period, 0);
 	return (1.0f - Abs(2.0f * p - 1.0f));
 }
-b32 time_pulse_wave(f64 time, f32 period, f32 duration, f32 offset) {
-	return mod_trunc(time - offset, period) < duration;
-}
-u32 time_frame(f64 time, f32 frame_duration, u32 frame_count) {
-	return u32(time / frame_duration) % frame_count;
-}
+b32 time_pulse_wave(f64 time, f32 period, f32 duration, f32 offset) { return mod_trunc(time - offset, period) < duration; }
+u32 time_frame(f64 time, f32 frame_duration, u32 frame_count) 						{ return u32(time / frame_duration) % frame_count; }
 
-b32 time_elapsed(f64 time, f32 start, f32 duration) { 
-	return time > start && start + duration > time;
-}
-b32 time_between(f64 time, f32 start, f32 end) {
-	return rng1_contains({start, end}, time);
-}
+b32 time_elapsed(f64 time, f32 start, f32 duration) { return time > start && start + duration > time; }
+b32 time_between(f64 time, f32 start, f32 end) 					{ return rng1_contains({start, end}, time); }
 
 b32 time_on_interval(f32 interval, f32 offset)         { return time_on_interval(time_now, time_dt, interval, offset); }
 b32 time_on_between_interval(f32 interval, f32 offset) { return time_on_between_interval(time_now, interval, offset); }
@@ -2311,7 +2262,6 @@ void debug_window_toggle_fullscreen(DebugWindow& win) {
 	win.toggle_fullscreen = 1;
 }
 
-#if BUILD_DEV
 void dev_init() {
 	var& g = *st;
 	g.prof_win = {
@@ -2363,14 +2313,15 @@ void dev_update() {
 	if(os_key_pressed(Key_F2)) g.imgui_demo_open = !g.imgui_demo_open;
 	if(os_key_pressed(Key_F3)) g.game_win.open = !g.game_win.open;
 
-
-	// ImGuiBeginMainMenuBar() {
-	// 	ImGuiBeginMenu("File") {
-	// 		if(ImGui::MenuItem("some")) {
-
-	// 		}
-	// 	}
-	// }
+	var& io = ImGui::GetIO();
+	if(io.WantCaptureKeyboard) {
+		g.game_input = false;
+		if(os_key_down(Key_Ctrl) && os_key_pressed(Key_Space)) ImGui::SetWindowFocus(null);
+	} else g.game_input = true;
+	windows_hotkeys();
+	main_menu_bar();
+	window_palette();
+	windows_draw_all();
 
 	///////////////////////////////////
 	// Game
@@ -3017,7 +2968,6 @@ void dev_update() {
 		}
 	}
 }
-#endif
 
 MeshDesc load_obj(Allocator arena, String name) {
 	Scratch scratch(arena);
@@ -3822,7 +3772,7 @@ void camera_pan2(Camera2& camera, V2 screen_delta) {
 void camera_zoom_and_pan(Camera2& c, V2 screen_center, b32 linear) {
 	f32 wheel = os_mouse_wheel();
 	if(wheel) {
-		if(os_key_down(Key_LControl)) {
+		if(os_key_down(Key_LCtrl)) {
 			if(!linear) {
 				camera_zoom_at_pow_clamp(c, os_mouse_pos(), screen_center, wheel > 0 ? 1.3f : 1 / 1.3f);
 			} else {
@@ -4267,9 +4217,7 @@ if(data->ctx == null) {
 			time_dt = f64(now_ns - prev_ns) / Billion(1);
 			time_now += time_dt;
 			prev_ns = now_ns;
-#if BUILD_DEV
 			imgui_impl_new_frame();
-#endif
 			update_game();
 			r_end();
 			watch_update();
@@ -4307,6 +4255,13 @@ if(data->ctx == null) {
 //   }
 //   return true;
 // };
+
+b32 input_key_down(Key key)     { return bit_array_get(st->prev_input, key) == true; }
+b32 input_key_up(Key key)       { return bit_array_get(st->prev_input, key) == false; }
+b32 input_key_was_down(Key key) { return bit_array_get(st->cur_input, key) == true; }
+b32 input_key_was_up(Key key)   { return bit_array_get(st->cur_input, key) == false; }
+b32 input_key_pressed(Key key)  { return input_key_down(key) && input_key_was_up(key); }
+b32 input_key_released(Key key) { return input_key_up(key) && input_key_was_down(key); }
 
 ThingId make_thing(ThingDesc desc) {
 	var& g = *st;
@@ -4670,19 +4625,15 @@ void update_game() {
 	ProfFunc;
 	Scratch scratch;
 	var& g = *st;
-#if BUILD_DEV
-	// dev_update();
-	
-	windows_hotkeys();
-	main_menu_bar();
-	window_palette();
-	windows_draw_all();
-#endif
+	if(g.game_input) {
+		MemCopy(&g.cur_input, os_get_keys(), 32);
+		MemCopy(&g.prev_input, &g.cur_input, 32);
+	}
+	dev_update();
 
 	array_clear(g.runtime_bones);
 	array_push_elems(g.runtime_bones, slice(g.bones));
 	update_animation(g.anim, {slice(g.runtime_bones)}, frac(time_now));
-	// return;
 
 	// Test jobs
 	#if 0
@@ -4725,7 +4676,7 @@ void update_game() {
 		select_obj();
 	}
 	
-	LoopOff(i, 1, MaxThings) {
+	Loop(i, MaxThings) {
 		var& t = g.things.pool.data[i];
 		if(!t.active) continue;
 		t.pos += t.vel * time_dt;
@@ -4734,92 +4685,78 @@ void update_game() {
 	for(u32 i = 0; i < g.persistent_lines.count; i += 2) {
 		draw_line(g.persistent_lines[i], g.persistent_lines[i+1], ColorWhite);
 	}
-
+	
 	///////////////////////////////////
 	// Camera
 	{
-		if(os_key_pressed(Key_LAlt) && os_key_pressed(Key_P)) {
+		if(input_key_down(Key_LAlt) && os_key_pressed(Key_P)) {
 			g.game_input = !g.game_input;
 		}
-		if(os_key_pressed(Key_LAlt)) {
-			Info("alt");
-			if(os_key_pressed(Key_L)) {
-				Info("p");
-			}
+		f32 rotation_speed = 180.0f * time_dt;
+		if(input_key_down(Key_A)) {
+			g.cam.yaw += rotation_speed;
 		}
-		if(os_key_pressed(Key_L)) {
-			Info("alt");
-			if(os_key_pressed(Key_LAlt)) {
-				Info("p");
-			}
+		if(input_key_down(Key_D)) {
+			g.cam.yaw -= rotation_speed;
 		}
-		if(g.game_input) {
-			f32 rotation_speed = 180.0f * time_dt;
-			if(os_key_down(Key_A)) {
-				g.cam.yaw += rotation_speed;
-			}
-			if(os_key_down(Key_D)) {
-				g.cam.yaw -= rotation_speed;
-			}
-			if(os_key_down(Key_R)) {
-				g.cam.pitch += rotation_speed;
-			}
-			if(os_key_down(Key_F)) {
-				g.cam.pitch -= rotation_speed;
-			}
-			if(g.cam.fps) {
-				f32 rot_speed = 10;
-				g.cam.pitch -= os_mouse_dt().y * time_dt * rot_speed;
-				g.cam.yaw -= os_mouse_dt().x * time_dt * rot_speed;
-			}
-			f32 speed = 1;
-			V3 mov = {};
-			if(os_key_down(Key_W)) {
-				mov += m4x4_view_forward(g.view);
-			}
-			if(os_key_down(Key_S)) {
-				mov += m4x4_view_backward(g.view);
-			}
-			if(os_key_down(Key_Q)) {
-				mov += m4x4_view_left(g.view);
-			}
-			if(os_key_down(Key_E)) {
-				mov += m4x4_view_right(g.view);
-			}
-			if(os_key_down(Key_Space)) {
-				mov.y += 1.0f;
-			}
-			if(os_key_down(Key_X)) {
-				mov.y -= 1.0f;
-			}
-			if(os_key_down(Key_Shift)) {
-				speed *= 10;
-			}
-			if(os_key_down(Key_LAlt)) {
-				speed *= 0.1;
-			}
-			mov *= g.cam.accel * speed;
-			f32 dt = time_dt;
+		if(input_key_down(Key_R)) {
+			g.cam.pitch += rotation_speed;
+		}
+		if(input_key_down(Key_F)) {
+			g.cam.pitch -= rotation_speed;
+		}
+		if(g.cam.fps) {
+			f32 rot_speed = 10;
+			g.cam.pitch -= os_mouse_dt().y * time_dt * rot_speed;
+			g.cam.yaw -= os_mouse_dt().x * time_dt * rot_speed;
+		}
+		f32 speed = 1;
+		V3 mov = {};
+		if(input_key_down(Key_W)) {
+			mov += m4x4_view_forward(g.view);
+		}
+		if(input_key_down(Key_S)) {
+			mov += m4x4_view_backward(g.view);
+		}
+		if(input_key_down(Key_Q)) {
+			mov += m4x4_view_left(g.view);
+		}
+		if(input_key_down(Key_E)) {
+			mov += m4x4_view_right(g.view);
+		}
+		if(input_key_down(Key_Space)) {
+			mov.y += 1.0f;
+		}
+		if(input_key_down(Key_X)) {
+			mov.y -= 1.0f;
+		}
+		if(input_key_down(Key_Shift)) {
+			speed *= 10;
+		}
+		if(input_key_down(Key_LAlt)) {
+			speed *= 0.1;
+		}
+		mov *= g.cam.accel * speed;
+		f32 dt = time_dt;
 
-			g.cam.vel += mov * dt;
-			g.cam.pos += g.cam.vel * dt;
-			g.cam.vel -= g.cam.vel * g.cam.vel_friction * dt;
-			V4 yaw = quat_axis_angle(v3_up, deg2rad(g.cam.yaw+180));
-			V4 pitch = quat_axis_angle(v3_right, deg2rad(g.cam.pitch));
-			V4 quat = quat_mul(yaw, pitch);
-			g.cam.dir = quat_back(quat);
-			g.view = m4x4_look_at(g.cam.pos, g.cam.pos + g.cam.dir, quat_up(quat));
-			g.proj = m4x4_perspective(deg2rad(g.cam.fov), f32(os_win_width()) / os_win_height(), 0.1f, 5000.0f);
-			g.view_proj = g.proj * g.view;
-			g.inv_view = m4x4_look_at_inverse(g.cam.pos, g.cam.pos + g.cam.dir);
-			g.inv_proj = m4x4_perspective_inverse(deg2rad(g.cam.fov), f32(os_win_width()) / os_win_height(), 0.1f, 1000.0f);
-			g.inv_view_proj = g.inv_view * g.inv_proj;
+		g.cam.vel += mov * dt;
+		g.cam.pos += g.cam.vel * dt;
+		g.cam.vel -= g.cam.vel * g.cam.vel_friction * dt;
+		V4 yaw = quat_axis_angle(v3_up, deg2rad(g.cam.yaw+180));
+		V4 pitch = quat_axis_angle(v3_right, deg2rad(g.cam.pitch));
+		V4 quat = quat_mul(yaw, pitch);
+		g.cam.dir = quat_back(quat);
+		g.view = m4x4_look_at(g.cam.pos, g.cam.pos + g.cam.dir, quat_up(quat));
+		g.proj = m4x4_perspective(deg2rad(g.cam.fov), f32(os_win_width()) / os_win_height(), 0.1f, 5000.0f);
+		g.view_proj = g.proj * g.view;
+		g.inv_view = m4x4_look_at_inverse(g.cam.pos, g.cam.pos + g.cam.dir);
+		g.inv_proj = m4x4_perspective_inverse(deg2rad(g.cam.fov), f32(os_win_width()) / os_win_height(), 0.1f, 1000.0f);
+		g.inv_view_proj = g.inv_view * g.inv_proj;
 
-			// f32 ratio = f32(os_win_width()) / os_win_height();
-			// f32 height = 40;
-			// f32 width = height * ratio;
-			// projection = m4x4_orthographic(-width,width,-height,height,0.1f,1000);
-		}
+		// f32 ratio = f32(os_win_width()) / os_win_height();
+		// f32 height = 40;
+		// f32 width = height * ratio;
+		// projection = m4x4_orthographic(-width,width,-height,height,0.1f,1000);
 	}
 
 	// XYZ Axis at center

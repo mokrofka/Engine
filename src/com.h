@@ -713,6 +713,8 @@ struct GlobalState {
 		b32 fps;
 	} cam;
 	b32 game_input;
+	BitArray<256> prev_input;
+	BitArray<256> cur_input;
 
 	u32 things_count;
 	PoolGen<Thing, MaxThings, ThingId> things;
@@ -861,7 +863,6 @@ u32 fuzzy_score(String q, String s);
 
 void test();
 f64 tsc_to_ms(u64 tsc);
-b32 time_on_interval(f64 time, f32 delta, f32 interval, f32 offset);
 u32 time_on_interval_steps(f64 time, f32 delta, f32 interval, f32 offset);
 f64 time_next_interval(f64 time, f32 interval, f32 offset);
 f64 time_prev_interval(f64 time, f32 interval, f32 offset);
@@ -886,10 +887,8 @@ f64 time_until(f64 timestamp);
 void debug_window_apply_state(DebugWindow& win);
 void debug_window_track_state(DebugWindow& win);
 void debug_window_toggle_fullscreen(DebugWindow& win);
-#if BUILD_DEV
 void dev_init();
 void dev_update();
-#endif
 
 MeshDesc load_obj(Allocator arena, String name);
 GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb);
@@ -963,7 +962,12 @@ void dumb_struct_load(Slice<MemberDefinition> members, void* ptr, Parser* parser
 void init();
 shared_function void com(HotReloadData* data);
 
-MeshDesc generate_grid(Allocator arena, u32 size, f32 step);
+b32 input_key_down(Key key);
+b32 input_key_up(Key key);
+b32 input_key_was_down(Key key);
+b32 input_key_was_up(Key key);
+b32 input_key_pressed(Key key);
+b32 input_key_released(Key key);
 
 ThingId make_thing(ThingDesc desc);
 void destroy_thing(ThingId id);

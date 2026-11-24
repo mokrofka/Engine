@@ -469,10 +469,11 @@ template<i32 N> struct BitArray {
 	static constexpr u64 bit_count = N * 64;
 };
 
-template<i32 N> void bit_array_set(BitArray<N>& bits, u64 idx)   { bits.words[idx >> 6] |=   u64(1)<<(idx & 63); }
-template<i32 N> void bit_array_clear(BitArray<N>& bits, u64 idx) { bits.words[idx >> 6] &= ~(u64(1)<<(idx & 63)); }
-template<i32 N> b32 bit_array_get(BitArray<N>& bits, u64 idx)    { return (bits.words[idx >> 6] >> (idx & 63))&1; }
-template<i32 N> u64 bit_array_word_count(BitArray<N>& bits)      { return (bits.bit_count + 63) / 64; }
+template<i32 N> void bit_array_set(BitArray<N>& bits, u64 idx)   									{ bits.words[idx >> 6] |= u64(1)<<(idx & 63); }
+template<i32 N> void bit_array_set(BitArray<N>& bits, u64 idx, b32 value) { u64 mask = u64(1) << (idx & 63); bits.words[idx >> 6] = (bits.words[idx >> 6] & ~mask) | (u64(value) * mask); }
+template<i32 N> void bit_array_clear(BitArray<N>& bits, u64 idx) 									{ bits.words[idx >> 6] &= ~(u64(1)<<(idx & 63)); }
+template<i32 N> b32 bit_array_get(BitArray<N>& bits, u64 idx)    									{ return (bits.words[idx >> 6] >> (idx & 63))&1; }
+template<i32 N> u64 bit_array_word_count(BitArray<N>& bits)      									{ return (bits.bit_count + 63) / 64; }
 
 struct RingBuffer {
 	u8* base;
@@ -1427,6 +1428,10 @@ f32 ease_back_in_out(f32 t);
 f32 ease_bounce_in(f32 t);
 f32 ease_bounce_out(f32 t);
 f32 ease_bounce_in_out(f32 t);
+
+////////////////////////////////////////////////////////////////////////
+// Time
+b32 time_on_interval(f64 time, f32 delta, f32 interval, f32 offset);
 
 ////////////////////////////////////////////////////////////////////////
 // @Mem
@@ -2833,8 +2838,8 @@ enum Key {
 	Key_LShift,
 	Key_Shift = Key_LShift,
 	Key_RShift,
-	Key_LControl,
-	Key_Ctrl = Key_LControl,
+	Key_LCtrl,
+	Key_Ctrl = Key_LCtrl,
 	Key_RControl,
 	Key_LAlt,
 	Key_Alt = Key_LAlt,
@@ -2954,6 +2959,7 @@ enum OS_EventKind {
 	OS_EventType_MouseMove,
 	OS_EventType_Scroll,
 	OS_EventType_Modifier,
+	OS_EventType_Text,
 };
 
 struct OS_InputEvent {
@@ -2965,6 +2971,7 @@ struct OS_InputEvent {
 	OS_Modifiers modifier;
 	f32 x, y;
 	f32 scroll;
+	u32 codepoint;
 };
 
 u8 os_key_to_character(Key key, OS_Modifiers modifiers);
@@ -2996,10 +3003,13 @@ void os_cursor_confine_window();
 void os_cursor_release_window();
 void os_cursor_lock();
 void os_cursor_unlock();
+void os_mouse_set_pos(V2i pos); // works only when cursor is hidden
 
 ////////////////////////////////////////////////////////////////////////
 // Input
 Slice<OS_InputEvent> os_get_input_events();
+u64* os_get_keys();
+OS_Modifiers os_key_modifiers();
 
 b32 os_key_down(Key key);
 b32 os_key_up(Key key);
@@ -3007,8 +3017,6 @@ b32 os_key_was_down(Key key);
 b32 os_key_was_up(Key key);
 b32 os_key_pressed(Key key);
 b32 os_key_released(Key key);
-
-OS_Modifiers os_key_modifiers();
 
 b32 os_mouse_is_button_down(MouseButton button);
 b32 os_mouse_is_button_up(MouseButton button);
@@ -3020,7 +3028,6 @@ V2  os_mouse_pos();
 f32 os_mouse_wheel();
 f32 os_mouse_wheel_horizontal();
 V2  os_mouse_dt();
-void os_mouse_set_pos(V2i pos); // works only when cursor is hidden
 
 const char* imgui_platform_get_clipboard_text(struct ImGuiContext* ctx);
 void imgui_platform_set_clipboard_text(struct ImGuiContext* ctx, const char* text);
