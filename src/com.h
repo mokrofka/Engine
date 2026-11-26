@@ -25,7 +25,7 @@
 
 namespace ImGui {IMGUI_API const char*   GetKeyChordName(ImGuiKeyChord key_chord);}
 
-#define ImGuiBegin(str, ...) 						 DeferLoop(ImGui::Begin(str, null, ##__VA_ARGS__), ImGui::End())
+#define ImGuiBegin(str, ...) 						 DeferLoop(ImGui::Begin(str, ##__VA_ARGS__), ImGui::End())
 #define ImGuiBeginChild(str, ...) 		DeferLoop(ImGui::BeginChild(str, ##__VA_ARGS__), ImGui::EndChild())
 #define ImGuiBeginGroup()											DeferLoop(ImGui::BeginGroup(), ImGui::EndGroup())
 #define ImGuiBeginToolTip()									DeferLoopIf(ImGui::BeginTooltip(), ImGui::EndTooltip())
@@ -855,6 +855,7 @@ void imgui_init();
 void imgui_image(TextureId id, V2 pos);
 void imgui_draw_rect(ImDrawList* draw, Rng2 rect, u32 col, f32 rounding = 0, ImDrawFlags flags = 0, f32 thickness = 1);
 void imgui_draw_rect_filled(ImDrawList* draw, Rng2 rect, u32 col, f32 rounding = 0, ImDrawFlags flags = 0);
+void imgui_draw_rect_filled_multi_color(ImDrawList* draw, Rng2 rect, u32 col_upr_left, u32 col_upr_right, u32 col_bot_right, u32 col_bot_left);
 void imgui_draw_line(ImDrawList* draw, V2 p0, V2 p1, u32 col, f32 thickness = 1);
 void imgui_draw_text(ImDrawList* draw, V2 pos, u32 col, String fmt, ...);
 void imgui_draw_text(ImDrawList* draw, f32 font_size, V2 pos, u32 col, String fmt, ...);
@@ -864,28 +865,6 @@ b32 imgui_color_edit(String label, u32* col, ImGuiColorEditFlags flags = 0);
 u32 fuzzy_score(String q, String s);
 
 void test();
-f64 tsc_to_ms(u64 tsc);
-u32 time_on_interval_steps(f64 time, f32 delta, f32 interval, f32 offset);
-f64 time_next_interval(f64 time, f32 interval, f32 offset);
-f64 time_prev_interval(f64 time, f32 interval, f32 offset);
-b32 time_on_time(f64 time, f64 timestamp, f64 dt);
-b32 time_on_between_interval(f64 time, f32 interval, f32 offset);
-f32 time_percent(f64 time, f64 start, f64 duration);
-f32 time_lerp_delta(f32 current, f32 target, f32 rate, f32 delta);
-b32 time_on_frame_interval(u32 frame, u32 n, u32 offset);
-f64 time_saw_wave(f64 time, f32 interval, f32 offset);
-f32 time_sine_wave(f64 time, f32 period);
-f32 time_smooth_wave(f64 time, f32 period);
-f32 time_triangle_wave(f64 time, f32 period);
-b32 time_pulse_wave(f64 time, f32 period, f32 duration, f32 offset);
-u32 time_frame(f64 time, f32 frame_duration, u32 frame_count);
-b32 time_elapsed(f64 time, f32 start, f32 duration);
-b32 time_between(f64 time, f32 start, f32 end);
-b32 time_on_interval(f32 interval, f32 offset = 0);
-b32 time_on_between_interval(f32 interval, f32 offset = 0);
-f64 time_since(f64 timestamp);
-f64 time_until(f64 timestamp);
-
 void debug_window_apply_state(DebugWindow& win);
 void debug_window_track_state(DebugWindow& win);
 void debug_window_toggle_fullscreen(DebugWindow& win);

@@ -226,15 +226,15 @@ u32 prev_pow2(u32 x);
 #define _DefIfSet(val, expr, def) if(expr) val = def
 #define MakeId(T) struct T {u32 idx : 24; u32 gen : 8;}
 #define For 																						for(;;)
-#define Loop(it, c)          					for(i32 it = 0; it < c; ++it)
+#define Loop(it, c)          					for(i32 it = 0; it < c; it++)
 #define LoopNoInc(it, c)          for(i32 it = 0; it < c;)
 #define LoopReverse(it, c)    				for(i32 it = (c) - 1; it >= 0; --it)
-#define LoopOff(it, li, hi)       for(i32 it = (li); it < (hi); ++it)
+#define LoopOff(it, li, hi)       for(i32 it = (li); it < (hi); it++)
 #define LoopArray(it, array)        Loop(it, ArrayCount(array))
 #define LoopArrayReverse(it, array) LoopReverse(it, ArrayCount(array))
 #define LoopEnum(it, type)        for(type it = (type)0; it < type##_COUNT; it = (type)(it+1))
 #define LoopEnumNonZero(it, type) for(type it = (type)1; it < type##_COUNT; it = (type)(it+1))
-#define LoopRange(it, range)      for(i32 it = (range).min; it < (range).max; ++it)
+#define LoopRange(it, range)      for(i32 it = (range).min; it < (range).max; it++)
 #define LoopNode(it, first)       for(var* it = first; it != 0; it = it->next)
 #define LoopNodeReverse(it, last) for(var* it = last; it != 0; it = it->prev)
 #define LoopHNode(it, first, arr) for(var it = first; it.idx != 0; it = (arr)[it.idx].next)
@@ -421,6 +421,7 @@ template <typename F> _Defer<F> operator+(_DeferDummy, F f) { return {f}; }
 
 u64 cpu_now();
 void cpu_find_frequency();
+f64 ms_from_tsc(u64 tsc);
 
 // @Configuration
 #define MEM_GUARD 1
@@ -845,8 +846,8 @@ f32 round_floor(f32 x);
 f32 round_floor_to(f32 x, f32 step);
 
 f64 mod_trunc(f64 x, f64 m);
-NO_DEBUG f32 frac(f32 x);
-f32 frac_to(f32 x, f32 step);
+NO_DEBUG f32 fract(f32 x);
+f32 fract_to(f32 x, f32 step);
 
 u8    pack_unorm8(f32 v);
 i8    pack_snorm8(f32 v);
@@ -1431,7 +1432,43 @@ f32 ease_bounce_in_out(f32 t);
 
 ////////////////////////////////////////////////////////////////////////
 // Time
-b32 time_on_interval(f64 time, f32 delta, f32 interval, f32 offset);
+
+i32 time_cycle(f32 t, f32 period, f32 offset = 0);
+f32 time_phase(f32 t, f32 period, f32 offset = 0);
+f32 time_cycle_time(f32 t, f32 period, f32 offset = 0);
+
+f32 time_cycle_start(u32 cycle, f32 period, f32 offset = 0);
+f32 time_prev_boundary(f32 t, f32 period, f32 offset = 0);
+f32 time_next_boundary(f32 t, f32 period, f32 offset = 0);
+f32 time_since_boundary(f32 t, f32 period, f32 offset = 0);
+f32 time_until_boundary(f32 t, f32 period, f32 offset = 0);
+
+u32 time_ticks(f32 t, f32 dt, f32 period, f32 offset = 0);
+b32 time_tick (f32 t, f32 dt, f32 period, f32 offset = 0);
+
+b32 time_crossed(f32 t, f32 dt, f32 timestamp);
+
+f32 time_progress  (f32 t, f32 start, f32 duration);
+f32 time_progress01(f32 t, f32 start, f32 duration);
+f32 time_progress_staggered(f32 t, f32 start, f32 duration, i32 index, f32 stagger);
+
+f32 wave_triangle(f32 phase);
+f32 wave_smooth  (f32 phase);
+f32 wave_sine    (f32 phase);
+f32 wave_square  (f32 phase, f32 duty = 0.5f);
+
+f32 time_triangle(f32 t, f32 period, f32 offset = 0);
+f32 time_smooth  (f32 t, f32 period, f32 offset = 0);
+f32 time_sine    (f32 t, f32 period, f32 offset = 0);
+b32 time_square  (f32 t, f32 period, f32 duty = 0.5, f32 offset = 0);
+
+f32 time_ping_pong(f32 t, f32 duration, f32 offset = 0);
+b32 frame_every(u32 frame, u32 n, u32 offset = 0);
+
+u32 time_anim_frame(f32 t, f32 fps, u32 count, f32 start = 0);
+u32 time_anim_frame_once(f32 t, f32 fps, u32 count, f32 start = 0);
+
+b32 time_now_tick(f32 period);
 
 ////////////////////////////////////////////////////////////////////////
 // @Mem
@@ -2185,6 +2222,14 @@ template<typename T, i32 N> T queue_back(Queue<T, N>& q) {
 template<typename T, i32 N> T queue_front(Queue<T, N>& q) {
 	Assert(!queue_empty(q));
 	return q.data[(q.read) % q.cap];
+}
+template<typename T, i32 N> void queue_release(Queue<T, N>& q, u32 count) {
+	Assert(count <= queue_count(q));
+	q.read += count;
+}
+template<typename T, i32 N> void queue_release_to(Queue<T, N>& q, u32 pos) {
+	Assert(pos >= q.read && pos <= q.write);
+	q.read = pos;
 }
 
 template<typename T, i32 N> struct QueueSPSC {
@@ -2957,7 +3002,7 @@ enum OS_EventKind {
 	OS_EventType_Key,
 	OS_EventType_MouseButton,
 	OS_EventType_MouseMove,
-	OS_EventType_Scroll,
+	OS_EventType_Wheel,
 	OS_EventType_Modifier,
 	OS_EventType_Text,
 };
@@ -2970,7 +3015,6 @@ struct OS_InputEvent {
 	b32 is_pressed;
 	OS_Modifiers modifier;
 	f32 x, y;
-	f32 scroll;
 	u32 codepoint;
 };
 
@@ -3027,7 +3071,7 @@ b32 os_mouse_was_button_up(MouseButton button);
 b32 os_mouse_is_button_pressed(MouseButton button);
 b32 os_mouse_is_button_released(MouseButton button);
 V2  os_mouse_pos();
-f32 os_mouse_wheel();
+V2  os_mouse_wheel();
 f32 os_mouse_wheel_horizontal();
 V2  os_mouse_dt();
 
@@ -3136,57 +3180,42 @@ template<typename T, typename F> void thread_parallel_for(u32 chunk_size, Slice<
 
 ////////////////////////////////////////////////////////////////////////
 // @Profile
-const u32 ProfRecordHistoryNum = 30;
+const u32 ProfHistoryNum = 4;
+const u32 ProfEventsNum = 512;
 
-enum ProfType {
-	ProfType_Default,
-	ProfType_Sleep,
-	ProfType_Worker,
-	ProfType_Async,
-	// ProfType_Async1,
-	ProfType_COUNT,
-};
-
-struct ProfAnchor {
-	ProfType type : BitCount(ProfType_COUNT);
+struct ProfEvent {
 	u32 depth : 8;
 	u32 col : 24;
-	u64 tsc_elapsed_excl;
-	String label;
+	String name;
 	u64 tsc_start;
 	u64 tsc_end;
 };
 
 struct _ProfBlock {
-	u32 idx;
-	_ProfBlock(String label, ProfType type = ProfType_Default);
+	_ProfBlock(String label);
 	~_ProfBlock();
 };
 
-struct ProfFrameTime {
-	u64 tsc_start;
-	u64 tsc_end;
-};
-
-struct ProfFrame {
-	ProfFrameTime frame_time;
-	Slice<ProfAnchor> anchors;
+struct ProfTrack {
+	Queue<ProfEvent, ProfEventsNum> events;
+	u32 cur_write;
+	Array<Rng1u, ProfHistoryNum> events_ranges;
 };
 
 struct ProfState {
-	u32 stack_depth;
-	Array<ProfAnchor, 512> anchors;
-	Array<ProfAnchor, 512> recorded_anchors;
+	u32 main_stack_depth;
+	Array<u32, 32> main_stack_idx;
+	ProfTrack tracks[Thread_NumWorkers+1];
+	Array<Rng1u64, ProfHistoryNum> frames_tsc;
+	Array<ProfEvent, 32> workers_stack[Thread_NumWorkers];
+	Mutex workers_lock[Thread_NumWorkers];
 	u64 tsc_start;
-	ProfFrameTime prev_frame_time;
 	b32 paused;
+	u32 cur_frame;
 };
 
 void prof_begin_frame();
 void prof_end_frame();
-ProfFrame prof_get_prev_frame();
-void prof_launch_begin();
-void prof_launch_end();
 
 #if PROFILE_BUILD
 	#define ProfBlock(Name, ...) _ProfBlock Glue(__profiler_block, __LINE__)(Name, ##__VA_ARGS__)

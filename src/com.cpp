@@ -1377,8 +1377,8 @@ void imgui_impl_new_frame() {
 		case OS_EventType_MouseMove: {
 			io.AddMousePosEvent(event.x, event.y);
 		}break;
-		case OS_EventType_Scroll: {
-			io.AddMouseWheelEvent(0, event.scroll);
+		case OS_EventType_Wheel: {
+			io.AddMouseWheelEvent(event.x, event.y);
 		}break;
 		case OS_EventType_Modifier: {
 			io.AddKeyEvent(ImGuiMod_Shift, flag_has(event.modifier, OS_Modifier_Shift));
@@ -1455,6 +1455,9 @@ void imgui_draw_rect(ImDrawList* draw, Rng2 rect, u32 col, f32 rounding, ImDrawF
 }
 void imgui_draw_rect_filled(ImDrawList* draw, Rng2 rect, u32 col, f32 rounding, ImDrawFlags flags) {
 	draw->AddRectFilled(rect.min, rect.max, col);
+}
+void imgui_draw_rect_filled_multi_color(ImDrawList* draw, Rng2 rect, u32 col_upr_left, u32 col_upr_right, u32 col_bot_right, u32 col_bot_left) {
+	draw->AddRectFilledMultiColor(rect.min, rect.max, col_upr_left, col_upr_right, col_bot_right, col_bot_left);
 }
 void imgui_draw_line(ImDrawList* draw, V2 p0, V2 p1, u32 col, f32 thickness) {
 	draw->AddLine(p0, p1, col);
@@ -1926,7 +1929,7 @@ void test_sort() {
 			{
 				u64 s = cpu_now();
 				sort_quick(arrs[i], [](var a, var b) {return a < b;});
-				Info("%fms", tsc_to_ms(cpu_now()-s));
+				Info("%fms", ms_from_tsc(cpu_now()-s));
 			}
 		}
 	}
@@ -1939,7 +1942,7 @@ void test_sort() {
 			{
 				u64 s = cpu_now();
 				sort_merge(scratch, arrs[i], [](var a, var b) {return a < b;});
-				Info("%fms", tsc_to_ms(cpu_now()-s));
+				Info("%fms", ms_from_tsc(cpu_now()-s));
 			}
 		}
 	}
@@ -1955,7 +1958,7 @@ void test_sort() {
 				u64 s = cpu_now();
 				Scratch scratch;
 				sort_radix(entries);
-				Info("%fms", tsc_to_ms(cpu_now()-s));
+				Info("%fms", ms_from_tsc(cpu_now()-s));
 			}
 		}
 	}
@@ -2041,49 +2044,6 @@ void test() {
 	// test_handle_darray();
 	test_id_pool();
 }
-
-f64 tsc_to_ms(u64 tsc) { return (f64)tsc/cpu_frequency*1000; }
-u32 time_on_interval_steps(f64 time, f32 delta, f32 interval, f32 offset) {
-	u32 last = (time - offset - delta) / interval;
-	u32 next = (time - offset) / interval;
-	return next - last;
-}
-f64 time_next_interval(f64 time, f32 interval, f32 offset) {
-	u32 next = (time - offset) / interval + 1;
-	return offset + next * interval;
-}
-f64 time_prev_interval(f64 time, f32 interval, f32 offset) {
-	u32 prev = (time - offset) / interval;
-	return offset + prev * interval;
-}
-b32 time_on_time(f64 time, f64 timestamp, f64 dt)                  { return time >= timestamp && (time - dt) < timestamp; }
-b32 time_on_between_interval(f64 time, f32 interval, f32 offset)   { return mod_trunc(time - offset, interval*2) >= interval; }
-f32 time_percent(f64 time, f64 start, f64 duration)                { return (time - start) / duration; }
-f32 time_lerp_delta(f32 current, f32 target, f32 rate, f32 delta)  { return target + (current - target) * Exp(-rate * delta); }
-b32 time_on_frame_interval(u32 frame, u32 n, u32 offset = 0)       { return (frame + offset) % n == 0; }
-f64 time_saw_wave(f64 time, f32 interval, f32 offset) {
-	f64 t = (time - offset) / interval;
-	return t - Floor(t);
-}
-f32 time_sine_wave(f64 time, f32 period) { return Sin(time / period * Tau); }
-f32 time_smooth_wave(f64 time, f32 period) {
-	f32 p = time_saw_wave(time, period, 0);
-	return 0.5f - 0.5f * Cos(p * 2.0f * PI);
-}
-f32 time_triangle_wave(f64 time, f32 period) {
-	f32 p = time_saw_wave(time, period, 0);
-	return (1.0f - Abs(2.0f * p - 1.0f));
-}
-b32 time_pulse_wave(f64 time, f32 period, f32 duration, f32 offset) { return mod_trunc(time - offset, period) < duration; }
-u32 time_frame(f64 time, f32 frame_duration, u32 frame_count) 						{ return u32(time / frame_duration) % frame_count; }
-
-b32 time_elapsed(f64 time, f32 start, f32 duration) { return time > start && start + duration > time; }
-b32 time_between(f64 time, f32 start, f32 end) 					{ return rng1_contains({start, end}, time); }
-
-b32 time_on_interval(f32 interval, f32 offset)         { return time_on_interval(time_now, time_dt, interval, offset); }
-b32 time_on_between_interval(f32 interval, f32 offset) { return time_on_between_interval(time_now, interval, offset); }
-f64 time_since(f64 timestamp) { return time_now - timestamp; }
-f64 time_until(f64 timestamp) { return timestamp - time_now; }
 
 void debug_window_apply_state(DebugWindow& win) {
 	if(win.toggle_fullscreen) {
@@ -2280,6 +2240,12 @@ void dev_update() {
 					w.focus_next = false;
 				}
 				ImGuiWindowFlags flags = 0;
+				if(w.fullscreen) {
+					var vp = ImGui::GetMainViewport();
+					ImGui::SetNextWindowPos(vp->Pos);
+					ImGui::SetNextWindowSize(vp->Size);
+					flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings;
+				}
 				if(w.toggle_fullscreen) {
 					w.toggle_fullscreen = false;
 					if(w.fullscreen) {
@@ -2289,13 +2255,9 @@ void dev_update() {
 						flags = 0;
 					} else {
 						w.fullscreen = true;
-						ImGuiViewport* vp = ImGui::GetMainViewport();
-						ImGui::SetNextWindowPos(vp->Pos);
-						ImGui::SetNextWindowSize(vp->Size);
-						flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings;
 					}
 				}
-				if(ImGui::Begin(str_to_c(w.name), (bool*)&w.open, w.flags)) {
+				ImGuiBegin(str_to_c(w.name), (bool*)&w.open, w.flags) {
 					if(!w.fullscreen) {
 						w.pos = ImGui::GetWindowPos();
 						w.size = ImGui::GetWindowSize();
@@ -2338,12 +2300,137 @@ void dev_update() {
 							ImGui::DragFloat("ambient", &g.ambient, 0.01, 0, 1);
 						}break;
 						case WindowOp_Profiler: {
-							ImGui::Text("demo");
+							var& prof = prof_st;
+							u64 tsc_sum = 0;
+							u64 tsc_min = U64_MAX;
+							u64 tsc_max = 0;
+							Loop(i, ProfHistoryNum) {
+								var frame_tsc = prof.frames_tsc[i];
+								u64 elapsed = rng1u64_dim(frame_tsc);
+								tsc_sum += elapsed;
+								tsc_max = Max(tsc_max, elapsed);
+								tsc_min = Min(tsc_min, elapsed);
+							}
+							f32 avg_time = ms_from_tsc(tsc_sum / ProfHistoryNum);
+							f32 min_time = ms_from_tsc(tsc_min);
+							f32 max_time = ms_from_tsc(tsc_max);
+							imgui_text("%.1f fps %.1fms min %.1f, max %.1f, CPU %.1fGhz", 1000/avg_time, avg_time, min_time, max_time, f64(cpu_frequency) / Billion(1));
+							ImGui::SameLine();
+							if(ImGui::Button(prof.paused ? "unpause" : "pause")) {
+								prof.paused = !prof.paused;
+							}
+							
+							u32 bg_text_col = u32_from_rgba({0.5f,0.5f,0.5f,1.0f});
+							u32 fg_text_col = u32_from_rgba({0.9f,0.9f,0.9f,1.0f});
+							f32 timeline_max_time = 200;
+							f32 bar_pad = 2;
+							local_persist f32 timeline_scale = 5;
+							local_persist V2 timeline_off;
+							ImGui::DragFloat("scale", &timeline_scale, 0.01, 0.1, 10);
+							ImGui::DragFloat2("scale", timeline_off.v);
+
+							Rng2 timeline_rect = rng2_make(ImGui::GetCursorScreenPos(), ImGui::GetContentRegionAvail());
+							V2 cursor = timeline_rect.min + timeline_off;
+							V2 size_actual = rng2_dim(timeline_rect);
+							f64 timeline_width = size_actual.x * timeline_scale;
+							f64 ms_to_ticks = f64(cpu_frequency) / Thousand(1);
+							f64 ticks_to_ms = 1/ms_to_ticks;
+							f64 ticks_to_pixels = timeline_width / (ms_to_ticks * timeline_max_time);
+							var first_tsc = prof.frames_tsc[(prof.cur_frame - ProfHistoryNum) % ProfHistoryNum];
+							var draw = ImGui::GetWindowDrawList();
+							
+							f32 bar_height = 20;
+							imgui_draw_rect_filled(draw, {timeline_rect.min, rng2_top_right(timeline_rect) + V2{0,bar_height}}, u32_from_rgba({0,0,0,0.1f}));
+							imgui_draw_rect(draw, {timeline_rect.min, rng2_top_right(timeline_rect) + V2{0,bar_height}}, u32_from_rgba({1,1,1,0.4f}));
+							f32 min_dist_interval = 80.0f;
+							f32 ms_width = ms_to_ticks * ticks_to_pixels;
+							f32 interval_size = ceil_to(min_dist_interval / ms_width, 0.5f);
+							u32 marker_idx = 0;
+							for(f32 interval_time = 0; interval_time < timeline_max_time; interval_time += interval_size, marker_idx++) {
+								f32 x0 = interval_time * ms_width;
+								V2 tick_pos = V2{cursor.x + x0, timeline_rect.min.y};
+								draw->AddLine(tick_pos + V2{0,bar_height/2}, tick_pos + V2{0,bar_height}, bg_text_col);
+								imgui_draw_text(draw, tick_pos+V2{0.5,0}, bg_text_col, "%.1f ms", interval_time);
+								if(marker_idx % 2 == 0) {
+									imgui_draw_rect_filled(draw, {tick_pos, tick_pos + V2{interval_size*ms_width, timeline_rect.max.y}}, u32_from_rgba({1,1,1,0.02f}));
+								}
+							}
+							cursor.y += bar_height;
+
+							imgui_draw_rect_filled(draw, {V2{timeline_rect.min.x, cursor.y}, V2{timeline_rect.max.x, cursor.y+bar_height}}, u32_from_rgba(v4(v3(0.3f),0.3f)));
+							imgui_draw_text(draw, V2{timeline_rect.min.x, cursor.y}, bg_text_col, "main thread");
+							cursor.y += bar_height;
+
+							b32 first_time = true;
+							ImGuiPushClipRect(timeline_rect) Loop(k, Thread_NumWorkers) {
+								var& track = prof.tracks[k];
+								u32 track_depth = 0;
+								Loop(i, ProfHistoryNum) {
+									u32 frame_idx = (prof.cur_frame - ProfHistoryNum + i) % ProfHistoryNum;
+									var range = track.events_ranges[frame_idx];
+									var frame_tsc = prof.frames_tsc[frame_idx];
+									Rng2 rect = rng2_shift({V2{f32((frame_tsc.min - first_tsc.min) * ticks_to_pixels), timeline_rect.min.y}, V2{f32((frame_tsc.max - first_tsc.min) * ticks_to_pixels), timeline_rect.max.y}}, V2{cursor.x});
+									if(!rng2_intersect(timeline_rect, rect)) continue;
+									if((i % 2 == 0) && first_time) {
+										imgui_draw_rect_filled(draw, rect, u32_from_rgba(v4(0.3)));
+									}
+									LoopRange(j, range) {
+										var event = track.events.data[j % ProfEventsNum];
+										track_depth = Max(track_depth, event.depth);
+										f32 start = (event.tsc_start - first_tsc.min) * ticks_to_pixels;
+										f32 end = (event.tsc_end - first_tsc.min) * ticks_to_pixels;
+										f32 bar_h = 20;
+										f32 y = event.depth * bar_h;
+										Rng2 rect = rng2_shift({V2{start, y}, V2{end, y+bar_h}}, cursor);
+										if(rng2_intersect(timeline_rect, rect)) {
+											V4 col = rgba_from_hsva({f32(hash(event.name))/U64_MAX, 0.6f, 0.5f, 1});
+											V4 col_bottom = v4_hadamard(col, {0.8f, 0.8f, 0.8f, 1.0f});
+
+											f32 max_pad_x = Max(rng2_width(rect) / 2 - 1, 0);
+											V2 pad = {Min(max_pad_x, bar_pad), bar_pad};
+											imgui_draw_rect_filled_multi_color(draw, rng2_pad(rect, -pad), u32_from_rgba(col), u32_from_rgba(col), u32_from_rgba(col_bottom), u32_from_rgba(col_bottom));
+											
+											f64 ms = (event.tsc_end - event.tsc_start) * ticks_to_ms;
+											if(rng2_width(rect) > 20.0f) {
+												String bar_text = event.name;
+												V2 text_size = imgui_calc_text_size(bar_text);
+												V2 text_pos = rect.min;
+												if(text_size.x * 2 < rng2_width(rect)) {
+													bar_text = strf(scratch, "%s (%.2f ms)", event.name, ms);
+													text_size = imgui_calc_text_size(bar_text);
+													text_pos = rng2_align_dim_at_center(rect, text_size).min;
+												}
+												rect = rng2_pad(rect, {-2,0});
+												ImGuiPushClipRect(rect) imgui_draw_text(draw, text_pos, fg_text_col, bar_text);
+											}
+										}
+									}
+								}
+								first_time = false;
+								cursor.y += bar_height * track_depth;
+							}
+
+							if(ImGui::IsWindowHovered()) {
+								f32 zoom_dt = 0;
+								if(ImGui::IsKeyDown(ImGuiKey_LeftCtrl)) {
+									zoom_dt += ImGui::GetIO().MouseWheel / 5;
+								}
+								if(zoom_dt != 0) {
+									f32 log_scale = Loge(timeline_scale) + zoom_dt;
+									f32 new_scale = Clamp(Exp(log_scale), 0.2, 1000);
+									f32 scale_factor = new_scale / timeline_scale;
+									timeline_scale = new_scale;
+									V2 mouse_pos = ImGui::GetMousePos() - timeline_rect.min;
+									timeline_off.x = mouse_pos.x - (mouse_pos.x - timeline_off.x) * scale_factor;
+								} else {
+									timeline_off += V2{ImGui::GetIO().MouseWheelH, ImGui::GetIO().MouseWheel} * 10;
+								}
+							}
+
 						}break;
 					}
+					w.focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
 				}
-				w.focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
-				ImGui::End();
 			}
 		}
 	}
@@ -2368,31 +2455,31 @@ void dev_update() {
 		var& prof_win = g.prof_win;
 
 		// Avg, min, max
-		u64 tsc_elapsed_sum = 0;
-		u64 tsc_elapsed_max = 0;
-		u64 tsc_elapsed_min = U64_MAX;
+		// u64 tsc_elapsed_sum = 0;
+		// u64 tsc_elapsed_max = 0;
+		// u64 tsc_elapsed_min = U64_MAX;
 		// for(var frame : prof.frames_times) {
 		// 	u64 elapsed = frame.tsc_end - frame.tsc_start;
 		// 	tsc_elapsed_sum += elapsed;
 		// 	tsc_elapsed_max = Max(tsc_elapsed_max, elapsed);
 		// 	tsc_elapsed_min = Min(tsc_elapsed_min, elapsed);
 		// }
-		f32 frame_avg_time = tsc_to_ms(tsc_elapsed_sum / ProfRecordHistoryNum);
-		f32 frame_max_time = tsc_to_ms(tsc_elapsed_max);
-		f32 frame_min_time = tsc_to_ms(tsc_elapsed_min);
+		// f32 frame_avg_time = ms_from_tsc(tsc_elapsed_sum / ProfHistoryNum);
+		// f32 frame_max_time = ms_from_tsc(tsc_elapsed_max);
+		// f32 frame_min_time = ms_from_tsc(tsc_elapsed_min);
 
 		// Prev frame
-		ProfFrame prev_frame = prof_get_prev_frame();
-		u64 prev_frame_tsc_start = prev_frame.frame_time.tsc_start;
-		u64 prev_frame_tsc_end = prev_frame.frame_time.tsc_end;
-		u64 prev_frame_tsc_elapsed = prev_frame_tsc_end - prev_frame_tsc_start;
+		// ProfFrame prev_frame = prof_get_prev_frame();
+		// u64 prev_frame_tsc_start = prev_frame.frame_time.tsc_start;
+		// u64 prev_frame_tsc_end = prev_frame.frame_time.tsc_end;
+		// u64 prev_frame_tsc_elapsed = prev_frame_tsc_end - prev_frame_tsc_start;
 		ProfColors colors = prof_win.colors;
 		// if(os_key_is_pressed(Key_H)) {
 		// 	ImGui::SetNextWindowFocus(); 
 		// }
 		if(prof_win.win.open) {
 			debug_window_apply_state(prof_win.win);
-			ImGuiBegin("Profiler", prof_win.win.flags) {
+			ImGuiBegin("Profiler", null, prof_win.win.flags) {
 				debug_window_track_state(prof_win.win);
 				if(os_key_pressed(Key_1)) prof_win.active_tab = ProfileTabActive_Root;
 				if(os_key_pressed(Key_2)) prof_win.active_tab = ProfileTabActive_Frames;
@@ -2411,10 +2498,10 @@ void dev_update() {
 					var top_bar_rect = rng2_cut_top(&win_rect, l.top_bar_height);
 					var info_rect = win_rect;
 					ImGui::SetCursorScreenPos(top_bar_rect.min);
-					local_persist f32 fps;
-					if(time_on_interval(0.1)) fps = 1000 / tsc_to_ms(prev_frame_tsc_elapsed);
-					imgui_text("%.1ffps %.1fms CPU %.1fGhz, Recording: %s", fps, tsc_to_ms(prev_frame_tsc_elapsed), (f64)cpu_frequency / Billion(1), prof.paused ? S("off") : S("on"));
-					imgui_text("avg %.1fms, max %.1f, min %.1f", frame_avg_time, frame_max_time, frame_min_time);
+					// local_persist f32 fps;
+					// if(time_now_tick(0.1f)) fps = 1000 / ms_from_tsc(prev_frame_tsc_elapsed);
+					// imgui_text("%.1ffps %.1fms CPU %.1fGhz, Recording: %s", fps, ms_from_tsc(prev_frame_tsc_elapsed), (f64)cpu_frequency / Billion(1), prof.paused ? S("off") : S("on"));
+					// imgui_text("avg %.1fms, max %.1f, min %.1f", frame_avg_time, frame_max_time, frame_min_time);
 
 					///////////////////////////////////
 					// Tab mouse click
@@ -2466,7 +2553,7 @@ void dev_update() {
 					// 					anchor.tsc_start = time.tsc_start;
 					// 				}
 					// 			} else if(anchor.tsc_end == 0) continue;
-					// 			f32 width = remap_f64(anchor.tsc_end-anchor.tsc_start, tsc_elapsed, rng2_width(info_rect));
+					// 			 af32 width = remap_f64(anchor.tsc_end-anchor.tsc_start, tsc_elapsed, rng2_width(info_rect));
 					// 			f32 start_off = remap_f64(anchor.tsc_start, time.tsc_start, time.tsc_end, 0, rng2_width(info_rect));
 					// 			Rng2 item_rect = rng2_make(V2{start_off, anchor.depth*l.bar_height}, V2{width, l.bar_height});
 
@@ -2542,7 +2629,7 @@ void dev_update() {
 						local_persist i32 frequency = 1;
 						ImGui::SetCursorScreenPos(rng2_subrng_x01(top_bar_rect, {0.5,1}).min);
 						ImGui::PushItemWidth((50));
-						ImGui::DragInt("show freq", &frequency, 0.1f, 1, ProfRecordHistoryNum); ImGui::SameLine();
+						ImGui::DragInt("show freq", &frequency, 0.1f, 1, ProfHistoryNum); ImGui::SameLine();
 						ImGui::DragInt("fps max", (i32*)&g.fps, 1.0f, 10, 2000); ImGui::SameLine();
 						ImGui::SliderFloat("scale", &st->scale, 0.01, 1);
 						ImGui::PopItemWidth();
@@ -2587,7 +2674,7 @@ void dev_update() {
 						// Gpu flame graph
 						{
 							local_persist Gfx_ProfileFrame pf;
-							if(time_on_interval(0.5)) pf = st->gfx.cur_prof_frame;
+							if(time_now_tick(0.5f)) pf = st->gfx.cur_prof_frame;
 							var& zones = pf.zones;
 							f64 elapsed = pf.end_ms-pf.start_ms;
 							f64 time_start = pf.start_ms;
@@ -2691,31 +2778,32 @@ void dev_update() {
 
 					///////////////////////////////////
 					// Time
-					ImGuiBeginTabItem("time", active_tab == ProfileTabActive_Time ? ImGuiTabItemFlags_SetSelected : 0) {
-						var sort_entries = push_slice(scratch, SortEntry64, prev_frame.anchors.count);
-						Loop(i, sort_entries.count) sort_entries[i] = {u32(i), prev_frame.anchors[i].tsc_elapsed_excl};
-						sort_radix64_msd(sort_entries);
-						Loop(i, prev_frame.anchors.count) {
-							ProfAnchor anchor = prev_frame.anchors[sort_entries[i].idx];
-							f32 width = remap_f64(anchor.tsc_elapsed_excl, prev_frame_tsc_elapsed, rng2_width(info_rect));
-							f32 height = 30;
-							var rect = rng2_make(info_rect.min+V2{0,height*i}, V2{width,height});
-							imgui_draw_rect_filled(draw, rect, ColorGreyDark);
-							imgui_draw_rect(draw, rect, ColorGreyLight);
-							V2 text_size = imgui_calc_text_size(anchor.label);
-							V2 pos = {
-								rect.min.x,
-								rng1_align_center(rng2_rng_y(rect), text_size.y),
-							};
-							imgui_draw_text(draw, pos, ColorWhite, anchor.label);
-							String ms_str = strf(scratch, "%.3fms", tsc_to_ms(anchor.tsc_elapsed_excl));
-							pos = {
-								rng2_width(info_rect) * 0.92f,
-								info_rect.min.y + height * i,
-							},
-							imgui_draw_text(draw, pos, ColorWhite, ms_str);
-						}
-					}tab_mouse_click_handle(ProfileTabActive_Time);
+					// ImGuiBeginTabItem("time", active_tab == ProfileTabActive_Time ? ImGuiTabItemFlags_SetSelected : 0) {
+					// 	var sort_entries = push_slice(scratch, SortEntry64, prev_frame.anchors.count);
+					// 	Loop(i, sort_entries.count) sort_entries[i] = {u32(i), prev_frame.anchors[i].tsc_end - prev_frame.anchors[i].tsc_start};
+					// 	sort_radix64_msd(sort_entries);
+					// 	Loop(i, prev_frame.anchors.count) {
+					// 		ProfEvent anchor = prev_frame.anchors[sort_entries[i].idx];
+					// 		u64 elapsed = anchor.tsc_end - anchor.tsc_start;
+					// 		f32 width = remap_f64(elapsed, prev_frame_tsc_elapsed, rng2_width(info_rect));
+					// 		f32 height = 30;
+					// 		var rect = rng2_make(info_rect.min+V2{0,height*i}, V2{width,height});
+					// 		imgui_draw_rect_filled(draw, rect, ColorGreyDark);
+					// 		imgui_draw_rect(draw, rect, ColorGreyLight);
+					// 		V2 text_size = imgui_calc_text_size(anchor.label);
+					// 		V2 pos = {
+					// 			rect.min.x,
+					// 			rng1_align_center(rng2_rng_y(rect), text_size.y),
+					// 		};
+					// 		imgui_draw_text(draw, pos, ColorWhite, anchor.label);
+					// 		String ms_str = strf(scratch, "%.3fms", ms_from_tsc(elapsed));
+					// 		pos = {
+					// 			rng2_width(info_rect) * 0.92f,
+					// 			info_rect.min.y + height * i,
+					// 		},
+					// 		imgui_draw_text(draw, pos, ColorWhite, ms_str);
+					// 	}
+					// }tab_mouse_click_handle(ProfileTabActive_Time);
 
 					///////////////////////////////////
 					// Launch
@@ -3728,7 +3816,8 @@ void camera_pan2(Camera2& camera, V2 screen_delta) {
 	camera.pos.y -= screen_delta.y / camera.zoom2.y;
 }
 void camera_zoom_and_pan(Camera2& c, V2 screen_center, b32 linear) {
-	f32 wheel = os_mouse_wheel();
+	// f32 wheel = os_mouse_wheel();
+	f32 wheel = 0;
 	if(wheel) {
 		if(os_key_down(Key_LCtrl)) {
 			if(!linear) {
@@ -3737,11 +3826,13 @@ void camera_zoom_and_pan(Camera2& c, V2 screen_center, b32 linear) {
 				camera_zoom_at(c, os_mouse_pos(), screen_center, wheel > 0 ? 1.3f : 1 / 1.3f);
 			}
 		} else {
-			f32 wheel_h = os_mouse_wheel_horizontal();
+			// f32 wheel_h = os_mouse_wheel_horizontal();
+			f32 wheel_h = 0;
 			camera_pan2(c, V2{wheel_h * 100, wheel * 100});
 		}
 	} else {
-		f32 wheel_h = os_mouse_wheel_horizontal();
+		// f32 wheel_h = os_mouse_wheel_horizontal();
+		f32 wheel_h = 0;
 		camera_pan2(c, V2{wheel_h * 100, wheel * 100});
 	}
 }
@@ -4124,7 +4215,6 @@ void init() {
 	g.frame_arena = arena_make();
 	shaders_compile(scratch);
 	cpu_find_frequency();
-	prof_launch_begin();
 	{
 		ProfBlock("init");
 		os_gfx_init();
@@ -4138,7 +4228,6 @@ void init() {
 		watch_directory_add(g.shader_dir, WatchOp_RecompileShader);
 		watch_directory_add(g.shader_compiled_dir, WatchOp_ReloadShader);
 	}
-	prof_launch_end();
 }
 
 shared_function void update(HotReloadData* data) {
@@ -4149,7 +4238,7 @@ if(data->ctx == null) {
 		st->arena = arena;
 		u64 start = cpu_now();
 		init();
-		Debug("init time: %fms", tsc_to_ms(cpu_now() - start));
+		Debug("init time: %fms", ms_from_tsc(cpu_now() - start));
 #if HOTRELOAD_BUILD
 		watch_add(data->lib_path, WatchOp_NotifyHotreload);
 #endif
@@ -4183,7 +4272,7 @@ if(data->ctx == null) {
 			u64 frame_duration = os_now_ns() - now_ns;
 			if(frame_duration < target_fps) {
 				u64 sleep_time = target_fps - frame_duration;
-				ProfBlock("main sleep", ProfType_Sleep);
+				ProfBlock("main sleep");
 				os_sleep_ms(sleep_time / Million(1));
 			}
 		}
@@ -4591,7 +4680,7 @@ void update_game() {
 
 	array_clear(g.runtime_bones);
 	array_push_elems(g.runtime_bones, slice(g.bones));
-	update_animation(g.anim, {slice(g.runtime_bones)}, frac(time_now));
+	update_animation(g.anim, {slice(g.runtime_bones)}, fract(time_now));
 
 	// Test jobs
 	#if 0

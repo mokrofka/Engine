@@ -16,8 +16,8 @@ enum {
 	X11_Button_Right = 3,
 	X11_Button_WheelUp = 4,
 	X11_Button_WheelDown = 5,
-	X11_Button_WheelRight = 6,
-	X11_Button_WheelLeft = 7,
+	X11_Button_WheelLeft = 6,
+	X11_Button_WheelRight = 7,
 };
 
 struct Clipboard {
@@ -55,8 +55,7 @@ struct X11State {
 	BitArray<256> prev_keys;
 	MouseState cur_mouse;
 	MouseState prev_mouse;
-	f32 wheel;
-	f32 wheel_horizontal;
+	V2 wheel;
 	i32 mouse_x_delta;
 	i32 mouse_y_delta;
 	f32 key_repeat_delay_s;
@@ -251,7 +250,7 @@ unit_local void lnx_x11_handle_key(xcb_keycode_t keycode, b32 pressed) {
 	if(key == Key_Null) return;
 	if(g.last_key_event.is_pressed) {
 		if(time_now - g.key_repeat_delay_time > g.key_repeat_delay_s) {
-			if(time_on_interval(time_now, time_dt, g.key_repeat_interval_s, 0)) {
+			if(time_now_tick(g.key_repeat_interval_s)) {
 				array_push(g.input_events, {
 					.type = OS_EventType_Text,
 					.codepoint = os_key_to_character(key, g.modifiers),
@@ -290,22 +289,19 @@ unit_local void lnx_x11_handle_button(xcb_button_press_event_t* e, b32 pressed) 
 	g.cur_mouse.y = e->event_y;
 	OS_InputEvent ev = {};
 	switch(e->detail) {
-		default: return; // extra buttons (back/forward, ...) are ignored
+		default: return;
 		case X11_Button_Left:   ev.mouse_button = MouseButton_Left;   break;
 		case X11_Button_Middle: ev.mouse_button = MouseButton_Middle; break;
 		case X11_Button_Right:  ev.mouse_button = MouseButton_Right;  break;
-		case X11_Button_WheelUp:
-		case X11_Button_WheelDown: {
-			if(!pressed) return;
-			ev.type = OS_EventType_Scroll;
-			ev.scroll = e->detail == X11_Button_WheelUp ? 1 : -1;
-			g.wheel += ev.scroll;
-			array_push(g.input_events, ev);
-		} return;
-		case X11_Button_WheelRight:
-		case X11_Button_WheelLeft: {
-			if(pressed) g.wheel_horizontal += e->detail == X11_Button_WheelRight ? 1 : -1;
-		} return;
+		case X11_Button_WheelUp: 		 g.wheel.y = ev.y = 1;  goto push;
+		case X11_Button_WheelDown:  g.wheel.y = ev.y = -1; goto push;
+		case X11_Button_WheelLeft:  g.wheel.x = ev.x = 1;  goto push;
+		case X11_Button_WheelRight: g.wheel.x = ev.x = -1; goto push;
+		push:
+		ev.type = OS_EventType_Wheel;
+		ev.x = 
+		array_push(g.input_events, ev);
+		return;
 	}
 	g.cur_mouse.buttons[ev.mouse_button] = pressed;
 	ev.type = OS_EventType_MouseButton;
@@ -402,8 +398,7 @@ void os_pump_messages() {
 	MemCopyStruct(&gfx_st.prev_keys, &gfx_st.cur_keys);
 	MemCopyStruct(&gfx_st.prev_mouse, &gfx_st.cur_mouse);
 	array_clear(g.input_events);
-	g.wheel = 0;
-	g.wheel_horizontal = 0;
+	g.wheel = {};
 	g.mouse_x_delta = 0;
 	g.mouse_y_delta = 0;
 	u32 i = 0;
@@ -603,8 +598,7 @@ b32 os_mouse_was_button_up(MouseButton button)      { return gfx_st.prev_mouse.b
 b32 os_mouse_is_button_pressed(MouseButton button)  { return os_mouse_is_button_down(button) && os_mouse_was_button_up(button); }
 b32 os_mouse_is_button_released(MouseButton button) { return os_mouse_is_button_up(button) && os_mouse_was_button_down(button); }
 V2  os_mouse_pos()                              				{ return {gfx_st.cur_mouse.x, gfx_st.cur_mouse.y}; }
-f32 os_mouse_wheel()                            				{ return gfx_st.wheel; }
-f32 os_mouse_wheel_horizontal()                 				{ return gfx_st.wheel_horizontal; }
+V2  os_mouse_wheel()                            				{ return gfx_st.wheel; }
 V2  os_mouse_dt()                            							{ return {f32(gfx_st.mouse_x_delta), f32(gfx_st.mouse_y_delta)}; }
 
 const char* imgui_platform_get_clipboard_text(struct ImGuiContext* ctx) {

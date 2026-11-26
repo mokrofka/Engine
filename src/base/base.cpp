@@ -468,6 +468,8 @@ void cpu_find_frequency() {
 	cpu_frequency = Billion(1) * cpu_elapsed / ns_elapsed;
 }
 
+f64 ms_from_tsc(u64 tsc) { return f64(tsc)/cpu_frequency*1000; }
+
 V2 v2(f32 x) { return {x,x}; }
 V2 v2(V2u v) { return {f32(v.x), f32(v.y)}; }
 
@@ -514,8 +516,8 @@ f32 round_floor(f32 x) { return Floor(x + 0.5f); }
 f32 round_floor_to(f32 x, f32 step) { return round_floor(x / step) * step; }
 
 f64 mod_trunc(f64 x, f64 m) { return x - Trunc(x / m) * m; };
-f32 frac(f32 x) { return x - Floor(x); }
-f32 frac_to(f32 x, f32 step) { return x - floor_to(x, step); }
+f32 fract(f32 x) { return x - Floor(x); }
+f32 fract_to(f32 x, f32 step) { return x - floor_to(x, step); }
 
 u8 pack_unorm8(f32 v) 						{ return v*U8_MAX; }
 i8 pack_snorm8(f32 v) 						{ return v*I8_MAX; }
@@ -701,9 +703,7 @@ u64 wyrand(u64* seed) {
 	*seed += wyp0;
 	return wymix(*seed, *seed^wyp1);
 }
-u64 wy2u0k(u64 r, u64 k) {
-	return (u128(r) * k) >> 64;
-}
+u64 wy2u0k(u64 r, u64 k) { return (u128(r) * k) >> 64; }
 
 u64 rand_u64()																														{ return wyrand(&_seed); }
 u64 rand_u64(u64 max) 																						{ return wy2u0k(rand_u64(), max); }
@@ -733,22 +733,6 @@ V3 rand_in_sphere() {
 	f32 s,c; Sincos(Tau * r, &s, &c);
 	return {r * c, r * s, z};
 }
-// V2 rand_in_disk2() {
-// 	V2 res;
-// 	For {
-// 		res = v2_rand_11();
-// 		if(v2_dot(res, res) < 1.0f) break;
-// 	}
-// 	return res;
-// }
-// V3 rand_in_sphere2() {
-// 	V3 res;
-// 	For {
-// 		res = v3_rand_11();
-// 		if(v3_dot(res, res) < 1.0f) break;
-// 	}
-// 	return res;
-// }
 
 V2 v2_rand(V2 a, V2 b) { return {rand_f32(a.x, b.x), rand_f32(a.y, b.y)}; }
 V2 v2_rand()         		{ return {rand_f32(), rand_f32()}; }
@@ -763,14 +747,8 @@ V3 v3_rand_11()								{ return {rand_f32_11(), rand_f32_11(), rand_f32_11()}; }
 f32 safe_divn(f32 a, f32 b, f32 n) { return b == 0 ? n : a/b; }
 f32 safe_div0(f32 a, f32 b)        { return safe_divn(a,b,0); }
 f32 safe_div1(f32 a, f32 b)        { return safe_divn(a,b,1); }
-i32 wrap_i32(i32 min, i32 x, i32 max) {
-	i32 res = (x - min) % (max - min);
-	return res + min;
-}
-f32 wrap_f32(f32 min, f32 x, f32 max) {
-	f32 res = x - (max - min)*Floor(unlerp(min, x, max));
-	return res;
-}
+i32 wrap_i32(i32 min, i32 x, i32 max) { return (x - min) % (max - min) + min; }
+f32 wrap_f32(f32 min, f32 x, f32 max) { return x - (max - min)*Floor(unlerp(min, x, max)); }
 f32 lerp(f32 a, f32 b, f32 t)       { return t*(b - a) + a; }
 f64 lerp_f64(f64 a, f64 b, f64 t)   { return t*(b - a) + a; }
 f32 lerp_clamp(f32 a, f32 b, f32 t) { return lerp(a, b, Clamp01(t)); }
@@ -783,24 +761,15 @@ f64 remap_f64(f64 x, f64 from_max, f64 to_max)																													{ ret
 f32 remap_clamp(f32 x, f32 from_min, f32 from_max, f32 to_min, f32 to_max) { return remap(Clamp(x, from_min, from_max), from_min, from_max, to_min, to_max); }
 f32 approach(f32 from, f32 to, f32 step) {
 	f32 d = to - from;
-	if(Abs(d) <= step) {
-		return to;
-	}
+	if(Abs(d) <= step) return to;
 	return from + Sign(d)*step;
 }
 
-f32 exp_decay(f32 x, f32 target, f32 decay, f32 dt) {
-	return target + (x - target) * Exp(-decay * dt);
-}
+f32 exp_decay(f32 x, f32 target, f32 decay, f32 dt) { return target + (x - target) * Exp(-decay * dt); }
+f32 exp_decay_halflife(f32 x, f32 target, f32 decay, f32 dt) { return exp_decay(x, target, 0.693147f / decay, dt); }
 
-f32 wrap_2pi(f32 a) {
-	a -= Tau * Floor(a / Tau);
-	return a;
-}
-f32 wrap_pi(f32 a) {
-	a -= Tau * Floor((a + PI) / Tau);
-	return a;
-}
+f32 wrap_2pi(f32 a) { return a - Tau * Floor(a / Tau); }
+f32 wrap_pi(f32 a) { return a - Tau * Floor((a + PI) / Tau); }
 
 f32 angle_delta(f32 from, f32 to)     { return wrap_pi(to - from); }
 f32 angle_delta_cw(f32 from, f32 to)  { return wrap_2pi(to - from); }
@@ -811,8 +780,7 @@ f32 angle_delta_longest(f32 from, f32 to) {
 }
 f32 angle_approach(f32 from, f32 to, f32 step) {
 	f32 d = angle_delta(from, to);
-	if(Abs(d) <= step)
-		return to;
+	if(Abs(d) <= step) return to;
 	return from + Sign(d)*step;
 }
 
@@ -2565,11 +2533,45 @@ f32 ease_bounce_in_out(f32 t) {
 	}
 }
 
-b32 time_on_interval(f64 time, f32 delta, f32 interval, f32 offset) {
-	u32 last = (time - offset - delta) / interval;
-	u32 next = (time - offset) / interval;
-	return last < next;
+i32 time_cycle(f32 t, f32 period, f32 offset)       { return (t - offset) / period; }
+f32 time_phase(f32 t, f32 period, f32 offset)       { return fract((t - offset) / period); }
+f32 time_cycle_time(f32 t, f32 period, f32 offset)  { return time_phase(t, period, offset) * period; }
+
+f32 time_cycle_start(u32 cycle, f32 period, f32 offset) { return offset + cycle * period; }
+f32 time_prev_boundary(f32 t, f32 period, f32 offset)   { return time_cycle_start(time_cycle(t, period, offset),     period, offset); }
+f32 time_next_boundary(f32 t, f32 period, f32 offset)   { return time_cycle_start(time_cycle(t, period, offset) + 1, period, offset); }
+f32 time_since_boundary(f32 t, f32 period, f32 offset)  { return t - time_prev_boundary(t, period, offset); }
+f32 time_until_boundary(f32 t, f32 period, f32 offset)  { return time_next_boundary(t, period, offset) - t; }
+
+u32 time_ticks(f32 t, f32 dt, f32 period, f32 offset) { return time_cycle(t, period, offset) - time_cycle(t - dt, period, offset); }
+b32 time_tick (f32 t, f32 dt, f32 period, f32 offset) { return time_ticks(t, dt, period, offset) > 0; }
+
+b32 time_crossed(f32 t, f32 dt, f32 timestamp) { return timestamp > t - dt && timestamp <= t; }
+
+f32 time_progress  (f32 t, f32 start, f32 duration) { return (t - start) / duration; }
+f32 time_progress01(f32 t, f32 start, f32 duration) { return Clamp01(time_progress(t, start, duration)); }
+f32 time_progress_staggered(f32 t, f32 start, f32 duration, i32 index, f32 stagger) { return time_progress01(t, start + index * stagger, duration); }
+
+f32 wave_triangle(f32 phase)           { return (1.0f - Abs(2.0f * phase - 1.0f)); }
+f32 wave_smooth  (f32 phase)           { return (0.5f - 0.5f * Cos(phase * Tau)); }
+f32 wave_sine    (f32 phase)           { return Sin(phase * Tau); }
+f32 wave_square  (f32 phase, f32 duty)	{ return phase < duty ? 1.0f : 0.0f; } 
+
+f32 time_triangle(f32 t, f32 period, f32 offset)           { return wave_triangle(time_phase(t, period, offset)); }
+f32 time_smooth  (f32 t, f32 period, f32 offset)           { return wave_smooth  (time_phase(t, period, offset)); }
+f32 time_sine    (f32 t, f32 period, f32 offset)           { return wave_sine    (time_phase(t, period, offset)); }
+b32 time_square  (f32 t, f32 period, f32 duty, f32 offset)	{ return time_phase(t, period, offset) < duty; }
+
+f32 time_ping_pong(f32 t, f32 duration, f32 offset)        { return wave_triangle(time_phase(t, duration * 2, offset)) ; }
+b32 frame_every(u32 frame, u32 n, u32 offset)              { return (frame + offset) % n == 0; }
+
+u32 time_anim_frame(f32 t, f32 fps, u32 count, f32 start)      { return time_cycle(t, 1.0f / fps, start) % count; }
+u32 time_anim_frame_once(f32 t, f32 fps, u32 count, f32 start) {
+	i64 i = time_cycle(t, 1.0f / fps, start);
+	return i < 0 ? 0 : (i >= count ? count - 1 : i);
 }
+
+b32 time_now_tick(f32 period) { return time_tick(time_now, time_dt, period); }
 
 ////////////////////////////////////////////////////////////////////////
 // Mem track
@@ -4084,60 +4086,70 @@ Scratch::Scratch()                   { temp = tctx_get_scratch(); }
 Scratch::Scratch(Allocator conflict) { temp = tctx_get_scratch_conflict(conflict); }
 Scratch::~Scratch()                  { temp_end(temp); }
 
-_ProfBlock::_ProfBlock(String label, ProfType type) {
+_ProfBlock::_ProfBlock(String label) {
 	var& g = prof_st;
+	if(g.paused) return;
 	u32 thread_idx = tctx.id;
 	if(thread_idx == 0) {
-		idx = array_push(g.anchors, {
-			.depth = g.stack_depth++,
+		g.main_stack_idx[g.main_stack_depth] = g.tracks[thread_idx].events.write;
+		queue_push(g.tracks[thread_idx].events, {
+			.depth = g.main_stack_depth++,
 			.tsc_start = cpu_now(),
-			.label = label,
+			.name = label,
 		});
+	} else {
+		// var& stack = g.workers_stack[thread_idx-1];
+		// array_push(stack, {
+		// 	.depth = stack.count,
+		// 	.tsc_start = cpu_now(),
+		// 	.name = label,
+		// });
 	}
 }
 
 _ProfBlock::~_ProfBlock() {
 	var& g = prof_st;
+	if(g.paused) return;
 	u32 thread_idx = tctx.id;
 	if(thread_idx == 0) {
 		u64 tsc_end = cpu_now();
-		g.anchors[idx].tsc_end = tsc_end;
-		if(g.stack_depth) {
-			g.anchors[idx].tsc_elapsed_excl -= g.tsc_start - tsc_end;
-		}
-		g.stack_depth--;
+		g.main_stack_depth--;
+		g.tracks[thread_idx].events.data[g.main_stack_idx[g.main_stack_depth] % ProfEventsNum].tsc_end = tsc_end;
+	} else {
+		// var event = array_pop(g.workers_stack[thread_idx-1]);
+		// event.tsc_end = cpu_now();
+		// LockScope(g.workers_lock[thread_idx-1]);
+		// queue_push(g.tracks[thread_idx].events, event);
 	}
 }
 
 void prof_begin_frame() {
 	var& g = prof_st;
+	if(g.paused) return;
 	g.tsc_start = cpu_now();
+	Loop(i, Thread_NumWorkers+1) {
+		g.tracks[i].cur_write = g.tracks[i].events_ranges[(g.cur_frame - 1) % ProfHistoryNum].max;
+	}
 }
 
 void prof_end_frame() {
 	var& g = prof_st;
-	g.prev_frame_time = {g.tsc_start, cpu_now()};
-	array_clear(g.recorded_anchors);
-	array_push_elems(g.recorded_anchors, slice(g.anchors));
-	array_clear(g.anchors);
-}
-
-ProfFrame prof_get_prev_frame() {
-	var& g = prof_st;
-	return {g.prev_frame_time, slice(g.recorded_anchors)};
-}
-
-void prof_launch_begin() {
-}
-
-void prof_launch_end() {
+	if(g.paused) return;
+	u32 idx = g.cur_frame % ProfHistoryNum;
+	Loop(i, Thread_NumWorkers+1) {
+		var& track = g.tracks[i];
+		track.events_ranges[idx] = {track.cur_write, track.events.write};
+		queue_release(track.events, rng1u_dim(track.events_ranges[(g.cur_frame - ProfHistoryNum) % ProfHistoryNum]));
+	}
+	g.frames_tsc[idx] = {g.tsc_start, cpu_now()};
+	g.cur_frame++;
 }
 
 WaitGroup thread_wg_make(u32 count) {
 	var& g = thread_st;
 	u32 idx = atomic_inc(&g.wg_write) % Thread_MaxCounters;
 	g.wg_slots[idx] = {.count = count};
-	return WaitGroup(idx);
+	return {idx};
 }
 void thread_decrement_wg(WaitGroup wg) {
 	var& g = thread_st;
@@ -4201,7 +4213,7 @@ Task thread_pop_locked() {
 
 Task thread_pop() {
 	var& g = thread_st;
-	ProfBlock("sleep", ProfType_Sleep);
+	ProfBlock("sleep");
 	atomic_dec(&g.working_num);
 	os_sem_wait(thread_st.tasks_available);
 	atomic_inc(&g.working_num);
@@ -4222,7 +4234,7 @@ void thread_worker(void* ctx) {
 	tctx_init();
 	For {
 		Task t = thread_pop();
-		ProfBlock("working", t.priority == TaskPriority_High ? ProfType_Worker : ProfType_Async);
+		ProfBlock("working");
 		t.fn(t.ctx);
 		if(atomic_dec(&g.remaining_tasks) == 1) {
 			if(atomic_load(&g.is_waiting_remaning_tasks) == 1) {
@@ -4240,7 +4252,7 @@ void thread_wg_wait(WaitGroup wg) {
 	while(atomic_load(&slot.is_done) == 0) {
 		Task t = {};
 		if(thread_try_pop(&t)) {
-			ProfBlock("Working", ProfType_Worker);
+			ProfBlock("Working");
 			t.fn(t.ctx);
 			atomic_dec(&g.remaining_tasks);
 			thread_decrement_wg(t.wg);
