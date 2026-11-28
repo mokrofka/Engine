@@ -561,40 +561,35 @@ void os_thread_detach(Thread handle) {
 
 ///////////////////////////////////
 // Sync primitives
-
 void futex_syscall(Futex* uaddr, u32 futex_op, u32 val, timespec* timeout, u32* uaddr2, u32 val3) {
 	syscall(SYS_futex, uaddr, futex_op, val, timeout, uaddr2, val3);
 }
-
 void os_futex_wait(Futex& futex, u32 expect_val) {
 	futex_syscall(&futex, FUTEX_WAIT_PRIVATE, expect_val, null, null, 0);
 }
-
 void os_futex_wake(Futex& futex, u32 num_waiters) {
 	futex_syscall(&futex, FUTEX_WAKE_PRIVATE, num_waiters, null, null, 0);
 }
 
-#define UNLOCKED 0
-#define LOCKED_NO_WAIT 1
-#define LOCKED_WAIT 2
+#define MutexUnlocked 0
+#define MutexLocked 1
+#define MutexWaiting 2
 void os_mutex_lock(Mutex& m) {
-	u32 c = UNLOCKED;
-	if(atomic_cmp_swap(&m.futex, &c, LOCKED_NO_WAIT)) return;
+	u32 c = MutexUnlocked;
+	if(atomic_cmp_swap(&m.futex, &c, MutexLocked)) return;
 	do {
-		if(c == LOCKED_WAIT || atomic_cmp_swap_old(&m.futex, LOCKED_NO_WAIT, LOCKED_WAIT) != UNLOCKED) {
-			os_futex_wait(m.futex, LOCKED_WAIT);
+		if(c == MutexWaiting || atomic_cmp_swap_old(&m.futex, MutexLocked, MutexWaiting) != MutexUnlocked) {
+			os_futex_wait(m.futex, MutexWaiting);
 		}
-		c = UNLOCKED;
-	} while(!atomic_cmp_swap(&m.futex, &c, LOCKED_WAIT));
+		c = MutexUnlocked;
+	} while(!atomic_cmp_swap(&m.futex, &c, MutexWaiting));
 }
-
 b32 os_mutex_try_lock(Mutex& m) {
-	if(atomic_cmp_set(&m.futex, UNLOCKED, LOCKED_NO_WAIT)) return true;
+	if(atomic_cmp_set(&m.futex, MutexUnlocked, MutexLocked)) return true;
 	return false;
 }
-
 void os_mutex_unlock(Mutex& m) {
-	if (atomic_swap(&m.futex, UNLOCKED) == LOCKED_WAIT) {
+	if(atomic_swap(&m.futex, MutexUnlocked) == MutexWaiting) {
 		os_futex_wake(m.futex, 1);
 	}
 }
@@ -605,15 +600,13 @@ void os_cond_wait(CondVar& c, Mutex& m) {
 	os_futex_wait(c.futex, state);
 	os_mutex_lock(m);
 }
-
 void os_cond_wake_one(CondVar& c) {
 	atomic_inc_explicit(&c.futex, AtomicRelease);
 	os_futex_wake(c.futex, 1);
 }
- 
 void os_cond_wake_all(CondVar& c) {
 	atomic_inc_explicit(&c.futex, AtomicRelease);
-	os_futex_wake(c.futex, U32_MAX);
+	os_futex_wake(c.futex, I32_MAX);
 }
 
 void os_sem_wait(Semaphore& s) {
@@ -625,7 +618,6 @@ void os_sem_wait(Semaphore& s) {
 		os_futex_wait(s.futex, 0);
 	}
 }
-
 b32 os_sem_try_wait(Semaphore& s) {
 	u32 v = atomic_load(&s.futex);
 	while(v > 0) {
@@ -633,7 +625,6 @@ b32 os_sem_try_wait(Semaphore& s) {
 	}
 	return false;
 }
-
 void os_sem_post(Semaphore& s) {
 	atomic_inc(&s.futex);
 	os_futex_wake(s.futex, 1);

@@ -4114,7 +4114,7 @@ _ProfBlock::~_ProfBlock() {
 	if(thread_idx == 0) {
 		u64 tsc_end = cpu_now();
 		g.main_stack_depth--;
-		g.tracks[thread_idx].events.data[g.main_stack_idx[g.main_stack_depth] % ProfEventsNum].tsc_end = tsc_end;
+		g.tracks[thread_idx].events.data[g.main_stack_idx[g.main_stack_depth] % ProfEventCount].tsc_end = tsc_end;
 	} else {
 		// var event = array_pop(g.workers_stack[thread_idx-1]);
 		// event.tsc_end = cpu_now();
@@ -4128,24 +4128,24 @@ void prof_begin_frame() {
 	if(g.paused) return;
 	g.tsc_start = cpu_now();
 	Loop(i, Thread_NumWorkers+1) {
-		g.tracks[i].cur_write = g.tracks[i].events_ranges[(g.cur_frame - 1) % ProfHistoryNum].max;
+		g.tracks[i].cur_write = g.tracks[i].events_ranges[(g.cur_frame - 1) % ProfHistoryCount].max;
 	}
 }
 
 void prof_end_frame() {
 	var& g = prof_st;
 	if(g.paused) return;
-	u32 idx = g.cur_frame % ProfHistoryNum;
+	u32 idx = g.cur_frame % ProfHistoryCount;
 	Loop(i, Thread_NumWorkers+1) {
 		var& track = g.tracks[i];
 		track.events_ranges[idx] = {track.cur_write, track.events.write};
-		queue_release(track.events, rng1u_dim(track.events_ranges[(g.cur_frame - ProfHistoryNum) % ProfHistoryNum]));
+		queue_release(track.events, rng1u_dim(track.events_ranges[(g.cur_frame - ProfHistoryCount) % ProfHistoryCount]));
 	}
 	g.frames_tsc[idx] = {g.tsc_start, cpu_now()};
 	g.cur_frame++;
 }
 
-WaitGroup thread_wg_make(u32 count) {
+WaitGroup thread_make_wg(u32 count) {
 	var& g = thread_st;
 	u32 idx = atomic_inc(&g.wg_write) % Thread_MaxCounters;
 	g.wg_slots[idx] = {.count = count};
@@ -4164,7 +4164,7 @@ void thread_decrement_wg(WaitGroup wg) {
 
 WaitGroup thread_push(TaskDesc desc) {
 	var& g = thread_st;
-	WaitGroup wg = thread_wg_make(1);
+	WaitGroup wg = thread_make_wg(1);
 	Task t = {
 		.fn = desc.fn,
 		.ctx = desc.ctx,
@@ -4189,7 +4189,7 @@ WaitGroup thread_push_batch(Slice<TaskDesc> tasks) {
 	var& g = thread_st;
 	u32 count_by_prio[TaskPriority_COUNT] = {};
 	Loop(i, tasks.count) count_by_prio[tasks[i].priority]++;
-	WaitGroup wg = thread_wg_make(tasks.count);
+	WaitGroup wg = thread_make_wg(tasks.count);
 	Loop(i, tasks.count) {
 		Task t = {.fn = tasks[i].fn, .ctx = tasks[i].ctx, .wg = wg, .priority = tasks[i].priority};
 		queue_push(g.tasks[tasks[i].priority], t);

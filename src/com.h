@@ -12,7 +12,10 @@
 // that scene, lighting, cvar, console, double buffering, profiler, serialization
 // remove allocator hierarchy
 // make infinite grid
-// imgui vk backend
+// imgui vk backend, handle not loaded & dummy
+// make unified address space in vulkan
+// one vulkan buffer
+// separate load/make cube/texture
 
 #include "shader_header.h"
 
@@ -127,9 +130,10 @@ const u32 MaxRuntimeBones = 16;
 #define MAGENTA    u32_from_rgba(255, 0, 255, 255)     // Magenta
 #define RAYWHITE   u32_from_rgba(245, 245, 245, 255)   // My own White (raylib logo)
 
-struct Timer {
-	f32 interval;
-	f32 acc;
+struct R_Buffer {
+	u64 buf;
+	u64 size;
+	u64 pos;
 };
 
 struct Light {
@@ -311,28 +315,37 @@ struct RenderPassDesc {
 	b32 only_depth;
 };
 
-enum PushToGpuType {
-	PushToGpuType_Texture,
-	PushToGpuType_Mesh,
+enum PendingType {
+	PendingType_Texture,
+	PendingType_Mesh,
 };
 
-struct FinishedGpuTask {
-	PushToGpuType type;
-	TextureId texture_id;
+// struct FinishedGpuTask {
+// 	PendingType type;
+// 	TextureId texture_id;
+// 	MeshId mesh_id;
+// 	Gfx_Mesh mesh;
+// 	Texture texture;
+// 	u64 counter;
+// };
+
+struct Pending {
+	PendingType type;
+	u64 ticket;
 	MeshId mesh_id;
-	Gfx_Mesh mesh;
+	TextureId texture_id;
 	Texture texture;
-	u64 counter;
+	Gfx_Mesh mesh;
 };
 
-struct TryStage {
-	MeshDesc desc;
-	u32 vert_buf_off;
-	u32 index_buf_off;
-	u32 vert_base;
-	u32 index_base;
-	MeshId id;
-};
+// struct TryStage {
+// 	MeshDesc desc;
+// 	u32 vert_buf;
+// 	u32 index_buf;
+// 	u32 vert_base;
+// 	u32 index_base;
+// 	MeshId id;
+// };
 
 struct WaitingFont {
 	FontId id;
@@ -769,32 +782,33 @@ struct GlobalState {
 	Array<V3, KB(1)> persistent_lines;
 	Array<UI_Rect, MaxDebugLines> draw_rects;
 
-	QueueSPSC<FinishedGpuTask, 256> finished_gpu_queue;
-	Mutex finished_gpu_mutex;
-	QueueSPSC<TryStage, 256> try_stage_queue;
-	Mutex try_stage_mutex;
+	// QueueSPSC<FinishedGpuTask, 256> finished_gpu_queue;
+	Array<Pending, 256> pending;
+	Mutex pending_mutex;
+	// QueueSPSC<TryStage, 256> try_stage_queue;
+	// Mutex try_stage_mutex;
 	Mutex texture_mutex;
 	QueueSPSC<WaitingFont, 32> waiting_fonts;
 	Mutex font_mutex;
 
 	TextureId cur_cubemap;
 
-	Gfx_Buffer cpu_drawcall_buf;
-	Gfx_Buffer gpu_vert_buf;
-	Gfx_Buffer gpu_index_buf;
+	R_Buffer gpu_vertices;
+	R_Buffer gpu_indices;
 
-	Vertex* cpu_vertices;
-	GpuState* gpu_state;
-	u32* gpu_entities_indices;
-	GpuMaterial* gpu_materials;
-	GpuDrawCall* gpu_drawcalls;
-	u32* gpu_software_render;
-	GpuUI_Rect* gpu_ui_rects;
-	M4x4* gpu_skin_matrices;
-	GpuLight* gpu_lights;
+	u64 cpu_vertices; // Vertex
+	u64 cpu_state; // GpuState
+	u64 cpu_materials; // GpuMaterial
+	u64 cpu_drawcalls; // GpuDrawCall
+	// u64 gpu_software_render; // u32
+	u64 cpu_ui_rects; // GpuUI_Rect
+	u64 cpu_skin_matrices; // M4x4
+	u64 cpu_lights; // GpuLight
 };
 
 forward_var GlobalState* st;
+
+u64 r_push_buffer(R_Buffer& buf, u64 size);
 
 Attachment make_attachment(V2u size, Gfx_Format fmt, u32 samples, b32 sampled);
 void destroy_attachment(Attachment& attachment);

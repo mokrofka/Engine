@@ -497,9 +497,9 @@ void vk_sync_everything(VkCommandBuffer cmd) {
 	g.CmdPipelineBarrier2(cmd, &dep);
 }
 
-VkSemaphore vk_get_cur_image_available_semaphore() { return st->gfx.image_available_semaphores[st->gfx.cur_frame_idx]; }
-VkSemaphore vk_get_cur_render_complete_semaphore() { return st->gfx.render_complete_semaphores[st->gfx.current_image_idx]; }
-VkCommandBuffer vk_cur_cmd()                       { return st->gfx.render_cmds[st->gfx.cur_frame_idx]; }
+VkSemaphore vk_get_cur_image_available_semaphore() { return st->gfx.image_available_semaphores[st->gfx.cur_frame]; }
+VkSemaphore vk_get_cur_render_complete_semaphore() { return st->gfx.render_complete_semaphores[st->gfx.cur_image]; }
+VkCommandBuffer vk_cur_cmd()                       { return st->gfx.render_cmds[st->gfx.cur_frame]; }
 
 u32 vk_find_memory_idx(u32 type_filter, u32 property_flags) {
 	VkPhysicalDeviceMemoryProperties memory_properties = st->gfx.device.memory;
@@ -577,79 +577,6 @@ void vk_submit_cmd(VkCommandBuffer cmd) {
 	};
 	VK_CHECK(g.QueueSubmit2(g.device.graphics_queue, 1, &submit_info, 0));
 	gfx_idle();
-}
-
-VK_Memory vk_make_mem(u64 size, b32 gpu) {
-	var& g = st->gfx;
-	u32 mem_idx = gpu ? g.device.gpu_type_idx : g.device.cpu_type_idx;
-	VkMemoryAllocateFlagsInfoKHR flags_info = {
-		.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO_KHR,
-		.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT_KHR,
-	};
-	VkMemoryAllocateInfo alloc_info = {
-		.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-		.pNext = &flags_info,
-		.allocationSize = size,
-		.memoryTypeIndex = mem_idx,
-	};
-	VK_Memory res = {.cap = size};
-	VK_CHECK(g.AllocateMemory(vkdevice, &alloc_info, g.allocator, &res.h));
-	if(!gpu) {
-		VK_CHECK(g.MapMemory(vkdevice, res.h, 0, size, 0, (void**)&res.mapped_mem));
-	}
-	return res;
-}
-
-VK_Buffer vk_make_buffer(u64 size, b32 gpu) {
-	var& g = st->gfx;
-	VkBufferUsageFlags buf_usage_flags =
-		VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
-		VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
-		VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-		VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
-		VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-		VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
-		VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT_KHR;
-	VkBufferCreateInfo buffer_create_info = {
-		.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-		.size = size,
-		.usage = buf_usage_flags,
-		.sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-	};
-	VK_Buffer res = {.cap = size};
-	VK_CHECK(g.CreateBuffer(vkdevice, &buffer_create_info, g.allocator, &res.h));
-	VkMemoryRequirements requirements;
-	g.GetBufferMemoryRequirements(vkdevice, res.h, &requirements);
-
-	// u32 mem_prop_flags = gpu ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT : VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
-	// u32 mem_idx = vk_find_memory_idx(requirements.memoryTypeBits, mem_prop_flags);
-	// VkMemoryAllocateInfo alloc_info = {
-	//   .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-	//   .allocationSize = requirements.size,
-	//   .memoryTypeIndex = mem_idx,
-	// };
-	// NoOp(alloc_info);
-
-	VK_Memory* mem = null;
-	u64 offset = 0;
-	if(gpu) {
-		mem = &g.gpu_mem;
-		offset = offset_push(mem->pos, size, requirements.alignment);
-		Assert(mem->pos <= mem->cap);
-	} else {
-		mem = &g.cpu_mem;
-		offset = offset_push(mem->pos, size, requirements.alignment);
-		Assert(mem->pos <= mem->cap);
-	}
-	VK_CHECK(g.BindBufferMemory(vkdevice, res.h, mem->h, offset));
-	res.base = Offset(mem->mapped_mem, offset);
-	return res;
-}
-
-VK_Buffer vk_get_vkbuffer(Gfx_Buffer buf) {
-	var& g = st->gfx;
-	if(buf.gpu) return g.gpu_buf;
-	return g.cpu_buf;
 }
 
 VkShaderModule vk_make_shader(Slice<u8> code) {
@@ -1177,7 +1104,7 @@ void vk_upload_image(VkCommandBuffer cmd, VK_Image image, u64 stage_offset) {
 	var& g = st->gfx;
 	VkBufferImageCopy2 region = {
 		.sType = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2,
-		.bufferOffset = g.stage_buffer.base + stage_offset,
+		.bufferOffset = g.stage_buffer + stage_offset,
 		.bufferRowLength = 0,
 		.bufferImageHeight = 0,
 		.imageSubresource = {
@@ -1190,13 +1117,70 @@ void vk_upload_image(VkCommandBuffer cmd, VK_Image image, u64 stage_offset) {
 	};
 	VkCopyBufferToImageInfo2 info = {
 		.sType = VK_STRUCTURE_TYPE_COPY_BUFFER_TO_IMAGE_INFO_2,
-		.srcBuffer = g.cpu_buf.h,
+		.srcBuffer = g.cpu_buf,
 		.dstImage = image.h,
 		.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 		.regionCount = 1,
 		.pRegions = &region,
 	};
 	g.CmdCopyBufferToImage2(cmd, &info);
+}
+
+void vk_copy_buffer(VkCommandBuffer cmd, u64 dst, u64 src, u64 size) {
+	var& g = st->gfx;
+	if(size == 0) return;
+	VkBufferCopy2 copy_region = {
+		.sType = VK_STRUCTURE_TYPE_BUFFER_COPY_2,
+		.srcOffset = src < Gfx_GpuAddressOff ? src : src - Gfx_GpuAddressOff,
+		.dstOffset = dst < Gfx_GpuAddressOff ? dst : dst - Gfx_GpuAddressOff,
+		.size = size,
+	};
+	VkCopyBufferInfo2 info = {
+		.sType = VK_STRUCTURE_TYPE_COPY_BUFFER_INFO_2,
+		.srcBuffer = src < Gfx_GpuAddressOff ? g.cpu_buf : g.gpu_buf,
+		.dstBuffer = dst < Gfx_GpuAddressOff ? g.cpu_buf : g.gpu_buf,
+		.regionCount = 1,
+		.pRegions = &copy_region,
+	};
+	g.CmdCopyBuffer2(cmd, &info);
+}
+
+void vk_submit(VK_Submit submit, VkFence fence) {
+	var& g = st->gfx;
+	Scratch scratch;
+	var wait_info = push_slice(scratch, VkSemaphoreSubmitInfo, submit.wait.count);
+	var command_info = push_slice(scratch, VkCommandBufferSubmitInfo, submit.cmds.count);
+	var signal_info = push_slice(scratch, VkSemaphoreSubmitInfo, submit.signal.count);
+	Loop(i, wait_info.count) {
+		wait_info[i] = {
+			.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+			.semaphore = submit.wait[i].semaphore,
+			.value = submit.wait[i].value,
+		};
+	}
+	Loop(i, command_info.count) {
+		command_info[i] = {
+			.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+			.commandBuffer = submit.cmds[i],
+		};
+	}
+	Loop(i, signal_info.count) {
+		signal_info[i] = {
+			.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+			.semaphore = submit.signal[i].semaphore,
+			.value = submit.signal[i].value,
+		};
+	}
+	VkSubmitInfo2 info = {
+		.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+  .waitSemaphoreInfoCount = u32(wait_info.count),
+  .pWaitSemaphoreInfos = wait_info.data,
+		.commandBufferInfoCount = u32(command_info.count),
+		.pCommandBufferInfos = command_info.data,
+		.signalSemaphoreInfoCount = u32(signal_info.count),
+		.pSignalSemaphoreInfos = signal_info.data,
+	};
+	VK_CHECK(g.QueueSubmit2(g.device.graphics_queue, 1, &info, fence));
 }
 
 void vk_make_mipmaps(VkCommandBuffer cmd, VK_Image& image) {
@@ -1508,24 +1492,17 @@ Gfx_Sampler gfx_make_sampler(Gfx_SamplerDesc desc) {
 	return res;
 }
 
-Gfx_Buffer gfx_make_buffer(u64 size, b32 gpu, u64 align) {
+u64 gfx_make_buffer(u64 size, b32 gpu, u64 align) {
 	var& g = st->gfx;
-	u64 offset = 0;
+	u64 off = 0;
 	if(gpu) {
-		var& buffer = g.gpu_buf;
-		offset = offset_push(buffer.pos, size, align);
-		Assert(buffer.pos <= buffer.cap);
+		off = offset_push(g.gpu_pos, size, align) + Gfx_GpuAddressOff;
+		Assert(g.gpu_pos < g.gpu_cap);
 	} else {
-		var& buffer = g.cpu_buf;
-		offset = offset_push(buffer.pos, size, align);
-		Assert(buffer.pos <= buffer.cap);
+		off = offset_push(g.cpu_pos, size, align);
+		Assert(g.cpu_pos < g.cpu_cap);
 	}
-	Gfx_Buffer res = {
-		.gpu = gpu,
-		.base = offset,
-		.size = size,
-	};
-	return res;
+	return off;
 }
 
 Gfx_PipelineDesc gfx_query_pipeline_desc(Gfx_Pipeline pip) {
@@ -1551,7 +1528,6 @@ Gfx_ImageDesc gfx_query_image_desc(Gfx_Image img) {
 		.width = image.width,
 		.height = image.height,
 		.slices_count = image.count,
-		// .usage = image.usage,
 		.format = image.format,
 		.samples = image.sample_count,
 	};
@@ -1574,104 +1550,100 @@ void gfx_update_pipeline(Gfx_Pipeline pip, Gfx_PipelineDesc desc) {
 	pipeline.h = vk_make_pipeline(desc);
 }
 
-u64 gfx_update_image(Gfx_Image img, Slice<Slice<u8>> data, b32 sync) {
+u64 gfx_upload(Slice<Gfx_UploadOp> ops) {
 	var& g = st->gfx;
-	var image = pool_get(g.images, img);
-	u64 size = 0;
-	for(var e : data) size += e.size;
+	u64 total = 0;
+	for(var& op : ops) {
+		op.size = 0;
+		for(var s : op.src) op.size += s.size;
+		total += op.size;
+	}
+	Assert(total <= Gfx_StageBufferSize);
 	For {
+		u32 epoch = atomic_load(&g.stage_epoch);
 		os_mutex_lock(g.stage_mutex);
-		u64 stage_off;
-		if(ring_try_alloc(g.stage_ring, size, &stage_off)) {
+		u64 base;
+		if(ring_try_alloc(g.stage_ring, total, &base)) {
 			u64 off = 0;
-			for(var buf : data) {
-				MemCopy(g.stage_ring.base + stage_off + off, buf);
-				off += buf.size;
+			for(var& op : ops) {
+				op.stage_off = base + off;
+				for(var s : op.src) {
+					MemCopy(g.stage_ring.base + base + off, s);
+					off += s.size;
+				}
+				queue_push(g.stage_ops, op);
 			}
-			if(sync) {
-				var cmd = g.upload_cmd;
-				vk_begin_cmd(cmd);
-				vk_sync_image_now(cmd, image, VK_Sync_TransferDst);
-				vk_upload_image(cmd, image, stage_off);
-				if(image.mip_count > 1) vk_make_mipmaps(cmd, image);
-				vk_sync_image_now(cmd, image, VK_Sync_ShaderRead);
-				vk_end_cmd(cmd);
-				vk_submit_cmd(cmd);
-				os_mutex_unlock(g.stage_mutex);
-				return 0;
-			} else {
-				queue_push(g.stage_cmd_queue, {.type = Gfx_StageType_Texture, .stage_off = stage_off, .img = img});
-				os_mutex_unlock(g.stage_mutex);
-				return atomic_load(&g.stage_next_value);
-			}
+			u64 ticket = g.stage_next_value;
+			os_mutex_unlock(g.stage_mutex);
+			return ticket;
 		}
 		os_mutex_unlock(g.stage_mutex);
-		os_sleep_ms(1);
+		if(tctx.id == 0) {
+			gfx_stage_pump();
+			if(queue_count(g.inflight)) gfx_wait(queue_front(g.inflight).val);
+			gfx_stage_pump();
+		} else {
+			os_futex_wait(g.stage_epoch, epoch);
+		}
 	}
 }
 
-u64 gfx_update_buffer(Gfx_Buffer buf, u64 off, Slice<u8> data, b32 sync) {
+void gfx_stage_pump() {
+	Scratch scratch;
 	var& g = st->gfx;
-	For {
+	u64 done; VK_CHECK(g.GetSemaphoreCounterValue(vkdevice, g.stage_semaphore, &done));
+	while(queue_count(g.inflight) && queue_front(g.inflight).val <= done) {
 		os_mutex_lock(g.stage_mutex);
-		u64 stage_off;
-		if(ring_try_alloc(g.stage_ring, data.size, &stage_off)) {
-			MemCopy(g.stage_ring.base + stage_off, data.data, data.size);
-			if(sync) {
-				var cmd = g.upload_cmd;
-				vk_begin_cmd(cmd);
-				VkBufferCopy2 copy_region = {
-					.sType = VK_STRUCTURE_TYPE_BUFFER_COPY_2,
-					.srcOffset = g.stage_buffer.base + stage_off,
-					.dstOffset = buf.base + off,
-					.size = data.size,
-				};
-				VkCopyBufferInfo2 info = {
-					.sType = VK_STRUCTURE_TYPE_COPY_BUFFER_INFO_2,
-					.srcBuffer = g.cpu_buf.h,
-					.dstBuffer = g.gpu_buf.h,
-					.regionCount = 1,
-					.pRegions = &copy_region,
-				};
-				g.CmdCopyBuffer2(cmd, &info);
-				vk_end_cmd(cmd);
-				vk_submit_cmd(cmd);
-				os_mutex_unlock(g.stage_mutex);
-				return 0;
-			} else {
-				queue_push(g.stage_cmd_queue, {.type = Gfx_StageType_Buffer, .stage_off = stage_off, .buf = buf, .buf_off = off});
-				os_mutex_unlock(g.stage_mutex);
-				return atomic_load(&g.stage_next_value);
-			}
-		}
+		ring_release_to(g.stage_ring, queue_front(g.inflight).ring_end);
 		os_mutex_unlock(g.stage_mutex);
-		os_sleep_ms(1);
+		os_futex_wake(g.stage_epoch, I32_MAX);
+		queue_pop(g.inflight);
 	}
+	if(queue_full(g.inflight)) return;
+	os_mutex_lock(g.stage_mutex);
+	var ops = push_slice(scratch, Gfx_UploadOp, queue_count(g.stage_ops));
+	for(var& o : ops) o = queue_pop(g.stage_ops);
+	u64 ring_end = g.stage_ring.write;
+	u64 value = ops.count ? g.stage_next_value++ : 0;
+	os_mutex_unlock(g.stage_mutex);
+	if(!ops.count) return;
+
+	var cmd = g.upload_cmds[value % Gfx_FramesInFlight];
+	vk_begin_cmd(cmd);
+	for(var& op : ops) {
+		if(op.img.idx) {
+			var& img = pool_get(g.images, op.img);
+			vk_sync_image_now(cmd, img, VK_Sync_TransferDst);
+			vk_upload_image(cmd, img, op.stage_off);
+			if(img.mip_count > 1) vk_make_mipmaps(cmd, img);
+			vk_sync_image_now(cmd, img, VK_Sync_ShaderRead);
+		} else {
+			vk_copy_buffer(cmd, op.dst, op.stage_off, op.size);
+		}
+	}
+	vk_end_cmd(cmd);
+	VkCommandBuffer cmds[] = {cmd};
+	VK_SemaphoreSubmit signal[] = {{g.stage_semaphore, value}};
+	vk_submit({.cmds = slice(cmds), .signal = slice(signal)});
+	queue_push(g.inflight, {cmd, value, ring_end});
 }
 
-b32 gfx_update_vert_index(Gfx_Buffer vert_buf, u64 vert_off, Gfx_Buffer index_buf, u64 index_off, Slice<u8> vert_data, Slice<u8> index_data, u64* out_counter) {
+void gfx_wait(u64 ticket) {
 	var& g = st->gfx;
-	os_mutex_lock(g.stage_mutex);
-	u64 stage_off;
-	if(ring_try_alloc(g.stage_ring, vert_data.size + index_data.size, &stage_off)) {
-		MemCopy(g.stage_ring.base + stage_off, vert_data);
-		MemCopy(g.stage_ring.base + stage_off + vert_data.size, index_data);
-		queue_push(g.stage_cmd_queue, {
-			.type = Gfx_StageType_VertIndex,
-			.stage_off = stage_off,
-			.buf = vert_buf,
-			.buf_off = vert_off,
-			.index_buf = index_buf,
-			.index_off = index_off,
-			.buf_size = vert_data.size,
-			.index_size = index_data.size,
-		});
-		os_mutex_unlock(g.stage_mutex);
-		*out_counter = atomic_load(&g.stage_next_value);
-		return true;
-	}
-	os_mutex_unlock(g.stage_mutex);
-	return false;
+	if(tctx.id == 0) gfx_stage_pump();
+	VkSemaphoreWaitInfo wi = {
+		.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+		.semaphoreCount = 1,
+		.pSemaphores = &g.stage_semaphore,
+		.pValues = &ticket,
+	};
+	VK_CHECK(g.WaitSemaphores(vkdevice, &wi, UINT64_MAX));
+}
+
+u64 gfx_completed() {
+	var& g = st->gfx;
+	u64 done; VK_CHECK(g.GetSemaphoreCounterValue(vkdevice, g.stage_semaphore, &done));
+	return done;
 }
 
 void gfx_destroy_image(Gfx_Image img) {
@@ -1774,9 +1746,9 @@ void gfx_push_ctx(Gfx_DrawCtx constants) {
 void gfx_draw(u32 base_vert, u32 vert_count, u32 instance_count, u32 base_instance) {
 	st->gfx.CmdDraw(vk_cur_cmd(), vert_count, instance_count, base_vert, base_instance);
 }
-void gfx_draw_indirect(Region region, Gfx_Buffer buf, u32 offset, u32 stride) {
+void gfx_draw_indirect(Region region, u64 buf, u32 offset, u32 stride) {
 	var& g = st->gfx;
-	g.CmdDrawIndirect(vk_cur_cmd(), g.cpu_buf.h, buf.base + region.base*stride, region.count, stride);
+	g.CmdDrawIndirect(vk_cur_cmd(), g.cpu_buf, buf + region.base*stride, region.count, stride);
 }
 
 void gfx_draw_mesh(Gfx_Mesh mesh) {
@@ -1915,13 +1887,13 @@ void gfx_begin_pass(Gfx_Pass pass) {
 		}
 	} else {
 		VK_Image img = {
-			.h = g.swapchain.images[g.current_image_idx],
+			.h = g.swapchain.images[g.cur_image],
 			.count = 1,
 			.mip_count = 1,
 			.format = g.swapchain.format,
 		};
 		vk_sync_image(b, img, VK_Sync_ColorAttachment);
-		VkImageView vkview = g.swapchain.views[g.current_image_idx];
+		VkImageView vkview = g.swapchain.views[g.cur_image];
 		color_info = {
 			.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
 			.imageView = vkview,
@@ -1946,18 +1918,10 @@ void gfx_end_pass() {
 	g.CmdEndRendering(cmd);
 }
 
-u64 gfx_push_buffer(Gfx_Buffer& arena, u64 size) {
-	u64 res = offset_push(arena.pos, size);
-	Assert(arena.pos <= arena.size);
-	return res;
-}
-
 b32 gfx_ready(u64 counter) {
 	var& g = st->gfx;
 	return counter <= g.stage_completed;
 }
-
-u8* gfx_buffer_base_ptr(Gfx_Buffer buf) { return vk_get_vkbuffer(buf).base + buf.base; }
 
 void gfx_bind_pipeline(Gfx_Pipeline pip) {
 	var& g = st->gfx;
@@ -1990,14 +1954,13 @@ void gfx_make_bind(Gfx_DescriptorDesc desc) {
 	writer.binds_count++;
 }
 
-void gfx_bind_buffer(Gfx_Buffer buf, u32 binding) {
+void gfx_bind_buffer(u64 buf, u64 size, u32 binding) {
 	var& g = st->gfx;
 	var& writer = g.descriptor_writer;
-	VK_Buffer vkbuf = vk_get_vkbuffer(buf);
 	writer.buffers[writer.writes_count] = {
-		.buffer = vkbuf.h,
-		.offset = buf.base,
-		.range = buf.size,
+		.buffer = buf < Gfx_GpuAddressOff ? g.cpu_buf : g.gpu_buf,
+		.offset = buf < Gfx_GpuAddressOff ? buf : buf - Gfx_GpuAddressOff,
+		.range = size,
 	};
 	writer.writes[writer.writes_count] = {
 		.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
@@ -2014,10 +1977,9 @@ void gfx_bind_buffer(Gfx_Buffer buf, u32 binding) {
 void gfx_make_binding_buffers(Slice<Gfx_BufferDesc> descs) {
 	for(var desc : descs) {
 		gfx_make_bind({.binding = desc.binding});
-		Gfx_Buffer buf = gfx_make_buffer(desc.no_double ? desc.size : desc.size * Gfx_NumFramesInFlight, desc.gpu);
-		if(desc.out_buffer) *desc.out_buffer = buf;
-		if(desc.out_cpu_ptr) *desc.out_cpu_ptr = gfx_buffer_base_ptr(buf);
-		gfx_bind_buffer(buf, desc.binding);
+		u64 buf = gfx_make_buffer(desc.no_double ? desc.size : desc.size * Gfx_FramesInFlight, desc.gpu);
+		*desc.out_buf = buf;
+		gfx_bind_buffer(buf, desc.size, desc.binding);
 	}
 }
 
@@ -2106,7 +2068,6 @@ void gfx_init() {
 		};
 		VK_CHECK(g.CreateCommandPool(vkdevice, &graphics_pool_create_info, g.allocator, &g.device.cmd_pool));
 		g.images_in_flight = g.device.surface_capabilities.minImageCount;
-		g.frames_in_flight = g.images_in_flight - 1;
 		g.swapchain.surface_format = g.device.surface_formats[0];
 		Loop(i, g.device.surface_format_count) {
 			VkSurfaceFormatKHR format = g.device.surface_formats[i];
@@ -2122,15 +2083,15 @@ void gfx_init() {
 		}
 		g.swapchain.present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
 		vk_swapchain_create();
-		vk_make_cmd(g.device.cmd_pool, g.frames_in_flight, g.render_cmds);
-		vk_make_cmd(g.device.cmd_pool, 1, &g.upload_cmd);
+		vk_make_cmd(g.device.cmd_pool, Gfx_FramesInFlight, g.render_cmds);
+		vk_make_cmd(g.device.cmd_pool, Gfx_FramesInFlight, g.upload_cmds);
 		// Query pool
 		VkQueryPoolCreateInfo pool_info = {
 			.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
 			.queryType = VK_QUERY_TYPE_TIMESTAMP,
 			.queryCount = MaxTimeStamps,
 		};
-		Loop(i, Gfx_NumFramesInFlight) {
+		Loop(i, Gfx_FramesInFlight) {
 			VK_CHECK(g.CreateQueryPool(vkdevice, &pool_info, g.allocator, &g.query_pools[i]));
 		}
 #if BUILD_DEV
@@ -2142,7 +2103,7 @@ void gfx_init() {
 				VK_QUERY_PIPELINE_STATISTIC_INPUT_ASSEMBLY_VERTICES_BIT |
 				VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT,
 		};
-		Loop(i, Gfx_NumFramesInFlight) {
+		Loop(i, Gfx_FramesInFlight) {
 			VK_CHECK(g.CreateQueryPool(vkdevice, &stats_pool_info, g.allocator, &g.stats_query_pools[i]));
 		}
 		g.ns_per_tick = g.device.properties.limits.timestampPeriod;
@@ -2156,7 +2117,7 @@ void gfx_init() {
 			g.CreateSemaphore(vkdevice, &semaphore_create_info, g.allocator, &g.render_complete_semaphores[i]);
 			g.CreateSemaphore(vkdevice, &semaphore_create_info, g.allocator, &g.image_available_semaphores[i]);
 		}
-		Loop(i, g.frames_in_flight) {
+		Loop(i, Gfx_FramesInFlight) {
 			VkFenceCreateInfo fence_create_info = {
 				.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
 				.flags = VK_FENCE_CREATE_SIGNALED_BIT,
@@ -2184,10 +2145,55 @@ void gfx_init() {
 		g.CreateDescriptorPool(vkdevice, &pool_info, g.allocator, &g.descriptor_pool);
 	}
 
-	g.cpu_mem = vk_make_mem(Gfx_CpuMemSize);
-	g.gpu_mem = vk_make_mem(Gfx_GpuMemSize, true);
-	g.cpu_buf = vk_make_buffer(Gfx_CpuMemSize);
-	g.gpu_buf = vk_make_buffer(Gfx_GpuMemSize, true);
+	u32 type_idx[] = {g.device.cpu_type_idx, g.device.gpu_type_idx};
+	VkDeviceMemory* mems[] = {&g.cpu_mem, &g.gpu_mem};
+	u64 sizes[] = {Gfx_CpuMemSize, Gfx_GpuMemSize};
+	VkBuffer* buffers[] = {&g.cpu_buf, &g.gpu_buf};
+	g.cpu_cap = sizes[0];
+	g.gpu_cap = sizes[1];
+	Loop(i, 2) {
+		VkMemoryAllocateFlagsInfoKHR flags_info = {
+			.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO_KHR,
+			.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT,
+		};
+		VkMemoryAllocateInfo alloc_info = {
+			.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+			.pNext = &flags_info,
+			.allocationSize = sizes[i],
+			.memoryTypeIndex = type_idx[i],
+		};
+		VK_CHECK(g.AllocateMemory(vkdevice, &alloc_info, g.allocator, mems[i]));
+		
+		VkBufferUsageFlags buf_usage_flags =
+			VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+			VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+			VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+			VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+			VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+			VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+			VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT_KHR;
+		VkBufferCreateInfo buffer_create_info = {
+			.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+			.size = sizes[i],
+			.usage = buf_usage_flags,
+			.sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+		};
+		VK_CHECK(g.CreateBuffer(vkdevice, &buffer_create_info, g.allocator, buffers[i]));
+
+		// VkMemoryRequirements requirements;
+		// g.GetBufferMemoryRequirements(vkdevice, res.h, &requirements);
+		// u32 mem_prop_flags = gpu ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT : VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+		// u32 mem_idx = vk_find_memory_idx(requirements.memoryTypeBits, mem_prop_flags);
+		// VkMemoryAllocateInfo alloc_info = {
+		//   .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+		//   .allocationSize = requirements.size,
+		//   .memoryTypeIndex = mem_idx,
+		// };
+		// NoOp(alloc_info);
+
+		VK_CHECK(g.BindBufferMemory(vkdevice, *buffers[i], *mems[i], 0));
+	}
+	VK_CHECK(g.MapMemory(vkdevice, g.cpu_mem, 0, Gfx_CpuMemSize, 0, (void**)&g.cpu_mapped));
 
 	// VkBufferDeviceAddressInfoKHR gpu_address_info = {
 	// 	.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO_KHR,
@@ -2200,7 +2206,7 @@ void gfx_init() {
 	// };
 	// g.cpu_buf_address = g.GetBufferDeviceAddress(vkdevice, &cpu_address_info);
 	g.stage_buffer = gfx_make_buffer(Gfx_StageBufferSize, 0);
-	g.stage_ring = ring_make(gfx_buffer_base_ptr(g.stage_buffer), g.stage_buffer.size);
+	g.stage_ring = ring_make(g.cpu_mapped + g.stage_buffer, Gfx_StageBufferSize);
 }
 
 void gfx_shutdown() {
@@ -2217,20 +2223,20 @@ void gfx_shutdown() {
 
 void gfx_begin_timestamp(String name) {
 	var& g = st->gfx;
-	u32 idx = g.zone_count[g.cur_frame_idx]++;
-	g.zone_names[g.cur_frame_idx*MaxTimeStamps + idx] = name;
-	g.zone_depth[g.cur_frame_idx*MaxTimeStamps + idx] = g.stack_depth;
+	u32 idx = g.zone_count[g.cur_frame]++;
+	g.zone_names[g.cur_frame*MaxTimeStamps + idx] = name;
+	g.zone_depth[g.cur_frame*MaxTimeStamps + idx] = g.stack_depth;
 	g.open_zone_index[g.stack_depth] = idx;
 	g.stack_depth++;
-	g.CmdWriteTimestamp(vk_cur_cmd(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g.query_pools[g.cur_frame_idx], idx*2);
-	g.CmdBeginQuery(vk_cur_cmd(), g.stats_query_pools[g.cur_frame_idx], idx, 0);
+	g.CmdWriteTimestamp(vk_cur_cmd(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g.query_pools[g.cur_frame], idx*2);
+	g.CmdBeginQuery(vk_cur_cmd(), g.stats_query_pools[g.cur_frame], idx, 0);
 }
 void gfx_end_timestamp() {
 	var& g = st->gfx;
 	g.stack_depth--;
 	u32 idx = g.open_zone_index[g.stack_depth];
-	g.CmdWriteTimestamp(vk_cur_cmd(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.query_pools[g.cur_frame_idx], idx*2 + 1);
-	g.CmdEndQuery(vk_cur_cmd(), g.stats_query_pools[g.cur_frame_idx], idx);
+	g.CmdWriteTimestamp(vk_cur_cmd(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g.query_pools[g.cur_frame], idx*2 + 1);
+	g.CmdEndQuery(vk_cur_cmd(), g.stats_query_pools[g.cur_frame], idx);
 }
 
 void gfx_begin() {
@@ -2240,8 +2246,8 @@ void gfx_begin() {
 	g.is_first_pass = true;
 	{
 		ProfBlock("rendering waiting");
-		VK_CHECK(g.WaitForFences(vkdevice, 1, &g.in_flight_fences[g.cur_frame_idx], true, U64_MAX));
-		VK_CHECK(g.ResetFences(vkdevice, 1, &g.in_flight_fences[g.cur_frame_idx]));
+		VK_CHECK(g.WaitForFences(vkdevice, 1, &g.in_flight_fences[g.cur_frame], true, U64_MAX));
+		VK_CHECK(g.ResetFences(vkdevice, 1, &g.in_flight_fences[g.cur_frame]));
 	}
 	VkCommandBuffer cmd = vk_cur_cmd();
 	vk_begin_cmd(cmd);
@@ -2252,14 +2258,14 @@ void gfx_begin() {
 	Assert(g.stack_depth == 0);
 	g.cur_prof_frame.start_ms = F64_MAX;
 	g.cur_prof_frame.end_ms = 0;
-	u32 query_count = g.zone_count[g.cur_frame_idx];
+	u32 query_count = g.zone_count[g.cur_frame];
 	array_clear(g.cur_prof_frame.zones);
 	if(query_count) {
 		u64 timestamps[MaxTimeStamps*2] = {};
-		VK_CHECK(g.GetQueryPoolResults(vkdevice, g.query_pools[g.cur_frame_idx], 0, query_count*2, sizeof(u64)*query_count*2,
+		VK_CHECK(g.GetQueryPoolResults(vkdevice, g.query_pools[g.cur_frame], 0, query_count*2, sizeof(u64)*query_count*2,
 			timestamps, sizeof(u64), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT));
 		Gfx_PipelineStats stats[MaxTimeStamps] = {};
-		VK_CHECK(g.GetQueryPoolResults(vkdevice, g.stats_query_pools[g.cur_frame_idx], 0, query_count, sizeof(Gfx_PipelineStats)*query_count,
+		VK_CHECK(g.GetQueryPoolResults(vkdevice, g.stats_query_pools[g.cur_frame], 0, query_count, sizeof(Gfx_PipelineStats)*query_count,
 			stats, sizeof(Gfx_PipelineStats), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT));
 		Loop(i, query_count) {
 			u64 start = timestamps[i*2 + 0];
@@ -2273,15 +2279,15 @@ void gfx_begin() {
 				.start = start_ms,
 				.end = end_ms,
 				.name = name,
-				.depth = g.zone_depth[g.cur_frame_idx*MaxTimeStamps + i],
+				.depth = g.zone_depth[g.cur_frame*MaxTimeStamps + i],
 				.vert_invocations = stats[i].vert_invocations,
 				.frag_invocations = stats[i].frag_invocations,
 			});
 		}
 	}
-	g.CmdResetQueryPool(cmd, g.query_pools[g.cur_frame_idx], 0, MaxTimeStamps);
-	g.CmdResetQueryPool(cmd, g.stats_query_pools[g.cur_frame_idx], 0, MaxTimeStamps);
-	g.zone_count[g.cur_frame_idx] = 0;
+	g.CmdResetQueryPool(cmd, g.query_pools[g.cur_frame], 0, MaxTimeStamps);
+	g.CmdResetQueryPool(cmd, g.stats_query_pools[g.cur_frame], 0, MaxTimeStamps);
+	g.zone_count[g.cur_frame] = 0;
 #endif
 
 	g.swapchain_resized = false;
@@ -2301,7 +2307,7 @@ void gfx_begin() {
 	{
 		ProfBlock("swapchain flip waiting");
 #if GFX_X11 // NOTE: on x11 errors
-		VkResult res = g.AcquireNextImageKHR(vkdevice, g.swapchain.h, U64_MAX, vk_get_cur_image_available_semaphore(), null, &g.current_image_idx);
+		VkResult res = g.AcquireNextImageKHR(vkdevice, g.swapchain.h, U64_MAX, vk_get_cur_image_available_semaphore(), null, &g.cur_image);
 		if(res != VK_SUCCESS) {
 			// Warn("%s", vk_result_str(res));
 		}
@@ -2309,7 +2315,10 @@ void gfx_begin() {
 		VK_CHECK(g_g.AcquireNextImageKHR(vkdevice, g_g.swapchain.handle, U64_MAX, image_available_semaphore, null, &image_index));
 #endif
 	}
+	
+	gfx_stage_pump();
 
+	#if 0
 	VK_CHECK(g.GetSemaphoreCounterValue(vkdevice, g.stage_semaphore, &g.stage_completed));
 	if(g.stage_completed == g.stage_submitted) {
 		os_mutex_lock(g.stage_mutex);
@@ -2320,63 +2329,64 @@ void gfx_begin() {
 		os_mutex_unlock(g.stage_mutex);
 		if(batch.count) {
 			g.stage_submitted = atomic_inc(&g.stage_next_value);
-			vk_begin_cmd(g.upload_cmd);
+			var cmd = g.upload_cmds[0];
+			vk_begin_cmd(cmd);
 			for(var stage_cmd : batch) {
 				switch(stage_cmd.type) {
 					InvalidDefaultCase;
 					case Gfx_StageType_Texture: {
 						var& img = pool_get(g.images, stage_cmd.img);
-						vk_sync_image_now(g.upload_cmd, img, VK_Sync_TransferDst);
-						vk_upload_image(g.upload_cmd, img, stage_cmd.stage_off);
-						if(img.mip_count > 1) vk_make_mipmaps(g.upload_cmd, img);
-						vk_sync_image_now(g.upload_cmd, img, VK_Sync_ShaderRead);
+						vk_sync_image_now(cmd, img, VK_Sync_TransferDst);
+						vk_upload_image(cmd, img, stage_cmd.stage_off);
+						if(img.mip_count > 1) vk_make_mipmaps(cmd, img);
+						vk_sync_image_now(cmd, img, VK_Sync_ShaderRead);
 					}break;
 					case Gfx_StageType_Buffer: {
 						VkBufferCopy2 copy_region = {
 							.sType = VK_STRUCTURE_TYPE_BUFFER_COPY_2,
-							.srcOffset = g.stage_buffer.base + stage_cmd.stage_off,
-							.dstOffset = stage_cmd.buf.base + stage_cmd.buf_off,
+							.srcOffset = g.stage_buffer + stage_cmd.stage_off,
+							.dstOffset = stage_cmd.buf - Gfx_GpuAddressOff,
 							.size = stage_cmd.buf_size,
 						};
 						VkCopyBufferInfo2 info = {
 							.sType = VK_STRUCTURE_TYPE_COPY_BUFFER_INFO_2,
-							.srcBuffer = g.cpu_buf.h,
-							.dstBuffer = g.gpu_buf.h,
+							.srcBuffer = g.cpu_buf,
+							.dstBuffer = g.gpu_buf,
 							.regionCount = 1,
 							.pRegions = &copy_region,
 						};
-						g.CmdCopyBuffer2(g.upload_cmd, &info);
+						g.CmdCopyBuffer2(cmd, &info);
 					}break;
 					case Gfx_StageType_VertIndex: {
 						VkBufferCopy2 regions[] = {
 							{
 								.sType = VK_STRUCTURE_TYPE_BUFFER_COPY_2,
-								.srcOffset = g.stage_buffer.base + stage_cmd.stage_off,
-								.dstOffset = stage_cmd.buf.base + stage_cmd.buf_off,
+								.srcOffset = g.stage_buffer + stage_cmd.stage_off,
+								.dstOffset = stage_cmd.buf - Gfx_GpuAddressOff,
 								.size = stage_cmd.buf_size,
 							},
 							{
 								.sType = VK_STRUCTURE_TYPE_BUFFER_COPY_2,
-								.srcOffset = g.stage_buffer.base + stage_cmd.stage_off + stage_cmd.buf_size,
-								.dstOffset = stage_cmd.index_buf.base + stage_cmd.index_off,
+								.srcOffset = g.stage_buffer + stage_cmd.stage_off + stage_cmd.buf_size,
+								.dstOffset = stage_cmd.index_buf - Gfx_GpuAddressOff,
 								.size = stage_cmd.index_size,
 							}
 						};
 						VkCopyBufferInfo2 info = {
 							.sType = VK_STRUCTURE_TYPE_COPY_BUFFER_INFO_2,
-							.srcBuffer = g.cpu_buf.h,
-							.dstBuffer = g.gpu_buf.h,
+							.srcBuffer = g.cpu_buf,
+							.dstBuffer = g.gpu_buf,
 							.regionCount = stage_cmd.index_size ? 2u : 1,
 							.pRegions = regions,
 						};
-						g.CmdCopyBuffer2(g.upload_cmd, &info);
+						g.CmdCopyBuffer2(cmd, &info);
 					}break;
 				}
 			}
-			vk_end_cmd(g.upload_cmd);
+			vk_end_cmd(cmd);
 			VkCommandBufferSubmitInfo command_info = {
 				.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-				.commandBuffer = g.upload_cmd,
+				.commandBuffer = cmd,
 			};
 			VkSemaphoreSubmitInfo signal_info = {
 				.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
@@ -2393,6 +2403,7 @@ void gfx_begin() {
 			VK_CHECK(g.QueueSubmit2(g.device.graphics_queue, 1, &info, null));
 		}
 	}
+	#endif
 }
 
 void gfx_end() {
@@ -2400,7 +2411,7 @@ void gfx_end() {
 	var& g = st->gfx;
 	VkCommandBuffer cmd = vk_cur_cmd();
 	VK_Image img = {
-		.h = g.swapchain.images[g.current_image_idx],
+		.h = g.swapchain.images[g.cur_image],
 		.count = 1,
 		.mip_count = 1,
 		.format = g.swapchain.format,
@@ -2411,29 +2422,10 @@ void gfx_end() {
 
 	///////////////////////////////////
 	// Render
-	VkSemaphoreSubmitInfo wait_info = {
-		.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
-		.semaphore = vk_get_cur_image_available_semaphore(),
-		.stageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-	};
-	VkCommandBufferSubmitInfo command_info = {
-		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-		.commandBuffer = vk_cur_cmd(),
-	};
-	VkSemaphoreSubmitInfo signal_info = {
-		.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
-		.semaphore = vk_get_cur_render_complete_semaphore(),
-	};
-	VkSubmitInfo2 info = {
-		.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
-		.waitSemaphoreInfoCount = 1,
-		.pWaitSemaphoreInfos = &wait_info,
-		.commandBufferInfoCount = 1,
-		.pCommandBufferInfos = &command_info,
-		.signalSemaphoreInfoCount = 1,
-		.pSignalSemaphoreInfos = &signal_info,
-	};
-	VK_CHECK(g.QueueSubmit2(g.device.graphics_queue, 1, &info, g.in_flight_fences[g.cur_frame_idx]));
+	VK_SemaphoreSubmit wait[] = {{.semaphore = vk_get_cur_image_available_semaphore()}};
+	VkCommandBuffer cmds[] = {vk_cur_cmd()};
+	VK_SemaphoreSubmit signal[] = {{.semaphore = vk_get_cur_render_complete_semaphore()}};
+	vk_submit({.wait = slice(wait), .cmds = slice(cmds), .signal = slice(signal)}, g.in_flight_fences[g.cur_frame]);
 
 	///////////////////////////////////
 	// Present
@@ -2444,7 +2436,7 @@ void gfx_end() {
 		.pWaitSemaphores = &render_complete,
 		.swapchainCount = 1,
 		.pSwapchains = &g.swapchain.h,
-		.pImageIndices = &g.current_image_idx,
+		.pImageIndices = &g.cur_image,
 	};
 #if GFX_X11 // NOTE: on x11 errors
 	VkResult res = g.QueuePresentKHR(g.device.graphics_queue, &present_info);
@@ -2455,7 +2447,6 @@ void gfx_end() {
 #else
 	VK_CHECK(g_g.QueuePresentKHR(g_g.device.graphics_queue, &present_info));
 #endif
-	g.cur_frame_idx = (g.cur_frame_idx + 1) % g.frames_in_flight;
-	g.current_frame_idx_plus_one = (g.current_frame_idx_plus_one + 1) % (g.frames_in_flight+1);
+	g.cur_frame = (g.cur_frame + 1) % Gfx_FramesInFlight;
 }
 

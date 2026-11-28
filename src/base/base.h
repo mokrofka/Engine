@@ -299,8 +299,8 @@ void DebugTrap();
 #define atomic_swap(x, v)  atomic_swap_explicit((x), (v), AtomicSeqCst)
 #define atomic_cmp_swap(x, expect, v) atomic_cmp_swap_explicit((x), (expect), (v), (AtomicSeqCst), (AtomicSeqCst))
 #define atomic_cmp_swap_weak(x, expect, v) atomic_cmp_swap_weak_explicit((x), (expect), (v), (AtomicSeqCst), (AtomicSeqCst))
-inline b32 atomic_cmp_set(u32* x, u32 expect, u32 v) { return atomic_cmp_swap(x, &expect, v); }
-inline u32 atomic_cmp_swap_old(u32* x, u32 expect, u32 v) { u32 res = expect; atomic_cmp_swap(x, &res, v); return res; }
+#define atomic_cmp_set(x, expect, v) 					({typeof(*(x)) temp = expect; atomic_cmp_swap(x, &temp, v);})
+#define atomic_cmp_swap_old(x, expect, v) ({typeof(*(x)) temp = expect; atomic_cmp_swap(x, &temp, v); temp;})
 
 ////////////////////////////////////////////////////////////////////////
 // Defer
@@ -549,7 +549,7 @@ void MemCopy(void* d, Slice<u8> s);
 // RandyGaul stackless coroutine
 #define CoroutineMaxDepth 8
 #define CoroutineCaseOffset Million(1)
-#define CoroutineStackSize (512)
+#define CoroutineStackSize 512
 struct Coroutine {
 	f32 wait_elapsed;
 	f32 for_elapsed;
@@ -3143,7 +3143,7 @@ struct ThreadPool {
 	u32 ctx_write;
 };
 
-WaitGroup thread_wg_make(u32 count);
+WaitGroup thread_make_wg(u32 count);
 WaitGroup thread_push(TaskDesc desc);
 WaitGroup thread_push(void* ctx, TaskFn* fn, TaskPriority prio = TaskPriority_High);
 WaitGroup thread_push_batch(Slice<TaskDesc> tasks);
@@ -3180,8 +3180,8 @@ template<typename T, typename F> void thread_parallel_for(u32 chunk_size, Slice<
 
 ////////////////////////////////////////////////////////////////////////
 // @Profile
-const u32 ProfHistoryNum = 4;
-const u32 ProfEventsNum = 512;
+const u32 ProfHistoryCount = 4;
+const u32 ProfEventCount = 512;
 
 struct ProfEvent {
 	u32 depth : 8;
@@ -3197,16 +3197,16 @@ struct _ProfBlock {
 };
 
 struct ProfTrack {
-	Queue<ProfEvent, ProfEventsNum> events;
+	Queue<ProfEvent, ProfEventCount> events;
 	u32 cur_write;
-	Array<Rng1u, ProfHistoryNum> events_ranges;
+	Array<Rng1u, ProfHistoryCount> events_ranges;
 };
 
 struct ProfState {
 	u32 main_stack_depth;
 	Array<u32, 32> main_stack_idx;
 	ProfTrack tracks[Thread_NumWorkers+1];
-	Array<Rng1u64, ProfHistoryNum> frames_tsc;
+	Array<Rng1u64, ProfHistoryCount> frames_tsc;
 	Array<ProfEvent, 32> workers_stack[Thread_NumWorkers];
 	Mutex workers_lock[Thread_NumWorkers];
 	u64 tsc_start;
