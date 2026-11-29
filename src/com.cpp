@@ -137,11 +137,6 @@ TextureId make_texture(TextureDesc desc) {
 		TextureId id;
 		TextureDesc desc;
 	};
-	var& ctx = thread_push_ctx(Ctx);
-	ctx = {
-		res,
-		desc,
-	};
 	var f = [](void* c) {
 		Scratch scratch;
 		var& g = *st;
@@ -177,8 +172,12 @@ TextureId make_texture(TextureDesc desc) {
 			.texture = {image, view},
 		});
 	};
+	// var& ctx = thread_push_ctx(Ctx);
+	Ctx ctx = {};
+	ctx = {res, desc};
 	if(desc.name.size) {
-		thread_push({&ctx, f});
+		// thread_push({&ctx, f, TaskPriority_Low});
+		thread_push(0, TaskPriority_Low, [=]() mutable { f(&ctx);});
 	} else if(desc.data) {
 		f(&ctx);
 	}
@@ -213,7 +212,6 @@ MeshId make_mesh(MeshDesc desc) {
 	ProfFunc;
 	Scratch scratch;
 	var& g = *st;
-	MeshId res = {array_push(g.meshes, g.meshes[g.meshes_ids[Mesh_Dummy].idx])};
 	if(desc.name.size) {
 		desc = load_mesh(scratch, desc.name);
 	}
@@ -233,49 +231,31 @@ MeshId make_mesh(MeshDesc desc) {
 	};
 	u64 ticket = gfx_upload(slice(ops));
 	LockScope(g.pending_mutex);
-	array_push(g.pending, {
-		.type = PendingType_Mesh,
-		.ticket = ticket,
-		.mesh_id = res,
-		.mesh = {
+	MeshId res = {};
+	if(desc.dummy) {
+		Gfx_Mesh mesh = {
 			.base_vert = base_vert,
 			.vert_count = u32(desc.vertices.count),
 			.base_index = base_index,
 			.index_count = u32(desc.indices.count),
-			.aabb = desc.aabb,
-		}
-	});
-	return res;
-}
-
-MeshId make_mesh_idle(MeshDesc desc) {
-	Scratch scratch;
-	var& g = *st;
-	if(desc.name.size) {
-		desc = load_mesh(scratch, desc.name);
+		};
+		res = {array_push(g.meshes, mesh)};
+		gfx_wait(ticket);
+	} else {
+		res = {array_push(g.meshes, g.meshes[g.meshes_ids[Mesh_Dummy].idx])};
+		array_push(g.pending, {
+			.type = PendingType_Mesh,
+			.ticket = ticket,
+			.mesh_id = res,
+			.mesh = {
+				.base_vert = base_vert,
+				.vert_count = u32(desc.vertices.count),
+				.base_index = base_index,
+				.index_count = u32(desc.indices.count),
+				.aabb = desc.aabb,
+			}
+		});
 	}
-	u64 vert_dst = r_push_buffer(g.gpu_vertices, slice_size(desc.vertices));
-	u32 base_vert = (vert_dst - g.gpu_vertices.buf) / sizeof(Vertex);
-	u64 index_dst = 0;
-	u32 base_index = 0;
-	if(desc.indices.count) {
-		index_dst = r_push_buffer(g.gpu_indices, slice_size(desc.indices));
-		base_index = (index_dst - g.gpu_indices.buf) / sizeof(u32);
-	}
-	Slice<u8> vert[] = {slice_to_bytes(desc.vertices)};
-	Slice<u8> index[] = {slice_to_bytes(desc.indices)};
-	Gfx_UploadOp ops[] = {
-		{.dst = vert_dst, .src = slice(vert)},
-		{.dst = index_dst, .src = slice(index)}
-	};
-	gfx_wait(gfx_upload(slice(ops)));
-	Gfx_Mesh mesh = {
-		.base_vert = base_vert,
-		.vert_count = (u32)desc.vertices.count,
-		.base_index = base_index,
-		.index_count = (u32)desc.indices.count,
-	};
-	MeshId res = {array_push(g.meshes, mesh)};
 	return res;
 }
 
@@ -314,14 +294,16 @@ FontId make_font(FontDesc desc) {
 		FontDesc desc;
 		FontId font_id;
 	};
-	var& ctx = thread_push_ctx(Ctx);
+	// var& ctx = thread_push_ctx(Ctx);
+	Ctx ctx = {};
 	ctx = {
 		.desc = desc,
 		.font_id = res,
 	};
-	thread_push(&ctx, [](void* in) {
+	thread_push({}, {}, [=]() {
+	// thread_push(&ctx, [](void* in) {
 		Scratch scratch;
-		Ctx& ctx = *(Ctx*)in;
+		// Ctx& ctx = *(Ctx*)in;
 		var& g = *st;
 		String path = strf(scratch, "%s/%s", st->fonts_dir, ctx.desc.name);
 		Slice data = os_file_path_read_all(scratch, path);
@@ -695,7 +677,7 @@ void r_init() {
 		g.textures_ids[Texture_DummyCubeMap] = make_texture_idle(cube);
 		var cpu_state = (GpuState*)(st->gfx.cpu_mapped + g.cpu_state);
 		cpu_state->cubemap = texture_descriptor_idx(g.textures_ids[Texture_DummyCubeMap]);
-		g.meshes_ids[Mesh_Dummy] = make_mesh_idle({.name = "dummy.glb"});
+		g.meshes_ids[Mesh_Dummy] = make_mesh({.name = "dummy.glb", .dummy = true});
 		g.fonts_ids[Font_Dummy] = make_font_idle({"Roboto-Bold.ttf", 32});
 	}
 	
@@ -2136,6 +2118,7 @@ f32 light_rad_min = 300;
 f32 light_rad_max = 600;
 
 void dev_update() {
+	ProfFunc;
 	Scratch scratch;
 	var& g = *st;
 	if(os_key_pressed(Key_F1)) g.prof_win.win.open = !g.prof_win.win.open;
@@ -2355,7 +2338,9 @@ void dev_update() {
 							f64 ms_to_ticks = f64(cpu_frequency) / Thousand(1);
 							f64 ticks_to_ms = 1/ms_to_ticks;
 							f64 ticks_to_pixels = timeline_width / (ms_to_ticks * timeline_max_time);
-							var first_tsc = prof.frames_tsc[(prof.cur_frame - ProfHistoryCount) % ProfHistoryCount];
+							u32 history_count = Min(prof.cur_frame, ProfHistoryCount);
+							u32 history_start = prof.cur_frame - history_count;
+							var first_tsc = prof.frames_tsc[(history_start - ProfHistoryCount) % ProfHistoryCount];
 							var draw = ImGui::GetWindowDrawList();
 							
 							f32 bar_height = 20;
@@ -2376,16 +2361,19 @@ void dev_update() {
 							}
 							cursor.y += bar_height;
 
-							imgui_draw_rect_filled(draw, {V2{timeline_rect.min.x, cursor.y}, V2{timeline_rect.max.x, cursor.y+bar_height}}, u32_from_rgba(v4(v3(0.3f),0.3f)));
-							imgui_draw_text(draw, V2{timeline_rect.min.x, cursor.y}, bg_text_col, "main thread");
-							cursor.y += bar_height;
-
 							b32 first_time = true;
-							ImGuiPushClipRect(timeline_rect) Loop(k, Thread_NumWorkers) {
+							ImGuiPushClipRect(timeline_rect) Loop(k, Thread_WorkerCount+1) {
+								String name = {};
+								if(k == 0) name = "Main Thread";
+								else name = strf(scratch, "Worker %i", k-1);
+								imgui_draw_rect_filled(draw, {V2{timeline_rect.min.x, cursor.y}, V2{timeline_rect.max.x, cursor.y+bar_height}}, u32_from_rgba(v4(v3(0.3f),0.3f)));
+								imgui_draw_text(draw, V2{timeline_rect.min.x, cursor.y}, bg_text_col, name);
+								cursor.y += bar_height;
 								var& track = prof.tracks[k];
 								u32 track_depth = 0;
-								Loop(i, ProfHistoryCount) {
-									u32 frame_idx = (prof.cur_frame - ProfHistoryCount + i) % ProfHistoryCount;
+
+								Loop(i, history_count) {
+									u32 frame_idx = (history_start - ProfHistoryCount + i) % ProfHistoryCount;
 									var range = track.events_ranges[frame_idx];
 									var frame_tsc = prof.frames_tsc[frame_idx];
 									Rng2 rect = rng2_shift({V2{f32((frame_tsc.min - first_tsc.min) * ticks_to_pixels), timeline_rect.min.y}, V2{f32((frame_tsc.max - first_tsc.min) * ticks_to_pixels), timeline_rect.max.y}}, V2{cursor.x});
@@ -2395,7 +2383,7 @@ void dev_update() {
 									}
 									LoopRange(j, range) {
 										var event = track.events.data[j % ProfEventCount];
-										track_depth = Max(track_depth, event.depth);
+										track_depth = Max(track_depth, event.depth+1);
 										f32 start = (event.tsc_start - first_tsc.min) * ticks_to_pixels;
 										f32 end = (event.tsc_end - first_tsc.min) * ticks_to_pixels;
 										f32 bar_h = 20;
@@ -2436,7 +2424,7 @@ void dev_update() {
 								}
 								if(zoom_dt != 0) {
 									f32 log_scale = Loge(timeline_scale) + zoom_dt;
-									f32 new_scale = Clamp(Exp(log_scale), 0.2, 1000);
+									f32 new_scale = Clamp(Exp(log_scale), 0.02, 10000);
 									f32 scale_factor = new_scale / timeline_scale;
 									timeline_scale = new_scale;
 									V2 mouse_pos = ImGui::GetMousePos() - timeline_rect.min;
@@ -2545,7 +2533,7 @@ void dev_update() {
 						V2 text_pos = {0, text_height_off};
 						text_pos = {rect.min.x, world_to_screen2(cam, text_pos, rect.min).y};
 						imgui_draw_text(draw, l.thread_name_text_size, text_pos, ColorWhite, str);
-						Loop(i, Thread_NumWorkers) {
+						Loop(i, Thread_WorkerCount) {
 							thread_height_offset += thread_height;
 							String str = strf(scratch, "Worker %i", i);
 							V2 text_pos = {0, thread_height_offset + text_height_off};
@@ -4304,7 +4292,11 @@ if(data->ctx == null) {
 	os_exit(0);
 
 	hotreload:
-	thread_wait_remanings();
+	// thread_wait_remanings();
+	thread_wait_all();
+
+	prof_st = {};
+
 }
 
 // b32 ray_intersect_AABB(Ray ray, AABB aabb) {
@@ -4704,24 +4696,38 @@ void update_game() {
 	{
 		ProfBlock("push jobs");
 		Loop(i, 2) {
-			thread_push({.fn = [](void* ctx) {os_sleep_ms(rand_u32()%6);}, .priority = TaskPriority_Low});
+			// thread_push({.fn = [](void* ctx) {os_sleep_ms(rand_u32()%6);}, .priority = TaskPriority_Low});
+			thread_push(0, TaskPriority_High, [=]() { rand_u32(6); });
 		}
-		WaitGroup id0 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
-		WaitGroup id1 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
-		WaitGroup id2 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
-		WaitGroup id3 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
-		TaskDesc tasks[] = {
-			{.fn = [](void* ctx) { os_sleep_ms(2); }},
-			{.fn = [](void* ctx) { os_sleep_ms(2); }},
-			{.fn = [](void* ctx) { os_sleep_ms(2); }},
-			{.fn = [](void* ctx) { os_sleep_ms(2); }},
-		};
-		WaitGroup batch = thread_push_batch(slice(tasks));
-		thread_wg_wait(id0);
-		thread_wg_wait(id1);
-		thread_wg_wait(id2);
-		thread_wg_wait(id3);
-		thread_wg_wait(batch);
+		// WaitGroup id0 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
+		// WaitGroup id1 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
+		// WaitGroup id2 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
+		// WaitGroup id3 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
+		// TaskDesc tasks[] = {
+		// 	{.fn = [](void* ctx) { os_sleep_ms(2); }},
+		// 	{.fn = [](void* ctx) { os_sleep_ms(2); }},
+		// 	{.fn = [](void* ctx) { os_sleep_ms(2); }},
+		// 	{.fn = [](void* ctx) { os_sleep_ms(2); }},
+		// };
+		// WaitGroup batch = thread_push_batch(slice(tasks));
+		// NoOp(id0);
+		// NoOp(id1);
+		// NoOp(id2);
+		// NoOp(id3);
+		// NoOp(batch);
+
+		// thread_wg_wait(id0);
+		// thread_wg_wait(id1);
+		// thread_wg_wait(id2);
+		// thread_wg_wait(id3);
+		// thread_wg_wait(batch);
+
+		// WaitGroup wg = {};
+		thread_push(0, TaskPriority_High, [=]() { Info("hello"); }); // closure copied into the task
+		// thread_push(&wg, &my_ctx, my_fn);															 // old-style ctx + fn still works
+		// thread_wait(&wg);
+
+		// thread_parallel_for(n, 256, &data, [](void* ctx, u32 base, u32 count) { /* ... */ });
 	}
 	#endif
 

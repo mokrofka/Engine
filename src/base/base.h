@@ -645,7 +645,7 @@ union f32x4 {
 	f32 v[4];
 };
 
-void cpu_relax();
+void cpu_pause();
 #define SimdShuffle(a, b, c, d) (((d) << 6) | ((c) << 4) | ((b) << 2) | (a))
 #define simd_shuffle(a, b, imm) f32x4(_mm_shuffle_ps(a.p, b.p, imm))
 
@@ -2312,8 +2312,8 @@ template<typename T, i32 N> struct QueueMPMC {
 		T elem;
 		u64 seq;
 	};
-	alignas(64) u32 read;
-	alignas(64) u32 write;
+	alignas(64) u64 read;
+	alignas(64) u64 write;
 	Slot data[N];
 };
 
@@ -2324,10 +2324,10 @@ template<typename T, i32 N> QueueMPMC<T, N> queue_mpmc_make() {
 }
 template<typename T, i32 N> b32 queue_try_push(QueueMPMC<T, N>& q, T elem) {
 	For {
-		u32 write = atomic_load(&q.write);
+		u64 write = atomic_load(&q.write);
 		var& slot = q.data[write % q.cap];
 		u64 seq = atomic_load(&slot.seq);
-		i64 dif = (i64)seq - (i64)write;
+		i64 dif = i64(seq) - i64(write);
 		if(dif == 0) {
 			if(atomic_cmp_swap_weak(&q.write, &write, write+1)) {
 				slot.elem = elem;
@@ -2339,10 +2339,10 @@ template<typename T, i32 N> b32 queue_try_push(QueueMPMC<T, N>& q, T elem) {
 }
 template<typename T, i32 N> b32 queue_try_pop(QueueMPMC<T, N>& q, T* out) {
 	For {
-		u32 read = atomic_load(&q.read);
+		u64 read = atomic_load(&q.read);
 		var& slot = q.data[read % q.cap];
 		u64 seq = atomic_load(&slot.seq);
-		i64 dif = (i64)seq - (i64)(read+1);
+		i64 dif = i64(seq) - i64(read+1);
 		if(dif == 0) {
 			if(atomic_cmp_swap_weak(&q.read, &read, read+1)) {
 				T res = slot.elem;
@@ -3080,108 +3080,158 @@ void imgui_platform_set_clipboard_text(struct ImGuiContext* ctx, const char* tex
 
 ////////////////////////////////////////////////////////////////////////
 // @Thread
-const u32 Thread_MaxTasks = 1024;
-const u32 Thread_MaxCounters = 1024;
-const u32 Thread_NumWorkers = 4;
+// const u32 Thread_MaxTasks = 1024;
+// const u32 Thread_MaxCounters = 1024;
+// const u32 Thread_WorkerCount = 4;
 
-struct WaitGroup { u32 idx; };
+// struct WaitGroup { u32 idx; };
 
-enum TaskPriority {
-	TaskPriority_High,
-	TaskPriority_Low,
-	TaskPriority_COUNT,
-};
+// enum TaskPriority {
+// 	TaskPriority_High,
+// 	TaskPriority_Low,
+// 	TaskPriority_COUNT,
+// };
+
+// typedef void TaskFn(void* ctx);
+
+// struct TaskDesc {
+// 	void* ctx;
+// 	TaskFn* fn;
+// 	TaskPriority priority;
+// };
+
+// struct Task {
+// 	TaskFn* fn;
+// 	void* ctx;
+// 	WaitGroup wg;
+// 	TaskPriority priority;
+// };
+
+// typedef void (*ParallelForFn)(void* ctx, u32 base, u32 count);
+
+// struct ParallelForCtx {
+// 	void* ctx;
+// 	ParallelForFn fn;
+// 	u32 next_idx;
+// 	u32 count;
+// 	u32 chunk_size;
+// };
+
+// struct WaitGroupSlot {
+// 	u32 count;
+// 	Futex is_done;
+// 	u32 waiting_count;
+// };
+
+// struct ThreadPool {
+// 	Arena arena;
+// 	Thread threads[Thread_WorkerCount];
+
+// 	QueueMPMC<Task, Thread_MaxTasks> tasks[TaskPriority_COUNT];
+// 	u32 wg_write;
+// 	WaitGroupSlot wg_slots[Thread_MaxCounters];
+
+// 	Semaphore tasks_available;
+// 	u32 working_num;
+// 	u32 remaining_tasks;
+// 	Futex is_waiting_remaning_tasks;
+
+// 	Mutex task_mutex;
+// 	Mutex ctx_mutex;
+
+// 	u8 ctx_buffer[KB(100)];
+// 	u32 ctx_write;
+// };
+
+// WaitGroup thread_make_wg(u32 count);
+// WaitGroup thread_push(TaskDesc desc);
+// WaitGroup thread_push(void* ctx, TaskFn* fn, TaskPriority prio = TaskPriority_High);
+// WaitGroup thread_push_batch(Slice<TaskDesc> tasks);
+// void thread_wg_wait(WaitGroup wg);
+// void thread_wait_remanings();
+// u8* _thread_push_ctx(u64 size, u64 align = MEM_DEFAULT_ALIGNMENT);
+// #define thread_push_ctx(T) *(T*)_thread_push_ctx(sizeof(T), alignof(T))
+// void thread_pool_init();
+
+// template<typename T, typename F> void thread_parallel_for(u32 chunk_size, Slice<T> s, F fn) {
+// 	if(s.count == 0) return;
+// 	Scratch scratch;
+// 	u32 task_count = div_ceil(s.count, chunk_size);
+// 	var tasks = push_slice_zero(scratch, TaskDesc, task_count);
+// 	u32 task_id = 0;
+// 	for(u32 i = 0; i < s.count; i += chunk_size) {
+// 		struct TaskCtx {
+// 			Slice<T> s;
+// 			F fn;
+// 		};
+// 		var& ctx = thread_push_ctx(TaskCtx);
+// 		ctx.s = slice_n(s, i, Min(chunk_size, s.size - i));
+// 		ctx.fn = fn;
+// 		tasks[task_id].ctx = &ctx;
+// 		tasks[task_id].fn = [](void* ctx) {
+// 			TaskCtx data = *(TaskCtx*)ctx;
+// 			data.fn(data.s);
+// 		};
+// 		task_id++;
+// 	}
+// 	WaitGroup wg = thread_push_batch(tasks);
+// 	thread_wg_wait(wg);
+// }
+
+const u32 Thread_MaxTasks     = 1024;
+const u32 Thread_WorkerCount  = 4;
+const u32 Thread_TaskDataSize = 128;
+
+enum TaskPriority { TaskPriority_High, TaskPriority_Low, TaskPriority_COUNT };
 
 typedef void TaskFn(void* ctx);
+typedef void (*ParallelForFn)(void* ctx, u32 base, u32 count);
 
-struct TaskDesc {
-	void* ctx;
-	TaskFn* fn;
-	TaskPriority priority;
+struct WaitGroup {
+	Futex pending;
+	b32   has_waiter;
 };
 
 struct Task {
-	TaskFn* fn;
-	void* ctx;
-	WaitGroup wg;
-	TaskPriority priority;
+	void (*fn)(void* data);
+	WaitGroup* wg;
+	u8 data[Thread_TaskDataSize];
 };
 
-typedef void (*ParallelForFn)(void* ctx, u32 base, u32 count);
-
-struct ParallelForCtx {
-	void* ctx;
-	ParallelForFn fn;
-	u32 next_idx;
-	u32 count;
-	u32 chunk_size;
-};
-
-struct WaitGroupSlot {
-	u32 count;
-	Futex is_done;
-	u32 waiting_count;
+template<typename F> struct TaskDesc {
+	WaitGroup* wg;
+	TaskPriority prio;
+	F f;
 };
 
 struct ThreadPool {
-	Arena arena;
-	Thread threads[Thread_NumWorkers];
-
-	QueueMPMC<Task, Thread_MaxTasks> tasks[TaskPriority_COUNT];
-	u32 wg_write;
-	WaitGroupSlot wg_slots[Thread_MaxCounters];
-
-	Semaphore tasks_available;
-	u32 working_num;
-	u32 remaining_tasks;
-	Futex is_waiting_remaning_tasks;
-
-	Mutex task_mutex;
-	Mutex ctx_mutex;
-
-	u8 ctx_buffer[KB(100)];
-	u32 ctx_write;
+	Thread threads[Thread_WorkerCount];
+	QueueMPMC<Task, Thread_MaxTasks> queues[TaskPriority_COUNT];
+	Futex     wake_seq;
+	u32       sleepers;
+	WaitGroup all;
 };
 
-WaitGroup thread_make_wg(u32 count);
-WaitGroup thread_push(TaskDesc desc);
-WaitGroup thread_push(void* ctx, TaskFn* fn, TaskPriority prio = TaskPriority_High);
-WaitGroup thread_push_batch(Slice<TaskDesc> tasks);
-void thread_wg_wait(WaitGroup wg);
-void thread_wait_remanings();
-u8* _thread_push_ctx(u64 size, u64 align = MEM_DEFAULT_ALIGNMENT);
-#define thread_push_ctx(T) *(T*)_thread_push_ctx(sizeof(T), alignof(T))
-void thread_pool_init();
-
-template<typename T, typename F> void thread_parallel_for(u32 chunk_size, Slice<T> s, F fn) {
-	if(s.count == 0) return;
-	Scratch scratch;
-	u32 task_count = div_ceil(s.count, chunk_size);
-	var tasks = push_slice_zero(scratch, TaskDesc, task_count);
-	u32 task_id = 0;
-	for(u32 i = 0; i < s.count; i += chunk_size) {
-		struct TaskCtx {
-			Slice<T> s;
-			F fn;
-		};
-		var& ctx = thread_push_ctx(TaskCtx);
-		ctx.s = slice_n(s, i, Min(chunk_size, s.size - i));
-		ctx.fn = fn;
-		tasks[task_id].ctx = &ctx;
-		tasks[task_id].fn = [](void* ctx) {
-			TaskCtx data = *(TaskCtx*)ctx;
-			data.fn(data.s);
-		};
-		task_id++;
-	}
-	WaitGroup wg = thread_push_batch(tasks);
-	thread_wg_wait(wg);
+void thread_submit(WaitGroup* wg, Task t, TaskPriority prio);
+template<typename F> void thread_push(WaitGroup* wg, TaskPriority prio, F f) {
+	Info("%i", sizeof(F));
+	static_assert(sizeof(F) <= Thread_TaskDataSize);
+	static_assert(alignof(F) <= alignof(void*));
+	Task t = {};
+	t.fn = [](void* d) { (*(F*)d)(); };
+	MemCopy(t.data, &f, sizeof(F));
+	thread_submit(wg, t, prio);
 }
+void thread_push(WaitGroup* wg, TaskPriority prio, void* ctx, TaskFn* fn);
+void thread_wait(WaitGroup* wg);
+void thread_wait_all();
+void thread_parallel_for(u32 count, u32 chunk, void* ctx, ParallelForFn fn, TaskPriority prio = TaskPriority_High);
+void thread_pool_init();
 
 ////////////////////////////////////////////////////////////////////////
 // @Profile
-const u32 ProfHistoryCount = 4;
-const u32 ProfEventCount = 512;
+const u32 ProfHistoryCount = 64;
+const u32 ProfEventCount = 4096;
 
 struct ProfEvent {
 	u32 depth : 8;
@@ -3205,10 +3255,10 @@ struct ProfTrack {
 struct ProfState {
 	u32 main_stack_depth;
 	Array<u32, 32> main_stack_idx;
-	ProfTrack tracks[Thread_NumWorkers+1];
+	ProfTrack tracks[Thread_WorkerCount+1];
 	Array<Rng1u64, ProfHistoryCount> frames_tsc;
-	Array<ProfEvent, 32> workers_stack[Thread_NumWorkers];
-	Mutex workers_lock[Thread_NumWorkers];
+	Array<ProfEvent, 32> workers_stack[Thread_WorkerCount];
+	Mutex workers_lock[Thread_WorkerCount];
 	u64 tsc_start;
 	b32 paused;
 	u32 cur_frame;
@@ -3216,6 +3266,7 @@ struct ProfState {
 
 void prof_begin_frame();
 void prof_end_frame();
+void prof_clear();
 
 #if PROFILE_BUILD
 	#define ProfBlock(Name, ...) _ProfBlock Glue(__profiler_block, __LINE__)(Name, ##__VA_ARGS__)

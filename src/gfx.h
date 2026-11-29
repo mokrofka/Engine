@@ -20,8 +20,8 @@ enum {
 	Gfx_MaxStorageBuffers   = 16,
 	Gfx_MaxBindings         = 64,
 	Gfx_DefaultSampleCount  = 4,
-	Gfx_StageBufferSize     = MB(10),
-	Gfx_CpuMemSize          = MB(20),
+	Gfx_StageBufferSize     = MB(40),
+	Gfx_CpuMemSize          = MB(50),
 	Gfx_GpuMemSize          = MB(200),
 	Gfx_GpuAddressOff							= GB(1),
 };
@@ -653,10 +653,8 @@ struct Gfx_State {
 	u64 stage_submitted;
 	u64 stage_next_value;
 
-	QueueSPSC<Gfx_Stage, 128> stage_cmd_queue;
-
 	Mutex stage_mutex;
-	Queue<Gfx_UploadOp, 128> stage_ops;
+	Queue<Gfx_UploadOp, 256> stage_ops;
 	Futex stage_epoch;
 	struct StageBatch {
 		VkCommandBuffer cmd;

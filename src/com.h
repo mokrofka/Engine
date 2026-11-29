@@ -13,8 +13,6 @@
 // remove allocator hierarchy
 // make infinite grid
 // imgui vk backend, handle not loaded & dummy
-// make unified address space in vulkan
-// one vulkan buffer
 // separate load/make cube/texture
 
 #include "shader_header.h"
@@ -198,6 +196,7 @@ struct TextureDesc {
 	};
 	Gfx_Format format;
 	b32 is_cube;
+	b32 dummy;
 };
 
 struct Texture {
@@ -213,6 +212,7 @@ struct MeshDesc {
 	Slice<u32> indices;
 	Rng3 aabb;
 	f32 bounds_rad;
+	b32 dummy;
 };
 
 struct MaterialProps {
@@ -824,7 +824,6 @@ TextureId make_texture(TextureDesc desc);
 TextureId make_texture_idle(TextureDesc desc);
 MeshId make_mesh(MeshDesc desc);
 MeshId try_make_mesh(MeshDesc desc);
-MeshId make_mesh_idle(MeshDesc desc);
 MaterialId make_material(Material mat);
 Gfx_Pipeline make_pipeline(String name, Gfx_PipelineDesc desc);
 FontId make_font(FontDesc desc);

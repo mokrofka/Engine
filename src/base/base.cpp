@@ -237,7 +237,6 @@ u8* Restrict _coroutine_var(Coroutine& co, u32 size) {
 
 ////////////////////////////////////////////////////////////////////////
 // Simd
-void cpu_relax() { __builtin_ia32_pause(); }
 
 ///////////////////////////////////
 // xmmintrin.h
@@ -456,6 +455,7 @@ void println(String fmt, ...) {
 	os_console_write(out_message, 0);
 }
 
+void cpu_pause() { __builtin_ia32_pause(); }
 u64 cpu_now()       { return __rdtsc(); }
 void cpu_find_frequency() {
 	u64 cpu_start = cpu_now();
@@ -4098,12 +4098,12 @@ _ProfBlock::_ProfBlock(String label) {
 			.name = label,
 		});
 	} else {
-		// var& stack = g.workers_stack[thread_idx-1];
-		// array_push(stack, {
-		// 	.depth = stack.count,
-		// 	.tsc_start = cpu_now(),
-		// 	.name = label,
-		// });
+		var& stack = g.workers_stack[thread_idx-1];
+		array_push(stack, {
+			.depth = stack.count,
+			.tsc_start = cpu_now(),
+			.name = label,
+		});
 	}
 }
 
@@ -4116,10 +4116,10 @@ _ProfBlock::~_ProfBlock() {
 		g.main_stack_depth--;
 		g.tracks[thread_idx].events.data[g.main_stack_idx[g.main_stack_depth] % ProfEventCount].tsc_end = tsc_end;
 	} else {
-		// var event = array_pop(g.workers_stack[thread_idx-1]);
-		// event.tsc_end = cpu_now();
-		// LockScope(g.workers_lock[thread_idx-1]);
-		// queue_push(g.tracks[thread_idx].events, event);
+		var event = array_pop(g.workers_stack[thread_idx-1]);
+		event.tsc_end = cpu_now();
+		LockScope(g.workers_lock[thread_idx-1]);
+		queue_push(g.tracks[thread_idx].events, event);
 	}
 }
 
@@ -4127,8 +4127,10 @@ void prof_begin_frame() {
 	var& g = prof_st;
 	if(g.paused) return;
 	g.tsc_start = cpu_now();
-	Loop(i, Thread_NumWorkers+1) {
+	Loop(i, Thread_WorkerCount+1) {
+		if(i > 0) os_mutex_lock(g.workers_lock[i-1]);
 		g.tracks[i].cur_write = g.tracks[i].events_ranges[(g.cur_frame - 1) % ProfHistoryCount].max;
+		if(i > 0) os_mutex_unlock(g.workers_lock[i-1]);
 	}
 }
 
@@ -4136,167 +4138,133 @@ void prof_end_frame() {
 	var& g = prof_st;
 	if(g.paused) return;
 	u32 idx = g.cur_frame % ProfHistoryCount;
-	Loop(i, Thread_NumWorkers+1) {
+	Loop(i, Thread_WorkerCount+1) {
 		var& track = g.tracks[i];
+		if(i > 0) os_mutex_lock(g.workers_lock[i-1]);
 		track.events_ranges[idx] = {track.cur_write, track.events.write};
 		queue_release(track.events, rng1u_dim(track.events_ranges[(g.cur_frame - ProfHistoryCount) % ProfHistoryCount]));
+		if(i > 0) os_mutex_unlock(g.workers_lock[i-1]);
 	}
 	g.frames_tsc[idx] = {g.tsc_start, cpu_now()};
 	g.cur_frame++;
 }
 
-WaitGroup thread_make_wg(u32 count) {
-	var& g = thread_st;
-	u32 idx = atomic_inc(&g.wg_write) % Thread_MaxCounters;
-	g.wg_slots[idx] = {.count = count};
-	return {idx};
-}
-void thread_decrement_wg(WaitGroup wg) {
-	var& g = thread_st;
-	var& slot = g.wg_slots[wg.idx];
-	if(atomic_dec(&slot.count) == 1) {
-		atomic_store(&slot.is_done, 1);
-		if(atomic_load(&slot.waiting_count) > 0) {
-			os_futex_wake(slot.is_done, U32_MAX);
-		}
+unit_local void thread_wg_done(WaitGroup* wg) {
+	if(atomic_dec(&wg->pending) == 1 && atomic_load(&wg->has_waiter)) {
+		os_futex_wake(wg->pending, I32_MAX);
 	}
 }
 
-WaitGroup thread_push(TaskDesc desc) {
+unit_local void thread_run(Task& t) {
 	var& g = thread_st;
-	WaitGroup wg = thread_make_wg(1);
-	Task t = {
-		.fn = desc.fn,
-		.ctx = desc.ctx,
-		.wg = wg,
-		.priority = desc.priority,
-	};
-	{
-		// LockScope(g.task_mutex);
-		queue_push(g.tasks[desc.priority], t);
-	}
-	if(atomic_load(&g.working_num) < Thread_NumWorkers) {
-		os_sem_post(g.tasks_available);
-	} else {
-		atomic_inc(&g.tasks_available.futex);
-	}
-	atomic_inc(&g.remaining_tasks);
-	return wg;
-}
-WaitGroup thread_push(void* ctx, TaskFn* fn, TaskPriority prio) { return thread_push({ctx, fn, prio}); }
-
-WaitGroup thread_push_batch(Slice<TaskDesc> tasks) {
-	var& g = thread_st;
-	u32 count_by_prio[TaskPriority_COUNT] = {};
-	Loop(i, tasks.count) count_by_prio[tasks[i].priority]++;
-	WaitGroup wg = thread_make_wg(tasks.count);
-	Loop(i, tasks.count) {
-		Task t = {.fn = tasks[i].fn, .ctx = tasks[i].ctx, .wg = wg, .priority = tasks[i].priority};
-		queue_push(g.tasks[tasks[i].priority], t);
-	}
-	atomic_add(&g.tasks_available.futex, tasks.count);
-	atomic_add(&g.remaining_tasks, tasks.count);
-	if(atomic_load(&g.working_num) < tasks.count) {
-		os_futex_wake(g.tasks_available.futex, U32_MAX);
-	}
-	return wg;
+	t.fn(t.data);
+	if(t.wg) thread_wg_done(t.wg);
+	thread_wg_done(&g.all);
 }
 
-Task thread_pop_locked() {
+unit_local b32 thread_try_pop(Task* out) {
 	var& g = thread_st;
-	Task res = {};
-	if(!queue_try_pop(g.tasks[TaskPriority_High], &res)) {
-		res = queue_pop(g.tasks[TaskPriority_Low]);
-	}
-	return res;
-}
-
-Task thread_pop() {
-	var& g = thread_st;
-	ProfBlock("sleep");
-	atomic_dec(&g.working_num);
-	os_sem_wait(thread_st.tasks_available);
-	atomic_inc(&g.working_num);
-	return thread_pop_locked();
-}
-
-b32 thread_try_pop(Task* out) {
-	var& g = thread_st;
-	if(os_sem_try_wait(g.tasks_available)) {
-		*out = thread_pop_locked();
-		return true;
+	Loop(i, TaskPriority_COUNT) {
+		if(queue_try_pop(g.queues[i], out)) return true;
 	}
 	return false;
 }
 
+unit_local void thread_wake(u32 n) {
+	var& g = thread_st;
+	atomic_inc(&g.wake_seq);
+	u32 sleepers = atomic_load(&g.sleepers);
+	if(sleepers) os_futex_wake(g.wake_seq, sleepers < n ? sleepers : n);
+}
+
+void thread_submit(WaitGroup* wg, Task t, TaskPriority prio) {
+	var& g = thread_st;
+	t.wg = wg;
+	if(wg) atomic_inc(&wg->pending);
+	atomic_inc(&g.all.pending);
+	if(!queue_try_push(g.queues[prio], t)) {
+		thread_run(t);
+		return;
+	}
+	thread_wake(1);
+}
+
+void thread_push(WaitGroup* wg, TaskPriority prio, void* ctx, TaskFn* fn) {
+	thread_push(wg, prio, [=]() { fn(ctx); });
+}
+
+void thread_wait(WaitGroup* wg) {
+	ProfFunc;
+	For {
+		u32 p = atomic_load(&wg->pending);
+		if(p == 0) return;
+		Task t;
+		if(thread_try_pop(&t)) {
+			ProfBlock("helping");
+			thread_run(t);
+			continue;
+		}
+		atomic_store(&wg->has_waiter, 1);
+		p = atomic_load(&wg->pending);
+		if(p) os_futex_wait(wg->pending, p);
+	}
+}
+
+void thread_wait_all() { thread_wait(&thread_st.all); }
+
 void thread_worker(void* ctx) {
 	var& g = thread_st;
 	tctx_init();
+	Task t;
 	For {
-		Task t = thread_pop();
-		ProfBlock("working");
-		t.fn(t.ctx);
-		if(atomic_dec(&g.remaining_tasks) == 1) {
-			if(atomic_load(&g.is_waiting_remaning_tasks) == 1) {
-				os_futex_wake(g.is_waiting_remaning_tasks, 1);
-			}
-		}
-		thread_decrement_wg(t.wg);
+		if(thread_try_pop(&t)) { ProfBlock("working"); thread_run(t); continue; }
+
+		// b32 got = false;
+		// for(u32 i = 0; i < 64 && !got; i++) { cpu_pause(); got = thread_try_pop(&t); }
+		// if(got) { thread_run(t); continue; }
+
+		u32 seq = atomic_load(&g.wake_seq);
+		if(thread_try_pop(&t)) { thread_run(t); continue; }
+		ProfBlock("sleep");
+		atomic_inc(&g.sleepers);
+		os_futex_wait(g.wake_seq, seq);
+		atomic_dec(&g.sleepers);
 	}
 }
 
-void thread_wg_wait(WaitGroup wg) {
-	ProfFunc;
-	var& g = thread_st;
-	var& slot = g.wg_slots[wg.idx];
-	while(atomic_load(&slot.is_done) == 0) {
-		Task t = {};
-		if(thread_try_pop(&t)) {
-			ProfBlock("Working");
-			t.fn(t.ctx);
-			atomic_dec(&g.remaining_tasks);
-			thread_decrement_wg(t.wg);
-			continue;
-		}
-		atomic_inc(&slot.waiting_count);
-		os_futex_wait(slot.is_done, 0);
+struct ParallelForState {
+	ParallelForFn fn;
+	void* ctx;
+	u32 next, count, chunk;
+};
+
+unit_local void thread_pfor_run(ParallelForState* s) {
+	For {
+		u32 base = atomic_add(&s->next, s->chunk);
+		if(base >= s->count) break;
+		u32 n = s->count - base;
+		s->fn(s->ctx, base, n < s->chunk ? n : s->chunk);
 	}
 }
 
-void thread_wait_remanings() {
-	var& g = thread_st;
-	atomic_store(&g.is_waiting_remaning_tasks, 1);
-	if(atomic_load(&g.remaining_tasks)) {
-		os_futex_wait(g.is_waiting_remaning_tasks, 1);
-	}
-	atomic_store(&g.is_waiting_remaning_tasks, 0);
-}
-
-u8* _thread_push_ctx(u64 size, u64 align) {
-	var& g = thread_st;
-	os_mutex_lock(g.ctx_mutex);
-	g.ctx_write = align_up(g.ctx_write, align) % sizeof(g.ctx_buffer);
-	if(g.ctx_write + size > sizeof(g.ctx_buffer)) {
-		g.ctx_write = 0;
-	}
-	u8* res = &g.ctx_buffer[g.ctx_write];
-	g.ctx_write += size;
-	os_mutex_unlock(g.ctx_mutex);
-	MemZero(res, size);
-	return res;
+void thread_parallel_for(u32 count, u32 chunk, void* ctx, ParallelForFn fn, TaskPriority prio) {
+	if(!count) return;
+	if(!chunk) chunk = 1;
+	ParallelForState s = {fn, ctx, 0, count, chunk};
+	WaitGroup wg = {};
+	u32 chunks  = div_ceil(count, chunk);
+	u32 helpers = chunks - 1 < Thread_WorkerCount ? chunks - 1 : Thread_WorkerCount;
+	ParallelForState* sp = &s;
+	Loop(i, helpers) thread_push(&wg, prio, [sp]() { thread_pfor_run(sp); });
+	thread_pfor_run(&s);
+	thread_wait(&wg);
 }
 
 void thread_pool_init() {
 	ProfFunc;
 	var& g = thread_st;
-	g.arena = arena_make();
-	g.working_num = Thread_NumWorkers;
-	for(var& q : g.tasks) {
-		q = queue_mpmc_make<Task, Thread_MaxTasks>();
-	}
-	Loop(i, Thread_NumWorkers) {
-		g.threads[i] = os_thread_make(thread_worker, null);
-	}
+	for(var& q : g.queues) q = queue_mpmc_make<Task, Thread_MaxTasks>();
+	Loop(i, Thread_WorkerCount) g.threads[i] = os_thread_make(thread_worker, null);
 }
 
 typedef enum VkDebugUtilsMessageSeverityFlagBitsEXT {
