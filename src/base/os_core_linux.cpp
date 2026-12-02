@@ -106,8 +106,6 @@ void os_init(Slice<char*> args) {
 
 void os_exit(i32 exit_code) { _exit(exit_code); }
 
-u64 os_timer_frequency() { return Million(1); }
-
 u64 os_now_ns() {
 	timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);

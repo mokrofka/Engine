@@ -2731,7 +2731,6 @@ Slice<String> os_args();
 void os_init(Slice<char*> args);
 void os_exit(i32 exit_code);
 
-u64 os_timer_frequency();
 u64 os_now_ns();
 void os_sleep_ms(u64 ms);
 void os_sleep_us(u64 us);
@@ -3214,7 +3213,6 @@ struct ThreadPool {
 
 void thread_submit(WaitGroup* wg, Task t, TaskPriority prio);
 template<typename F> void thread_push(WaitGroup* wg, TaskPriority prio, F f) {
-	Info("%i", sizeof(F));
 	static_assert(sizeof(F) <= Thread_TaskDataSize);
 	static_assert(alignof(F) <= alignof(void*));
 	Task t = {};
@@ -3230,15 +3228,20 @@ void thread_pool_init();
 
 ////////////////////////////////////////////////////////////////////////
 // @Profile
-const u32 ProfHistoryCount = 64;
+const u32 ProfHistoryCount = 4;
 const u32 ProfEventCount = 4096;
+enum {
+	Prof_TrackGpu,
+	Prof_TrackMainThread,
+	Prof_TrackWorkers,
+};
 
 struct ProfEvent {
 	u32 depth : 8;
 	u32 col : 24;
 	String name;
-	u64 tsc_start;
-	u64 tsc_end;
+	u64 start_tsc;
+	u64 end_tsc;
 };
 
 struct _ProfBlock {
@@ -3255,18 +3258,18 @@ struct ProfTrack {
 struct ProfState {
 	u32 main_stack_depth;
 	Array<u32, 32> main_stack_idx;
-	ProfTrack tracks[Thread_WorkerCount+1];
+	ProfTrack tracks[Prof_TrackWorkers + Thread_WorkerCount];
 	Array<Rng1u64, ProfHistoryCount> frames_tsc;
 	Array<ProfEvent, 32> workers_stack[Thread_WorkerCount];
 	Mutex workers_lock[Thread_WorkerCount];
 	u64 tsc_start;
 	b32 paused;
+	b32 pause_switch;
 	u32 cur_frame;
 };
 
 void prof_begin_frame();
 void prof_end_frame();
-void prof_clear();
 
 #if PROFILE_BUILD
 	#define ProfBlock(Name, ...) _ProfBlock Glue(__profiler_block, __LINE__)(Name, ##__VA_ARGS__)

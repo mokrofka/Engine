@@ -24,6 +24,8 @@ enum {
 	Gfx_CpuMemSize          = MB(50),
 	Gfx_GpuMemSize          = MB(200),
 	Gfx_GpuAddressOff							= GB(1),
+	Gfx_MaxTimeStamps 						= KB(1),
+	Gfx_ProfHistoryCount = ProfHistoryCount - Gfx_FramesInFlight,
 };
 
 //    - unsigned normalized
@@ -274,12 +276,6 @@ struct Gfx_Mesh {
 	u32 index_count;
 	Rng3 aabb;
 };
-
-// struct Gfx_Buffer {
-// 	u64 base;
-// 	u64 size;
-// 	u64 pos;
-// };
 
 enum Gfx_BindType {
 	Gfx_BindType_Default,
@@ -547,31 +543,22 @@ void vk_loader_load_device();
 void vk_instance_init();
 void vk_device_init();
 void vk_swapchain_create();
-void vk_upload_image(VkCommandBuffer cmd, VK_Image image, u64 stage_offset);
+void vk_copy_buffer_to_image(VkCommandBuffer cmd, VK_Image image, u64 src);
 void vk_copy_buffer(VkCommandBuffer cmd, u64 dst, u64 src, u64 size);
 void vk_submit(VK_Submit submit, VkFence fence = null);
 void vk_make_mipmaps(VkCommandBuffer cmd, VK_Image& image);
 
 ////////////////////////////////////////////////////////////////////////
 // @Gfx
-struct Gfx_ProfileZone {
-	String name;
-	f64 start;
-	f64 end;
-	u32 depth;
-	u64 vert_invocations;
-	u64 frag_invocations;
-};
-
-struct Gfx_ProfileFrame {
-	Array<Gfx_ProfileZone, 128> zones;
-	f64 start_ms;
-	f64 end_ms;
-};
-
 struct Gfx_PipelineStats {
 	u64 vert_invocations;
 	u64 frag_invocations;
+};
+
+struct Gfx_ProfEvent {
+	String name;
+	u32 depth : 8;
+	u32 col : 24;
 };
 
 struct Gfx_State {
@@ -584,16 +571,18 @@ struct Gfx_State {
 	VK_Device device;
 	VK_Swapchain swapchain;
 
-	#define MaxTimeStamps 128
 	VkQueryPool query_pools[Gfx_FramesInFlight];
 	VkQueryPool stats_query_pools[Gfx_FramesInFlight];
-	u32 zone_count[Gfx_FramesInFlight];
-	String zone_names[Gfx_FramesInFlight * MaxTimeStamps];
-	u32 zone_depth[Gfx_FramesInFlight * MaxTimeStamps];
-	u32 open_zone_index[MaxTimeStamps];
 	u32 stack_depth;
-	Gfx_ProfileFrame cur_prof_frame;
-	f64 ns_per_tick;
+	u32 stack_idx[32];
+	u32 inflight_query_count[Gfx_FramesInFlight];
+	Array<Gfx_ProfEvent, 32> inflight_events[Gfx_FramesInFlight];
+	f32 ns_per_tick;
+	struct {
+		u64 gpu_cal;
+		u64 tsc_cal;
+	} inflight_cal[Gfx_FramesInFlight];
+	// ProfTrack track;
 
 	VkSemaphore image_available_semaphores[Gfx_MaxImagesInFlight];
 	VkSemaphore render_complete_semaphores[Gfx_MaxImagesInFlight];
@@ -629,9 +618,9 @@ struct Gfx_State {
 	u64 cpu_cap;
 	u64 gpu_pos;
 	u64 gpu_cap;
+	u64 stage_buffer;
 	// u64 gpu_buf_address;
 	// u64 cpu_buf_address;
-	u64 stage_buffer;
 
 	V2u size;
 	b32 swapchain_resized;
@@ -647,12 +636,8 @@ struct Gfx_State {
 	PoolGen<VK_Sampler, Gfx_MaxSamplers, Gfx_Sampler> samplers;
 
 	RingBuffer stage_ring;
-	u64 stage_in_flight_write;
 	VkSemaphore stage_semaphore;
-	u64 stage_completed;
-	u64 stage_submitted;
 	u64 stage_next_value;
-
 	Mutex stage_mutex;
 	Queue<Gfx_UploadOp, 256> stage_ops;
 	Futex stage_epoch;
@@ -691,6 +676,7 @@ struct Gfx_State {
 		X(EnumerateDeviceExtensionProperties) \
 		X(CreateDevice) \
 		X(DestroySurfaceKHR) \
+		X(GetPhysicalDeviceCalibrateableTimeDomainsKHR) \
 
 	#define VK_DEVICE_GET_PROC_LIST \
 		X(DestroyDevice) \
@@ -708,6 +694,7 @@ struct Gfx_State {
 		X(CmdWriteTimestamp) \
 		X(CmdBeginQuery) \
 		X(CmdEndQuery) \
+		X(GetCalibratedTimestampsKHR) \
 		X(CreateImage) \
 		X(CreateImageView) \
 		X(DestroyImage) \
@@ -858,8 +845,6 @@ void gfx_draw_mesh(Gfx_Mesh mesh);
 void gfx_begin_pass(Gfx_Pass pass);
 void gfx_end_pass();
 
-b32 gfx_ready(u64 counter);
-
 void gfx_bind_pipeline(Gfx_Pipeline pip);
 void gfx_make_bind(Gfx_DescriptorDesc desc);
 void gfx_bind_buffer(u64 buf, u64 size, u32 binding);
@@ -871,7 +856,6 @@ void gfx_begin_timestamp(String name);
 void gfx_end_timestamp();
 
 void gfx_init();
-void gfx_shutdown();
 void gfx_begin();
 void gfx_end();
 

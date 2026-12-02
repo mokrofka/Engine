@@ -440,23 +440,6 @@ struct Camera2 {
 	V2 zoom2;
 };
 
-struct DebugWindow {
-	V2 pos;
-	V2 size;
-	b32 toggle_fullscreen;
-	b32 fullscreen;
-	b32 open;
-	ImGuiWindowFlags flags;
-};
-
-enum ProfTabActive {
-	ProfileTabActive_Root,
-	ProfileTabActive_Frames,
-	ProfileTabActive_Time,
-	ProfileTabActive_LaunchTime,
-	ProfileTabActive_Memory,
-};
-
 struct ProfColors {
 	u32 work;
 	u32 sleep;
@@ -474,11 +457,6 @@ struct ProfColors {
 	u32 mem_used;
 	u32 mem_committed;
 	u32 mem_cap;
-};
-
-struct ImGuiImage {
-	ImTextureRef h;
-	b32 loaded;
 };
 
 enum JsType {
@@ -706,21 +684,10 @@ struct GlobalState {
 	Array<WatchFile, 8> watches;
 	Array<WatchDirectory, 8> watch_directories;
 
-	struct {
-		DebugWindow win;
-		Camera2 root_cam;
-		Camera2 frames_cam;
-		Camera2 launch_cam;
-		Camera2 mem_cam;
-		ProfTabActive active_tab;
-		ProfColors colors;
-	} prof_win;
-	DebugWindow game_win;
-	b32 imgui_demo_open;
-	
 	Array<WindowDef, 8> windows;
 	b32 open_palette;
 	b32 show_dear_demo;
+	b32 show_main_bar;
 
 	struct {
 		V3 pos;
@@ -842,7 +809,6 @@ void apply_pip_state_raw(Gfx_PipelineState s);
 void apply_pip_state(Gfx_PipelineState s);
 
 void r_init();
-void r_shutdown();
 void drawcall_set_mesh(GpuDrawCall& draw, Gfx_Mesh mesh);
 void r_end();
 
@@ -878,9 +844,6 @@ b32 imgui_color_edit(String label, u32* col, ImGuiColorEditFlags flags = 0);
 u32 fuzzy_score(String q, String s);
 
 void test();
-void debug_window_apply_state(DebugWindow& win);
-void debug_window_track_state(DebugWindow& win);
-void debug_window_toggle_fullscreen(DebugWindow& win);
 void dev_init();
 void dev_update();
 

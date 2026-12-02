@@ -697,10 +697,6 @@ void r_init() {
 	Info("Renderer initialized");
 }
 
-void r_shutdown() {
-	gfx_shutdown();
-}
-
 void drawcall_set_mesh(GpuDrawCall& draw, Gfx_Mesh mesh) {
 	if(mesh.index_count) {
 		draw.mesh = {
@@ -2046,59 +2042,9 @@ void test() {
 	test_id_pool();
 }
 
-void debug_window_apply_state(DebugWindow& win) {
-	if(win.toggle_fullscreen) {
-		if(win.fullscreen) {
-			win.fullscreen = false;
-			ImGui::SetNextWindowPos(win.pos);
-			ImGui::SetNextWindowSize(win.size);
-			win.flags = NoFlags;
-		} else {
-			win.fullscreen = true;
-			ImGui::SetNextWindowPos(ImVec2(0, 0));
-			ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
-			win.flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings;
-		}
-		win.toggle_fullscreen = false;
-	}
-}
-
-void debug_window_track_state(DebugWindow& win) {
-	if(!win.fullscreen) {
-		win.pos = ImGui::GetWindowPos();
-		win.size = ImGui::GetWindowSize();
-	}
-}
-
-void debug_window_toggle_fullscreen(DebugWindow& win) {
-	win.toggle_fullscreen = 1;
-}
-
 void dev_init() {
 	var& g = *st;
-	g.prof_win = {
-		.win.open = false,
-		.root_cam = {.zoom = 1, .zoom2 = v2(1)},
-		.frames_cam = {.zoom = 1, .zoom2 = v2(1)},
-		.launch_cam = {.zoom = 1, .zoom2 = v2(1)},
-		.mem_cam = {.zoom = 1, .zoom2 = v2(1)},
-	};
-	g.imgui_demo_open = false;
 	imgui_init();
-	g.prof_win.colors = {
-		.work = ColorGreyDark,
-		.sleep = ColorGreenUi,
-		.job = ColorOrangeUi,
-		.async = ColorBlueUi,
-		.current_frame = ColorGrey3,
-		.frame_ok = ColorGreen,
-		.frame_warn = ColorYellow,
-		.frame_bad = ColorRed,
-		.mem_used = ColorGreenUi,
-		.mem_committed = ColorBlueUi,
-		.mem_cap = ColorRedUi,
-	};
-	
 	array_push(g.windows, {
 		.name = str_copy(g.arena, "game"),
 		.chord = ImGuiMod_Ctrl | ImGuiKey_1,
@@ -2121,15 +2067,13 @@ void dev_update() {
 	ProfFunc;
 	Scratch scratch;
 	var& g = *st;
-	if(os_key_pressed(Key_F1)) g.prof_win.win.open = !g.prof_win.win.open;
-	if(os_key_pressed(Key_F2)) g.imgui_demo_open = !g.imgui_demo_open;
-	if(os_key_pressed(Key_F3)) g.game_win.open = !g.game_win.open;
 
 	var& io = ImGui::GetIO();
 	if(io.WantCaptureKeyboard) {
 		g.game_input = false;
 		if(os_key_down(Key_Ctrl) && os_key_pressed(Key_L)) ImGui::SetWindowFocus(null);
 	} else g.game_input = true;
+	if(os_key_pressed(Key_F1)) g.show_main_bar = !g.show_main_bar;
 	
 	{
 		var window_toggle = [](WindowDef& w) {
@@ -2164,7 +2108,7 @@ void dev_update() {
 
 		///////////////////////////////////
 		// Main menu bar
-		{
+		if(g.show_main_bar) {
 			ImGuiBeginMainMenuBar() {
 				Loop(i, g.windows.count) {
 					var& w = g.windows[i];
@@ -2319,7 +2263,7 @@ void dev_update() {
 							imgui_text("%.1f fps %.1fms min %.1f, max %.1f, CPU %.1fGhz", 1000/avg_time, avg_time, min_time, max_time, f64(cpu_frequency) / Billion(1));
 							ImGui::SameLine();
 							if(ImGui::Button(prof.paused ? "unpause" : "pause")) {
-								prof.paused = !prof.paused;
+								prof.pause_switch = true;
 							}
 							
 							u32 bg_text_col = u32_from_rgba({0.5f,0.5f,0.5f,1.0f});
@@ -2328,19 +2272,26 @@ void dev_update() {
 							f32 bar_pad = 2;
 							local_persist f32 timeline_scale = 5;
 							local_persist V2 timeline_off;
-							ImGui::DragFloat("scale", &timeline_scale, 0.01, 0.1, 10);
-							ImGui::DragFloat2("scale", timeline_off.v);
+
+							u32 history_count = Min(prof.cur_frame, ProfHistoryCount);
+							u32 history_start = prof.cur_frame - history_count;
+							u32 first_tsc_idx = history_start % ProfHistoryCount;
+							f32 frames_ms[ProfHistoryCount] = {};
+
+							Loop(i, history_count) {
+								var frame_tsc = prof.frames_tsc[i];
+								frames_ms[i] = ms_from_tsc(rng1u64_dim(frame_tsc));
+							}
+							ImGui::PlotHistogram("##plot", frames_ms, history_count, first_tsc_idx, 0, 12, 20, {ImGui::GetContentRegionAvail().x,30});
 
 							Rng2 timeline_rect = rng2_make(ImGui::GetCursorScreenPos(), ImGui::GetContentRegionAvail());
+
 							V2 cursor = timeline_rect.min + timeline_off;
 							V2 size_actual = rng2_dim(timeline_rect);
 							f64 timeline_width = size_actual.x * timeline_scale;
 							f64 ms_to_ticks = f64(cpu_frequency) / Thousand(1);
-							f64 ticks_to_ms = 1/ms_to_ticks;
 							f64 ticks_to_pixels = timeline_width / (ms_to_ticks * timeline_max_time);
-							u32 history_count = Min(prof.cur_frame, ProfHistoryCount);
-							u32 history_start = prof.cur_frame - history_count;
-							var first_tsc = prof.frames_tsc[(history_start - ProfHistoryCount) % ProfHistoryCount];
+							var first_tsc = prof.frames_tsc[first_tsc_idx];
 							var draw = ImGui::GetWindowDrawList();
 							
 							f32 bar_height = 20;
@@ -2359,33 +2310,36 @@ void dev_update() {
 									imgui_draw_rect_filled(draw, {tick_pos, tick_pos + V2{interval_size*ms_width, timeline_rect.max.y}}, u32_from_rgba({1,1,1,0.02f}));
 								}
 							}
+
 							cursor.y += bar_height;
 
 							b32 first_time = true;
-							ImGuiPushClipRect(timeline_rect) Loop(k, Thread_WorkerCount+1) {
+							ImGuiPushClipRect(timeline_rect) Loop(k, ArrayCount(prof.tracks)) {
 								String name = {};
-								if(k == 0) name = "Main Thread";
-								else name = strf(scratch, "Worker %i", k-1);
+								switch(k) {
+									default: name = strf(scratch, "Worker %i", k-Prof_TrackWorkers); break;
+									case Prof_TrackGpu: name = "Gpu Frame"; break;
+									case Prof_TrackMainThread: name = "Main Thread"; break;
+								}
 								imgui_draw_rect_filled(draw, {V2{timeline_rect.min.x, cursor.y}, V2{timeline_rect.max.x, cursor.y+bar_height}}, u32_from_rgba(v4(v3(0.3f),0.3f)));
 								imgui_draw_text(draw, V2{timeline_rect.min.x, cursor.y}, bg_text_col, name);
 								cursor.y += bar_height;
 								var& track = prof.tracks[k];
 								u32 track_depth = 0;
-
 								Loop(i, history_count) {
-									u32 frame_idx = (history_start - ProfHistoryCount + i) % ProfHistoryCount;
+									u32 frame_idx = (history_start + i) % ProfHistoryCount;
 									var range = track.events_ranges[frame_idx];
 									var frame_tsc = prof.frames_tsc[frame_idx];
 									Rng2 rect = rng2_shift({V2{f32((frame_tsc.min - first_tsc.min) * ticks_to_pixels), timeline_rect.min.y}, V2{f32((frame_tsc.max - first_tsc.min) * ticks_to_pixels), timeline_rect.max.y}}, V2{cursor.x});
-									if(!rng2_intersect(timeline_rect, rect)) continue;
+									// if(!rng2_intersect(timeline_rect, rect)) continue;
 									if((i % 2 == 0) && first_time) {
 										imgui_draw_rect_filled(draw, rect, u32_from_rgba(v4(0.3)));
 									}
 									LoopRange(j, range) {
 										var event = track.events.data[j % ProfEventCount];
 										track_depth = Max(track_depth, event.depth+1);
-										f32 start = (event.tsc_start - first_tsc.min) * ticks_to_pixels;
-										f32 end = (event.tsc_end - first_tsc.min) * ticks_to_pixels;
+										f32 start = (event.start_tsc - first_tsc.min) * ticks_to_pixels;
+										f32 end = (event.end_tsc - first_tsc.min) * ticks_to_pixels;
 										f32 bar_h = 20;
 										f32 y = event.depth * bar_h;
 										Rng2 rect = rng2_shift({V2{start, y}, V2{end, y+bar_h}}, cursor);
@@ -2397,7 +2351,7 @@ void dev_update() {
 											V2 pad = {Min(max_pad_x, bar_pad), bar_pad};
 											imgui_draw_rect_filled_multi_color(draw, rng2_pad(rect, -pad), u32_from_rgba(col), u32_from_rgba(col), u32_from_rgba(col_bottom), u32_from_rgba(col_bottom));
 											
-											f64 ms = (event.tsc_end - event.tsc_start) * ticks_to_ms;
+											f64 ms = ms_from_tsc(event.end_tsc - event.start_tsc);
 											if(rng2_width(rect) > 20.0f) {
 												String bar_text = event.name;
 												V2 text_size = imgui_calc_text_size(bar_text);
@@ -2443,583 +2397,6 @@ void dev_update() {
 	}
 	
 	if(g.show_dear_demo) ImGui::ShowDemoWindow((bool*)&g.show_dear_demo);
-
-	///////////////////////////////////
-	// Profiler
-	{
-		struct  {
-			f32 tabs_height = 30;
-			f32 top_bar_height = 48;
-			f32 thread_name_text_size = 20;
-			f32 time_bar_text_size = 15;
-			f32 bar_height = 30;
-			f32 thread_height_off = 200;
-			f32 bar_race_height = 10;
-		}l;
-
-		ProfBlock("Profiler");
-		var& prof = prof_st;
-		var& prof_win = g.prof_win;
-
-		// Avg, min, max
-		// u64 tsc_elapsed_sum = 0;
-		// u64 tsc_elapsed_max = 0;
-		// u64 tsc_elapsed_min = U64_MAX;
-		// for(var frame : prof.frames_times) {
-		// 	u64 elapsed = frame.tsc_end - frame.tsc_start;
-		// 	tsc_elapsed_sum += elapsed;
-		// 	tsc_elapsed_max = Max(tsc_elapsed_max, elapsed);
-		// 	tsc_elapsed_min = Min(tsc_elapsed_min, elapsed);
-		// }
-		// f32 frame_avg_time = ms_from_tsc(tsc_elapsed_sum / ProfHistoryNum);
-		// f32 frame_max_time = ms_from_tsc(tsc_elapsed_max);
-		// f32 frame_min_time = ms_from_tsc(tsc_elapsed_min);
-
-		// Prev frame
-		// ProfFrame prev_frame = prof_get_prev_frame();
-		// u64 prev_frame_tsc_start = prev_frame.frame_time.tsc_start;
-		// u64 prev_frame_tsc_end = prev_frame.frame_time.tsc_end;
-		// u64 prev_frame_tsc_elapsed = prev_frame_tsc_end - prev_frame_tsc_start;
-		ProfColors colors = prof_win.colors;
-		// if(os_key_is_pressed(Key_H)) {
-		// 	ImGui::SetNextWindowFocus(); 
-		// }
-		if(prof_win.win.open) {
-			debug_window_apply_state(prof_win.win);
-			ImGuiBegin("Profiler", null, prof_win.win.flags) {
-				debug_window_track_state(prof_win.win);
-				if(os_key_pressed(Key_1)) prof_win.active_tab = ProfileTabActive_Root;
-				if(os_key_pressed(Key_2)) prof_win.active_tab = ProfileTabActive_Frames;
-				if(os_key_pressed(Key_3)) prof_win.active_tab = ProfileTabActive_Time;
-				if(os_key_pressed(Key_4)) prof_win.active_tab = ProfileTabActive_LaunchTime;
-				if(os_key_pressed(Key_5)) prof_win.active_tab = ProfileTabActive_Memory;
-				if(os_key_pressed(Key_P)) prof.paused = !prof.paused;
-				if(ImGui::IsWindowHovered() && os_key_pressed(Key_V)) {
-					debug_window_toggle_fullscreen(prof_win.win);
-				}
-				var draw = ImGui::GetWindowDrawList();
-				Rng2 win_rect = rng2_make(ImGui::GetCursorScreenPos(), ImGui::GetContentRegionAvail());
-				ImGuiPushClipRect2(win_rect);
-				ImGuiBeginTabBar("MyTabBar") {
-					rng2_cut_top(&win_rect, l.tabs_height);
-					var top_bar_rect = rng2_cut_top(&win_rect, l.top_bar_height);
-					var info_rect = win_rect;
-					ImGui::SetCursorScreenPos(top_bar_rect.min);
-					// local_persist f32 fps;
-					// if(time_now_tick(0.1f)) fps = 1000 / ms_from_tsc(prev_frame_tsc_elapsed);
-					// imgui_text("%.1ffps %.1fms CPU %.1fGhz, Recording: %s", fps, ms_from_tsc(prev_frame_tsc_elapsed), (f64)cpu_frequency / Billion(1), prof.paused ? S("off") : S("on"));
-					// imgui_text("avg %.1fms, max %.1f, min %.1f", frame_avg_time, frame_max_time, frame_min_time);
-
-					///////////////////////////////////
-					// Tab mouse click
-					var tab_mouse_click_handle = [&](ProfTabActive tab) {
-						Rng2 tab_rect = {ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
-						if(os_mouse_is_button_pressed(MouseButton_Left)) {
-							if(rng2_contains(tab_rect, os_mouse_pos())) switch(tab) {
-								case ProfileTabActive_Root: prof_win.active_tab = ProfileTabActive_Root; break;
-								case ProfileTabActive_Frames: prof_win.active_tab = ProfileTabActive_Frames; break;
-								case ProfileTabActive_Time: prof_win.active_tab = ProfileTabActive_Time; break;
-								case ProfileTabActive_LaunchTime: prof_win.active_tab = ProfileTabActive_LaunchTime; break;
-								case ProfileTabActive_Memory: prof_win.active_tab = ProfileTabActive_Memory; break;
-							}
-						}
-					};
-
-					var draw_thread_names = [&](Rng2 rect, Camera2 cam) {
-						f32 thread_height = 200;
-						f32 thread_height_offset = 0;
-						f32 text_height_off = -30;
-						String str = strf(scratch, "Main thread");
-						V2 text_pos = {0, text_height_off};
-						text_pos = {rect.min.x, world_to_screen2(cam, text_pos, rect.min).y};
-						imgui_draw_text(draw, l.thread_name_text_size, text_pos, ColorWhite, str);
-						Loop(i, Thread_WorkerCount) {
-							thread_height_offset += thread_height;
-							String str = strf(scratch, "Worker %i", i);
-							V2 text_pos = {0, thread_height_offset + text_height_off};
-							text_pos = {rect.min.x, world_to_screen2(cam, text_pos, rect.min).y};
-							imgui_draw_text(draw, l.thread_name_text_size, text_pos, ColorWhite, str);
-						}
-					};
-
-					// var draw_frame_graph = [&](Rng2 info_rect, Slice<Slice<ProfAnchor>> slices, ProfFrameTime time, f32 width_off, Camera2 cam, b32 wrap = false) {
-					// 	ProfFunc;
-					// 	Scratch scratch;
-					// 	Loop(i, slices.count) {
-					// 		var anchors = slices[i];
-					// 		u64 tsc_elapsed = time.tsc_end - time.tsc_start;
-					// 		for(var anchor : anchors) {
-
-					// 			// Handle async anchors
-					// 			if(wrap) {
-					// 				if(anchor.tsc_end == 0) {
-					// 					anchor.tsc_elapsed_excl = time.tsc_end - anchor.tsc_start;
-					// 					anchor.tsc_end = time.tsc_end;
-					// 				}
-					// 				if(anchor.tsc_start < time.tsc_start) {
-					// 					anchor.tsc_start = time.tsc_start;
-					// 				}
-					// 			} else if(anchor.tsc_end == 0) continue;
-					// 			 af32 width = remap_f64(anchor.tsc_end-anchor.tsc_start, tsc_elapsed, rng2_width(info_rect));
-					// 			f32 start_off = remap_f64(anchor.tsc_start, time.tsc_start, time.tsc_end, 0, rng2_width(info_rect));
-					// 			Rng2 item_rect = rng2_make(V2{start_off, anchor.depth*l.bar_height}, V2{width, l.bar_height});
-
-					// 			// Offset
-					// 			item_rect = rng2_shift(item_rect, V2{width_off, l.thread_height_off * i});
-
-					// 			// To Screen
-					// 			item_rect.min = world_to_screen2(cam, item_rect.min, info_rect.min);
-					// 			item_rect.max = world_to_screen2(cam, item_rect.max, info_rect.min);
-
-					// 			///////////////////////////////////
-					// 			// Draw
-					// 			u32 color = {};
-					// 			String str = {};
-					// 			switch(anchor.type) {
-					// 				InvalidDefaultCase;
-					// 				case ProfType_Default: {
-					// 					color = colors.work;
-					// 					str = "work";
-					// 				}break;
-					// 				case ProfType_Sleep: {
-					// 					color = colors.sleep;
-					// 					str = "sleep";
-					// 				}break;
-					// 				case ProfType_Worker: {
-					// 					color = colors.job;
-					// 					str = "job";
-					// 				}break;
-					// 				case ProfType_Async: {
-					// 					color = colors.async;
-					// 					str = "async";
-					// 				}break;
-					// 			}
-					// 			imgui_draw_rect_filled(draw, item_rect, color);
-					// 			imgui_draw_rect(draw, item_rect, ColorGreyLight);
-					// 			if(rng2_contains(item_rect, os_mouse_pos())) ImGuiBeginToolTip() {
-					// 				imgui_text("Label: %s", anchor.label);
-					// 				imgui_text("Percent: %f%%", rng2_dim(item_rect).x / rng2_dim(info_rect).x * 100);
-					// 				imgui_text("Time: %fms", tsc_to_ms(anchor.tsc_end - anchor.tsc_start));
-					// 				imgui_text("Time exclusive: %fms", tsc_to_ms(anchor.tsc_elapsed_excl));
-					// 				imgui_text("Type: %s", str);
-					// 			}
-
-					// 			// Text
-					// 			str = strf(scratch, "%s %.3f", anchor.label, tsc_to_ms(anchor.tsc_end - anchor.tsc_start));
-					// 			V2 text_size = imgui_calc_text_size(str);
-					// 			if(rng2_dim(item_rect).x < 30.1 || cam.zoom2.y < 0.3) {
-					// 				continue;
-					// 			}
-					// 			V2 text_pos = {};
-					// 			if(text_size.x > rng2_dim(item_rect).x) {
-					// 				text_pos.x = item_rect.min.x;
-					// 				text_pos.y = rng1_align_center(rng2_rng_y(item_rect), text_size.y);
-					// 			} else {
-					// 				text_pos = rng2_align_dim_at_center(item_rect, text_size).min;
-					// 			}
-					// 			ImGuiPushClipRect2(item_rect);
-					// 			imgui_draw_text(draw, l.time_bar_text_size, text_pos, ColorWhite, str);
-					// 		}
-					// 	}
-					// };
-
-					///////////////////////////////////
-					// Root
-					var active_tab = prof_win.active_tab;
-					ImGuiBeginTabItem("root", active_tab == ProfileTabActive_Root ? ImGuiTabItemFlags_SetSelected : 0) {
-						if(ImGui::IsWindowHovered()) {
-							camera_zoom_and_pan(prof_win.root_cam, info_rect.min);
-						}
-						draw_thread_names(info_rect, prof_win.root_cam);
-						// Slice<ProfAnchor> slices[ArrayCount(prof.prof_threads)] = {};
-						// u32 idx = (current_frame-1) % ArrayCount(prof.frames_times);
-						local_persist i32 frequency = 1;
-						ImGui::SetCursorScreenPos(rng2_subrng_x01(top_bar_rect, {0.5,1}).min);
-						ImGui::PushItemWidth((50));
-						ImGui::DragInt("show freq", &frequency, 0.1f, 1, ProfHistoryCount); ImGui::SameLine();
-						ImGui::DragInt("fps max", (i32*)&g.fps, 1.0f, 10, 2000); ImGui::SameLine();
-						ImGui::SliderFloat("scale", &st->scale, 0.01, 1);
-						ImGui::PopItemWidth();
-						// idx /= ProfRecordHistoryNum/frequency;
-
-						// Little bars
-						// Rng2 race_bar_rect = rng2_cut_top(&info_rect, l.bar_race_height);
-						// Loop(i, ArrayCount(prof.frames_times)) {
-						// 	ProfFrameTime frame_time = prof.frames_times[i];
-						// 	f32 ms = tsc_to_ms(frame_time.tsc_end - frame_time.tsc_start);
-						// 	f32 width = rng2_width(race_bar_rect) / ArrayCount(prof.frames_times);
-						// 	V2 max = race_bar_rect.min + V2(width * i + width, l.bar_race_height);
-						// 	V2 s = {width, ms};
-						// 	var rect = rng2_make(max - s, s);
-						// 	if(rng2_contains(rect, os_mouse_pos())) {
-						// 		if(os_mouse_is_button_pressed(MouseButton_Left)) {
-						// 			prof_win.frames_cam.pos = V2(rng2_width(race_bar_rect) * i, 0);
-						// 			prof_win.frames_cam.zoom2 = V2(1);
-						// 			prof_win.frames_cam.zoom = 1;
-						// 		}
-						// 	}
-						// 	Color color = {};
-						// 	if(i == current_frame % ArrayCount(prof.frames_times)) {
-						// 		color = colors.current_frame;
-						// 	} else {
-						// 		color = colors.frame_ok;
-						// 		if(rng1_contains({17, 21}, ms)) {
-						// 			color = colors.frame_warn;
-						// 		} else if(ms >= 21) {
-						// 			color = colors.frame_bad;
-						// 		}
-						// 	}
-						// 	imgui_draw_rect_filled(draw, rect, color);
-						// 	Color c = ColorGrey0;
-						// 	c.a = 0.3f * 255;
-						// 	imgui_draw_rect(draw, rect, c);
-						// }
-
-						// LoopArray(i, slices) slices[i] = slice(prof.prof_threads[i].recorded_anchors[idx]);
-						// draw_frame_graph(info_rect, slice(slices), prof.frames_times[idx], 0, prof_win.root_cam, true);
-
-						// Gpu flame graph
-						{
-							local_persist Gfx_ProfileFrame pf;
-							if(time_now_tick(0.5f)) pf = st->gfx.cur_prof_frame;
-							var& zones = pf.zones;
-							f64 elapsed = pf.end_ms-pf.start_ms;
-							f64 time_start = pf.start_ms;
-							f64 time_end = pf.end_ms;
-							f32 gpu_offset_height = -100;
-
-							Rng2 item_rect = rng2_make(V2{}, V2{rng2_width(info_rect), l.bar_height});
-							item_rect = rng2_shift(item_rect, V2{0, gpu_offset_height - l.bar_height});
-							item_rect.min = world_to_screen2(prof_win.root_cam, item_rect.min, info_rect.min);
-							item_rect.max = world_to_screen2(prof_win.root_cam, item_rect.max, info_rect.min);
-							imgui_draw_rect_filled(draw, item_rect, colors.work);
-							imgui_draw_rect(draw, item_rect, ColorGreyLight);
-
-							{
-								String str = strf(scratch, "gpu frame %.3f", elapsed);
-								V2 text_size = imgui_calc_text_size(str);
-								V2 text_pos = rng2_align_dim_at_center(item_rect, text_size).min;
-								ImGuiPushClipRect2(item_rect);
-								imgui_draw_text(draw, l.time_bar_text_size, text_pos, ColorWhite, str);
-							}
-
-							for(var zone : zones) {
-								f32 width = remap_f64(zone.end - zone.start, elapsed, rng2_width(info_rect));
-								f32 start_off = remap_f64(zone.start, time_start, time_end, 0, rng2_width(info_rect));
-								Rng2 item_rect = rng2_make(V2{start_off, zone.depth*l.bar_height}, V2{width, l.bar_height});
-
-								item_rect = rng2_shift(item_rect, V2{0, gpu_offset_height});
-
-								item_rect.min = world_to_screen2(prof_win.root_cam, item_rect.min, info_rect.min);
-								item_rect.max = world_to_screen2(prof_win.root_cam, item_rect.max, info_rect.min);
-
-								imgui_draw_rect_filled(draw, item_rect, colors.work);
-								imgui_draw_rect(draw, item_rect, ColorGreyLight);
-								
-								if(rng2_contains(item_rect, os_mouse_pos())) ImGuiBeginToolTip() {
-									imgui_text("vert count: %u, frag count: %u, %.3fm", zone.vert_invocations, zone.frag_invocations, f64(zone.frag_invocations) / Million(1));
-								}
-
-								// Text
-								String str = strf(scratch, "%s %.3f", zone.name, zone.end - zone.start);
-								V2 text_size = imgui_calc_text_size(str);
-								if(rng2_dim(item_rect).x < 30.1 || prof_win.root_cam.zoom2.y < 0.3) {
-									continue;
-								}
-								V2 text_pos = {};
-								if(text_size.x > rng2_dim(item_rect).x) {
-									text_pos.x = item_rect.min.x;
-									text_pos.y = rng1_align_center(rng2_rng_y(item_rect), text_size.y);
-								} else {
-									text_pos = rng2_align_dim_at_center(item_rect, text_size).min;
-								}
-								ImGuiPushClipRect2(item_rect);
-								imgui_draw_text(draw, l.time_bar_text_size, text_pos, ColorWhite, str);
-							}
-						}
-					}tab_mouse_click_handle(ProfileTabActive_Root);
-					// ImGuiBeginTabItem("frames", active_tab == ProfileTabActive_Frames ? ImGuiTabItemFlags_SetSelected : 0) {
-					// 	if(ImGui::IsWindowHovered()) {
-					// 		camera_zoom_and_pan(prof_win.frames_cam, info_rect.min);
-					// 	}
-					// 	// Little bars
-					// 	Rng2 race_bar_rect = rng2_cut_top(&info_rect, l.bar_race_height);
-					// 	Loop(i, ArrayCount(prof.frames_times)) {
-					// 		ProfFrameTime frame_time = prof.frames_times[i];
-					// 		f32 ms = tsc_to_ms(frame_time.tsc_end - frame_time.tsc_start);
-					// 		f32 width = rng2_width(race_bar_rect) / ArrayCount(prof.frames_times);
-					// 		V2 max = race_bar_rect.min + V2(width * i + width, l.bar_race_height);
-					// 		V2 s = {width, ms};
-					// 		var rect = rng2_make(max - s, s);
-					// 		if(rng2_contains(rect, os_mouse_pos())) {
-					// 			if(os_mouse_is_button_pressed(MouseButton_Left)) {
-					// 				prof_win.frames_cam.pos = V2(rng2_width(info_rect) * i, 0);
-					// 				prof_win.frames_cam.zoom2 = V2(1);
-					// 				prof_win.frames_cam.zoom = 1;
-					// 			}
-					// 		}
-					// 		Color color = {};
-					// 		if(i == current_frame % ArrayCount(prof.frames_times)) {
-					// 			color = colors.current_frame;
-					// 		} else {
-					// 			color = colors.frame_ok;
-					// 			if(rng1_contains({17, 21}, ms)) {
-					// 				color = colors.frame_warn;
-					// 			} else if(ms >= 21) {
-					// 				color = colors.frame_bad;
-					// 			}
-					// 		}
-					// 		imgui_draw_rect_filled(draw, rect, color);
-					// 		var c = ColorGrey0;
-					// 		c.a = 0.3f * 255;
-					// 		imgui_draw_rect(draw, rect, c.a);
-					// 	}
-					// 	draw_thread_names(info_rect, prof_win.frames_cam);
-					// 	// Draw graph per thread
-					// 	LoopArray(j, prof.frames_times) {
-					// 		Slice<ProfAnchor> slices[ArrayCount(prof.prof_threads)] = {};
-					// 		LoopArray(i, prof.prof_threads) slices[i] = slice(prof.prof_threads[i].recorded_anchors[j]);
-					// 		draw_frame_graph(info_rect, slice(slices), prof.frames_times[j], j * rng2_width(info_rect), prof_win.frames_cam);
-					// 	}
-					// }tab_mouse_click_handle(ProfileTabActive_Frames);
-
-					///////////////////////////////////
-					// Time
-					// ImGuiBeginTabItem("time", active_tab == ProfileTabActive_Time ? ImGuiTabItemFlags_SetSelected : 0) {
-					// 	var sort_entries = push_slice(scratch, SortEntry64, prev_frame.anchors.count);
-					// 	Loop(i, sort_entries.count) sort_entries[i] = {u32(i), prev_frame.anchors[i].tsc_end - prev_frame.anchors[i].tsc_start};
-					// 	sort_radix64_msd(sort_entries);
-					// 	Loop(i, prev_frame.anchors.count) {
-					// 		ProfEvent anchor = prev_frame.anchors[sort_entries[i].idx];
-					// 		u64 elapsed = anchor.tsc_end - anchor.tsc_start;
-					// 		f32 width = remap_f64(elapsed, prev_frame_tsc_elapsed, rng2_width(info_rect));
-					// 		f32 height = 30;
-					// 		var rect = rng2_make(info_rect.min+V2{0,height*i}, V2{width,height});
-					// 		imgui_draw_rect_filled(draw, rect, ColorGreyDark);
-					// 		imgui_draw_rect(draw, rect, ColorGreyLight);
-					// 		V2 text_size = imgui_calc_text_size(anchor.label);
-					// 		V2 pos = {
-					// 			rect.min.x,
-					// 			rng1_align_center(rng2_rng_y(rect), text_size.y),
-					// 		};
-					// 		imgui_draw_text(draw, pos, ColorWhite, anchor.label);
-					// 		String ms_str = strf(scratch, "%.3fms", ms_from_tsc(elapsed));
-					// 		pos = {
-					// 			rng2_width(info_rect) * 0.92f,
-					// 			info_rect.min.y + height * i,
-					// 		},
-					// 		imgui_draw_text(draw, pos, ColorWhite, ms_str);
-					// 	}
-					// }tab_mouse_click_handle(ProfileTabActive_Time);
-
-					///////////////////////////////////
-					// Launch
-					// ImGuiBeginTabItem("launch", active_tab == ProfileTabActive_LaunchTime ? ImGuiTabItemFlags_SetSelected : 0) {
-					// 	if(ImGui::IsWindowHovered()) {
-					// 		camera_zoom_and_pan(prof_win.launch_cam, info_rect.min);
-					// 	}
-					// 	draw_thread_names(info_rect, prof_win.launch_cam);
-					// 	Slice<ProfAnchor> slices[ArrayCount(prof.prof_threads)] = {};
-					// 	LoopArray(i, prof.prof_threads) slices[i] = slice(prof.prof_threads[i].launch_anchors);
-					// 	draw_frame_graph(info_rect, slice(slices), prof.launch_time, 0, prof_win.launch_cam, true);
-					// }tab_mouse_click_handle(ProfileTabActive_LaunchTime);
-
-					///////////////////////////////////
-					// Memory
-					ImGuiBeginTabItem("memory", active_tab == ProfileTabActive_Memory ? ImGuiTabItemFlags_SetSelected : 0) {
-						if(ImGui::IsWindowHovered()) {
-							camera_zoom_and_pan(prof_win.mem_cam, info_rect.min, true);
-						}
-						var mem_info_top = rng2_cut_top(&info_rect, 20);
-						AllocatorInfoList infos = mem_track_info();
-						var sort_entries = push_slice(scratch, SortEntry64, infos.count);
-						u64 mem_usage = 0;
-						u32 idx = 0;
-						LoopNode(it, infos.first) {
-							var& entry = sort_entries[idx++];
-							entry.p = it;
-							entry.sort_key = it->pos;
-							mem_usage += it->cap;
-						}
-						sort_radix64_msd(sort_entries);
-						u64 max_pos = ((AllocatorInfo*)sort_entries[0].p)->pos;
-						f32 mem_levels[] = {KB(1), KB(10), KB(100), MB(1), MB(10), MB(100), GB(1)};
-						DArray<AllocatorInfo*> mem_arrays[ArrayCount(mem_levels)] = {};
-						for(var& arr : mem_arrays) arr = array_make<AllocatorInfo*>(scratch);
-						u32 max_mem_level = 0;
-						LoopArray(i, mem_levels) {
-							if(max_pos < mem_levels[i]) { 
-								max_mem_level = i;
-								break;
-							}
-						}
-						Loop(i, sort_entries.count) {
-							var info = (AllocatorInfo*)sort_entries[i].p;
-							u32 max_level = 0;
-							LoopArray(j, mem_levels) {
-								if(info->pos < mem_levels[j]) {
-									max_level = j;
-									break;
-								}
-							}
-							array_push(mem_arrays[max_level], info);
-						}
-						f32 height_off = 0;
-						LoopReverse(mem_idx, max_mem_level+1) {
-							if(mem_arrays[mem_idx].count) {
-								V2 rect_size = {50, 25};
-								// var pos = rng1_align_center(rng2_rng_x(info_rect), rect_size.x);
-								var pos = rng1_align_center(Rng1(0, rng2_width(info_rect)), rect_size.x);
-								// var rect = rng2_make(V2(pos, info_rect.min.y) + V2(0,height_off), rect_size);
-								var rect = rng2_make(V2{pos, 0} + V2{0,height_off}, rect_size);
-								rect = world_to_screen(prof_win.mem_cam, rect, info_rect.min);
-
-								// rect = world_to_screen(prof_win.mem_cam, rect, info_rect.min);
-
-								imgui_draw_rect_filled(draw, rect, ColorBlueUi);
-								imgui_draw_rect(draw, rect, ColorGreyLight);
-								MemFormatSize mem_fmt = mem_format_size(mem_levels[mem_idx]);
-								String str = strf(scratch, "%.0f%s", mem_fmt.size, mem_fmt.format);
-								V2 text_size = imgui_calc_text_size(str);
-								Rng2 text_rect = rng2_align_dim_at_center(rect, text_size);
-								imgui_draw_text(draw, text_rect.min, ColorWhite, str);
-								height_off += 40;
-							}
-							Loop(parent_idx, mem_arrays[mem_idx].count) {
-								var info = mem_arrays[mem_idx][parent_idx];
-								f32 excl_width = remap(info->pos - info->children_size, mem_levels[mem_idx], rng2_width(info_rect));
-								f32 incl_width = remap(info->pos, mem_levels[mem_idx], rng2_width(info_rect));
-								f32 cap_width = remap(info->cap, mem_levels[mem_idx], rng2_width(info_rect));
-								f32 height = 30;
-								// var r = rng2_make(info_rect.min + V2(0, height_off), {rng2_width(info_rect), height});
-								var r = rng2_make(V2{0, height_off}, V2{rng2_width(info_rect), height});
-								var excl_rect = rng2_cut_left(&r, excl_width);
-								var incl_rect = rng2_cut_left(&r, incl_width-excl_width);
-								var cap_rect =  rng2_cut_left(&r, cap_width-incl_width);
-								excl_rect = world_to_screen(prof_win.mem_cam, excl_rect, info_rect.min);
-								incl_rect = world_to_screen(prof_win.mem_cam, incl_rect, info_rect.min);
-								cap_rect = world_to_screen(prof_win.mem_cam, cap_rect, info_rect.min);
-								height_off += 30;
-								imgui_draw_rect_filled(draw, excl_rect, ColorGreenUi);
-								imgui_draw_rect(draw, excl_rect, ColorGreyLight);
-								imgui_draw_rect_filled(draw, incl_rect, ColorBlueUi);
-								imgui_draw_rect(draw, incl_rect, ColorGreyLight);
-								imgui_draw_rect_filled(draw, cap_rect, ColorRedUi);
-								imgui_draw_rect(draw, cap_rect, ColorGreyLight);
-								MemFormatSize incl_mem = mem_format_size(info->pos);
-								MemFormatSize excl_mem = mem_format_size(info->pos - info->children_size);
-								MemFormatSize cmt_mem = mem_format_size(info->cap);
-								if(rng2_contains(rng2_union(excl_rect, cap_rect), os_mouse_pos())) ImGuiBeginToolTip() {
-									imgui_text(strf(scratch, "inclusive: %.2f%s", incl_mem.size, incl_mem.format));
-									imgui_text(strf(scratch, "exclusive: %.2f%s", excl_mem.size, excl_mem.format));
-									imgui_text(strf(scratch, "file: %s, line: %i", String(info->file), info->line));
-								}
-								String name_str = strf(scratch, "%s", String(info->name));
-								String mem_str = strf(scratch, "%.2f%s pos, %.2f%s cap", incl_mem.size, incl_mem.format, cmt_mem.size, cmt_mem.format);
-								imgui_draw_text(draw, excl_rect.min, ColorWhite, name_str);
-								imgui_draw_text(draw, excl_rect.min + V2{200, 0}, ColorWhite, mem_str);
-								var sort_entries = push_slice(scratch, SortEntry64, info->child_count);
-								u32 idx = 0;
-								LoopNode(it, info->first) {
-									var& entry = sort_entries[idx++];
-									entry.p = it;
-									entry.sort_key = it->pos;
-								}
-								sort_radix64_msd(sort_entries);
-								Loop(child_idx, sort_entries.count) {
-									var info = (AllocatorInfo*)sort_entries[child_idx].p;
-									f32 c_width = remap(info->pos, mem_levels[mem_idx], rng2_width(info_rect));
-									f32 c_cap_width = remap(info->cap, mem_levels[mem_idx], rng2_width(info_rect));
-									f32 height = 30;
-									var r = rng2_make(V2{0, height_off}, V2{rng2_width(info_rect), height});
-									var rect = rng2_cut_left(&r, c_width);
-									var cap_rect =  rng2_cut_left(&r, c_cap_width - c_width);
-									r = world_to_screen(prof_win.mem_cam, r, info_rect.min);
-									rect = world_to_screen(prof_win.mem_cam, rect, info_rect.min);
-									cap_rect = world_to_screen(prof_win.mem_cam, cap_rect, info_rect.min);
-									height_off += 30;
-									imgui_draw_rect_filled(draw, rect, ColorGreyDark);
-									imgui_draw_rect(draw, rect, ColorGreyLight);
-									imgui_draw_rect_filled(draw, cap_rect, ColorRedUi);
-									imgui_draw_rect(draw, cap_rect, ColorGreyLight);
-									MemFormatSize mem = mem_format_size(info->pos);
-									MemFormatSize cap_mem = mem_format_size(info->cap);
-									if(rng2_contains(rng2_union(rect, cap_rect), os_mouse_pos())) ImGuiBeginToolTip() {
-										imgui_text(strf(scratch, "pos: %.2f%s", mem.size, mem.format));
-										imgui_text(strf(scratch, "file: %s, line: %i", String(info->file), info->line));
-									}
-									String name_str = strf(scratch, "%s", String(info->name));
-									String mem_str = strf(scratch, "%.2f%s pos, %.2f%s cap", mem.size, mem.format, cap_mem.size, cap_mem.format);
-									imgui_draw_text(draw, rect.min, ColorWhite, name_str);
-									imgui_draw_text(draw, rect.min + V2{200, 0}, ColorWhite, mem_str);
-								}
-								if(sort_entries.count) height_off += 10;
-								height_off+=2;
-							}
-						}
-
-						// overall usage
-						ImGui::SetCursorScreenPos(mem_info_top.min);
-						MemFormatSize mem_fmt = mem_format_size(mem_usage);
-						MemFormatSize os_commited_fmt = mem_format_size(os_commited_size());
-						MemFormatSize os_address_reserved_fmt = mem_format_size(os_reserved_size());
-						imgui_text("os commited: %.2f%s, address reserved %.2f%s, mem usage: %.2f%s",
-							os_commited_fmt.size, os_commited_fmt.format,
-							os_address_reserved_fmt.size, os_address_reserved_fmt.format,
-							mem_fmt.size, mem_fmt.format);
-
-						// Gpu memory
-						{
-							// var& gfx = st->gfx;
-							// u64 cpu_cap = st->gfx.cpu_mem.cap;
-							// u64 gpu_cap = st->gfx.gpu_mem.cap;
-							// u64 images_size = st->gfx.images_mem_usage;
-							// u64 target_images_size = st->gfx.target_images_mem_usage;
-							// u64 max = Max(Max3(cpu_cap, gpu_cap, images_size), target_images_size);
-							// struct Info {
-							// 	u64 pos;
-							// 	u64 cap;
-							// 	String name;
-							// } infos[] = {
-							// 	{gfx.cpu_buf.pos, gfx.cpu_buf.cap, "cpu"},
-							// 	{gfx.gpu_buf.pos, gfx.gpu_buf.cap, "gpu"},
-							// 	// {gfx.stage_buffer.pos, gfx.stage_buffer.size, "stage"},
-							// 	{gfx.images_mem_usage, gfx.images_mem_usage, "images"},
-							// 	{gfx.target_images_mem_usage, gfx.target_images_mem_usage, "targets images"},
-							// };
-
-							// f32 height_off = -150;
-							// LoopArray(i, infos) {
-							// 	f32 height = 30;
-							// 	f32 pos_width = remap(infos[i].pos, max, rng2_width(info_rect));
-							// 	f32 cap_width = remap(infos[i].cap, max, rng2_width(info_rect));
-	
-							// 	var r = rng2_make(V2(), V2{rng2_width(info_rect), height});
-							// 	var pos_r = rng2_cut_left(&r, pos_width);
-							// 	var cap_r = rng2_cut_left(&r, cap_width - pos_width);
-	
-							// 	pos_r = rng2_shift(pos_r, V2{0, height_off});
-							// 	cap_r = rng2_shift(cap_r, V2{0, height_off});
-							// 	height_off += height;
-	
-							// 	pos_r = world_to_screen(prof_win.mem_cam, pos_r, info_rect.min);
-							// 	cap_r = world_to_screen(prof_win.mem_cam, cap_r, info_rect.min);
-	
-							// 	imgui_draw_rect_filled(draw, pos_r, ColorGreenUi);
-							// 	imgui_draw_rect(draw, pos_r, ColorGreyLight);
-							// 	imgui_draw_rect_filled(draw, cap_r, ColorRedUi);
-							// 	imgui_draw_rect(draw, cap_r, ColorGreyLight);
-	
-							// 	var pos_fmt = mem_format_size(infos[i].pos);
-							// 	var cap_fmt = mem_format_size(infos[i].cap);
-							// 	imgui_draw_text(draw, pos_r.min, ColorWhite, strf(scratch, "%s pos: %.2f%s cap: %.2f%s", infos[i].name, pos_fmt.size, pos_fmt.format, cap_fmt.size, cap_fmt.format));
-							// }
-						}
-					}tab_mouse_click_handle(ProfileTabActive_Memory);
-				}
-			}
-		}
-	}
 }
 
 MeshDesc load_obj(Allocator arena, String name) {
@@ -4692,12 +4069,12 @@ void update_game() {
 	update_animation(g.anim, {slice(g.runtime_bones)}, fract(time_now));
 
 	// Test jobs
-	#if 0
+	#if 1
 	{
 		ProfBlock("push jobs");
-		Loop(i, 2) {
+		Loop(i, 4) {
 			// thread_push({.fn = [](void* ctx) {os_sleep_ms(rand_u32()%6);}, .priority = TaskPriority_Low});
-			thread_push(0, TaskPriority_High, [=]() { rand_u32(6); });
+			thread_push(0, TaskPriority_High, [=]() { os_sleep_ms(rand_u32(6, 19)); });
 		}
 		// WaitGroup id0 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
 		// WaitGroup id1 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
@@ -4723,7 +4100,6 @@ void update_game() {
 		// thread_wg_wait(batch);
 
 		// WaitGroup wg = {};
-		thread_push(0, TaskPriority_High, [=]() { Info("hello"); }); // closure copied into the task
 		// thread_push(&wg, &my_ctx, my_fn);															 // old-style ctx + fn still works
 		// thread_wait(&wg);
 

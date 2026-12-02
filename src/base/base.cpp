@@ -4091,17 +4091,18 @@ _ProfBlock::_ProfBlock(String label) {
 	if(g.paused) return;
 	u32 thread_idx = tctx.id;
 	if(thread_idx == 0) {
-		g.main_stack_idx[g.main_stack_depth] = g.tracks[thread_idx].events.write;
-		queue_push(g.tracks[thread_idx].events, {
+		var& track = g.tracks[Prof_TrackMainThread];
+		g.main_stack_idx[g.main_stack_depth] = track.events.write;
+		queue_push(track.events, {
 			.depth = g.main_stack_depth++,
-			.tsc_start = cpu_now(),
+			.start_tsc = cpu_now(),
 			.name = label,
 		});
 	} else {
 		var& stack = g.workers_stack[thread_idx-1];
 		array_push(stack, {
 			.depth = stack.count,
-			.tsc_start = cpu_now(),
+			.start_tsc = cpu_now(),
 			.name = label,
 		});
 	}
@@ -4114,23 +4115,28 @@ _ProfBlock::~_ProfBlock() {
 	if(thread_idx == 0) {
 		u64 tsc_end = cpu_now();
 		g.main_stack_depth--;
-		g.tracks[thread_idx].events.data[g.main_stack_idx[g.main_stack_depth] % ProfEventCount].tsc_end = tsc_end;
+		g.tracks[Prof_TrackMainThread].events.data[g.main_stack_idx[g.main_stack_depth] % ProfEventCount].end_tsc = tsc_end;
 	} else {
 		var event = array_pop(g.workers_stack[thread_idx-1]);
-		event.tsc_end = cpu_now();
+		event.end_tsc = cpu_now();
 		LockScope(g.workers_lock[thread_idx-1]);
-		queue_push(g.tracks[thread_idx].events, event);
+		queue_push(g.tracks[Prof_TrackWorkers + thread_idx-1].events, event);
 	}
 }
 
 void prof_begin_frame() {
 	var& g = prof_st;
+	if(g.pause_switch) {
+		g.pause_switch = false;
+		g.paused = !g.paused;
+	}
 	if(g.paused) return;
 	g.tsc_start = cpu_now();
-	Loop(i, Thread_WorkerCount+1) {
-		if(i > 0) os_mutex_lock(g.workers_lock[i-1]);
-		g.tracks[i].cur_write = g.tracks[i].events_ranges[(g.cur_frame - 1) % ProfHistoryCount].max;
-		if(i > 0) os_mutex_unlock(g.workers_lock[i-1]);
+	LoopOff(i, Prof_TrackMainThread, ArrayCount(g.tracks)) {
+		var& track = g.tracks[i];
+		if(i > Prof_TrackMainThread) os_mutex_lock(g.workers_lock[i-Prof_TrackWorkers]);
+		track.cur_write = track.events_ranges[(g.cur_frame - 1) % ProfHistoryCount].max;
+		if(i > Prof_TrackMainThread) os_mutex_unlock(g.workers_lock[i-Prof_TrackWorkers]);
 	}
 }
 
@@ -4138,12 +4144,12 @@ void prof_end_frame() {
 	var& g = prof_st;
 	if(g.paused) return;
 	u32 idx = g.cur_frame % ProfHistoryCount;
-	Loop(i, Thread_WorkerCount+1) {
+	LoopOff(i, Prof_TrackMainThread, ArrayCount(g.tracks)) {
 		var& track = g.tracks[i];
-		if(i > 0) os_mutex_lock(g.workers_lock[i-1]);
+		if(i > Prof_TrackMainThread) os_mutex_lock(g.workers_lock[i-Prof_TrackWorkers]);
 		track.events_ranges[idx] = {track.cur_write, track.events.write};
 		queue_release(track.events, rng1u_dim(track.events_ranges[(g.cur_frame - ProfHistoryCount) % ProfHistoryCount]));
-		if(i > 0) os_mutex_unlock(g.workers_lock[i-1]);
+		if(i > Prof_TrackMainThread) os_mutex_unlock(g.workers_lock[i-Prof_TrackWorkers]);
 	}
 	g.frames_tsc[idx] = {g.tsc_start, cpu_now()};
 	g.cur_frame++;
@@ -4225,7 +4231,7 @@ void thread_worker(void* ctx) {
 
 		u32 seq = atomic_load(&g.wake_seq);
 		if(thread_try_pop(&t)) { thread_run(t); continue; }
-		ProfBlock("sleep");
+		// ProfBlock("sleep");
 		atomic_inc(&g.sleepers);
 		os_futex_wait(g.wake_seq, seq);
 		atomic_dec(&g.sleepers);
