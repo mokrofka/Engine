@@ -1,8 +1,14 @@
 #include "base.h"
-#include "os_core_linux.cpp"
-#include "os_core_win32.cpp"
-#include "os_gfx_linux_wayland.cpp"
-#include "os_gfx_linux_x11.cpp"
+#if OS_LINUX
+	#include "os_core_linux.cpp"
+	#if BUILD_X11
+		#include "os_gfx_linux_x11.cpp"
+	#else
+		#include "os_gfx_linux_wayland.cpp"
+	#endif
+#else
+	#include "os_core_win32.cpp"
+#endif
 
 global_var f32 time_dt;
 global_var f32 time_now;
@@ -14,10 +20,6 @@ global_var thread_local TCTX tctx;
 unit_local_var thread_local u64 _seed = HASH_DEFAULT_SEED;
 unit_local_var u32 _next_thread_id;
 
-#if MEM_TRACK
-unit_local_var MemTrackState mem_track_st;
-#endif
-
 u64 u64_pow10[] = {
 	1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000,
 	1000000000ull, 10000000000ull, 100000000000ull, 1000000000000ull,
@@ -26,41 +28,40 @@ u64 u64_pow10[] = {
 	10000000000000000000ull
 };
 
-f64 f64_pow10[23] = {
+f64 f64_pow10[] = {
 	1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
 	1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
 };
 
-f32 BytesToKB(u64 x) { return (f32)x / 1024; };
-f32 BytesToMB(u64 x) { return BytesToKB(x) / 1024; };
-f32 BytesToGB(u64 x) { return BytesToMB(x) / 1024; };
+b32 is_inf(f32 x)    { return (bit_cast(u32, (x)) & ~F32_SIGN) == F32_EXPONENT; }
+b32 is_nan(f32 x)    { return (bit_cast(u32, (x)) & ~F32_SIGN) > F32_EXPONENT; }
+b32 is_finite(f32 x) { return (bit_cast(u32, (x)) & F32_EXPONENT) != F32_EXPONENT; }
+b32 is_inf(f64 x)    { return (bit_cast(u64, (x)) & ~F64_SIGN) == F64_EXPONENT; }
+b32 is_nan(f64 x)    { return (bit_cast(u64, (x)) & ~F64_SIGN) > F64_EXPONENT; }
+b32 is_finite(f64 x) { return (bit_cast(u64, (x)) & F64_EXPONENT) != F64_EXPONENT; }
 
-////////////////////////////////////////////////////////////////////////
-// Memory
-void MemSet(void *d, i32 byte, u64 size)  { __builtin_memset(d, byte, size); }
-void MemZero(void *d, u64 size)           { MemSet(d, 0, size); }
-void MemCopy(void* d, void* s, u64 size)  { __builtin_memcpy(d, s, size); }
-void MemCopy(void* d, Slice<u8> s)								{ MemCopy(d, s.data, s.size); }
-b32  MemMatch(void* a, void* b, u64 size) { return (__builtin_memcmp(a, b, size) == 0); }
+f32 copy_sign(f32 x, f32 s) { return bit_cast(f32, (bit_cast(u32, (x)) & ~F32_SIGN) | (bit_cast(u32, (s)) & F32_SIGN)); }
+f64 copy_sign(f64 x, f64 s) { return bit_cast(f64, (bit_cast(u64, (x)) & ~F64_SIGN) | (bit_cast(u64, (s)) & F64_SIGN)); }
+
+f32 KB_from_bytes(u64 x) { return f32(x) / 1024; };
+f32 MB_from_bytes(u64 x) { return KB_from_bytes(x) / 1024; };
+f32 GB_from_bytes(u64 x) { return MB_from_bytes(x) / 1024; };
+
+void mem_set(void *d, i32 byte, u64 size)  { __builtin_memset(d, byte, size); }
+void mem_zero(void *d, u64 size)           { mem_set(d, 0, size); }
+void mem_copy(void* d, void* s, u64 size)  { __builtin_memcpy(d, s, size); }
+void mem_copy(void* d, Slice<u8> s)								{ mem_copy(d, s.data, s.count); }
+b32  mem_match(void* a, void* b, u64 size) { return (__builtin_memcmp(a, b, size) == 0); }
 
 u64 align_up(u64 x, u64 a)             { return (x + a - 1) & ~(a - 1); }
 u64 align_down(u64 x, u64 a)           { return x & ~(a - 1); }
 u64 align_pad_up(u64 x, u64 a)         { return -x & (a - 1); }
 u64 align_pad_down(u64 x, u64 a)       { return x & (a - 1); }
 b32 is_aligned(u64 x, u64 a)           { return ((a - 1) & x) == 0; }
-u8* align_up_ptr(void* x, u64 a)       { return (u8*)align_up(u64(x), a); }
-u8* align_down_ptr(void* x, u64 a)     { return (u8*)align_down(u64(x), a); }
-u8* align_pad_up_ptr(void* x, u64 a)   { return (u8*)align_pad_up(u64(x), a); }
-u8* align_pad_down_ptr(void* x, u64 a) { return (u8*)align_pad_down(u64(x), a); }
-b32 is_aligned_ptr(void* x, u64 a)     { return  is_aligned(u64(x), a); }
 b32 is_pow2(u64 x)                     { return ((x - 1) & x) == 0; }
-u64 ptr_diff(void* a, void* b)         { return (u8*)a - (u8*)a; }
+u64 ptr_diff(void* to, void* from)     { return (u8*)to - (u8*)from; }
 b32 ptr_match(void* a, void* b)        { return (u8*)a == (u8*)b; }
-u8* Offset(void* x, u64 a)             { return (u8*)x + a; }
-u8* OffsetBack(void* x, u64 a)         { return (u8*)x - a; }
 
-////////////////////////////////////////////////////////////////////////
-// Bits
 u64 clz64(u64 v)                   { return __builtin_clzll(v); }
 u32 clz32(u32 v)																	  { return __builtin_clz(v); }
 u64 ctz64(u64 v)                   { return __builtin_ctzll(v); }
@@ -71,19 +72,15 @@ u64 fls64(u64 v)  																	{ return 63 - clz64(v); }
 u64 remove_lowest_bit(u64 v)       { return v & (v - 1);}
 u32 remove_highest_bit32(u32 v)    { return v ^ (1 << fls32(v)); }
 u64 remove_highest_bit64(u64 v)    { return v ^ (1 << fls64(v)); }
-b32 bit_has(u64 x, u64 pos)        { return (x >> pos) & 1; }
-u64 flag_clear(u64 x, u64 f)       { return x & ~f; }
-u64 flag_toggle(u64 x, u64 f)      { return x ^ f; }
-b32 flag_has(u64 x, u64 f)         { return (x & f) == (f); }
+b32 has_bit(u64 x, u64 pos)        { return (x >> pos) & 1; }
+b32 has_flag(u64 x, u64 f)         { return (x & f) == (f); }
 
-////////////////////////////////////////////////////////////////////////
-// Common operations
 u64 mod_pow2(u64 x, u64 b)   { return x & (b - 1); }
 u64 div_pow2(u64 x, u64 b)   { return x >> ctz64(b); }
 u64 div_ceil(u64 x, u64 b)   { return (x + b - 1) / b; }
 u64 round_up(u64 x, u64 a)   { return div_ceil(x, a) * a; }
 u64 round_down(u64 x, u64 a) { return x / a * a; }
-u64 compose_64(u32 a, u32 b) { return ((u64)a << 32) | b; }
+u64 compose_u64(u32 a, u32 b) { return (u64(a) << 32) | b; }
 u32 next_pow2(u32 x) {
 	x--;
 	x |= x >> 1;
@@ -103,8 +100,18 @@ u32 prev_pow2(u32 x) {
 	return x - (x >> 1);
 }
 
-void Trap()      { __builtin_trap(); }
-void DebugTrap() { __builtin_debugtrap(); }
+void cpu_find_frequency() {
+	u64 cpu_start = cpu_now();
+	u64 start_ns = os_now_ns();
+	u64 ns_elapsed = 0;
+	while(ns_elapsed < Million(1)) {
+		ns_elapsed = os_now_ns() - start_ns;
+	}
+	u64 cpu_elapsed = cpu_now() - cpu_start;
+	cpu_frequency = Billion(1) * cpu_elapsed / ns_elapsed;
+}
+
+f64 ms_from_tsc(u64 tsc) { return f64(tsc)/cpu_frequency*1000; }
 
 RingBuffer ring_make(void* base, u64 size) {
 	Assert(size > 0);
@@ -137,14 +144,14 @@ void ring__plan_nowrap(RingBuffer& r, u64 pos, u64 bytes, u64 align, u64* out_of
 void ring__copy_in(RingBuffer& r, u64 offset, void* src, u64 bytes) {
 	u64 first = Min(r.size - offset, bytes);
 	u64 second = bytes - first;
-	MemCopy(r.base + offset, src, first);
-	if(second) MemCopy(r.base, (u8*)src + first, second);
+	mem_copy(r.base + offset, src, first);
+	if(second) mem_copy(r.base, (u8*)src + first, second);
 }
 void ring__copy_out(RingBuffer& r, u64 offset, void* dst, u64 bytes) {
 	u64 first = Min(r.size - offset, bytes);
 	u64 second = bytes - first;
-	MemCopy(dst, r.base + offset, first);
-	if(second) MemCopy((u8*)dst + first, r.base, second);
+	mem_copy(dst, r.base + offset, first);
+	if(second) mem_copy((u8*)dst + first, r.base, second);
 }
 
 b32 ring_try_alloc(RingBuffer& r, u64 bytes, u64* out_offset, u64 align) {
@@ -157,11 +164,9 @@ b32 ring_try_alloc(RingBuffer& r, u64 bytes, u64* out_offset, u64 align) {
 	if(out_offset) *out_offset = off;
 	return true;
 }
-
 u64 ring_alloc(RingBuffer& r, u64 bytes, u64 align) {
 	u64 off = 0;
-	b32 ok = ring_try_alloc(r, bytes, &off, align);
-	Assert(ok);
+	AssertOk(ring_try_alloc(r, bytes, &off, align));
 	return off;
 }
 
@@ -169,11 +174,11 @@ void ring_release_to(RingBuffer& r, u64 pos) {
 	Assert(pos >= r.read && pos <= r.write);
 	r.read = pos;
 }
-
 void ring_release(RingBuffer& r, u64 bytes) {
 	Assert(bytes <= ring_used(r));
 	r.read += bytes;
 }
+
 b32 ring_try_write(RingBuffer& r, void* src, u64 bytes, u64* out_offset) {
 	if(bytes > ring_free(r)) return false;
 	u64 off = r.write % r.size;
@@ -185,16 +190,16 @@ b32 ring_try_write(RingBuffer& r, void* src, u64 bytes, u64* out_offset) {
 b32 ring_try_write_nowrap(RingBuffer& r, void* src, u64 bytes, u64* out_offset) {
 	u64 off;
 	if(!ring_try_alloc(r, bytes, &off, 1)) return false;
-	MemCopy(r.base + off, src, bytes);
+	mem_copy(r.base + off, src, bytes);
 	if(out_offset) *out_offset = off;
 	return true;
 }
 
 u64 ring_write(RingBuffer& r, void* src, u64 bytes) {
-	u64 off = 0; b32 ok = ring_try_write(r, src, bytes, &off); Assert(ok); return off;
+	u64 off = 0; AssertOk(ring_try_write(r, src, bytes, &off)); return off;
 }
 u64 ring_write_nowrap(RingBuffer& r, void* src, u64 bytes) {
-	u64 off = 0; b32 ok = ring_try_write_nowrap(r, src, bytes, &off); Assert(ok); return off;
+	u64 off = 0; AssertOk(ring_try_write_nowrap(r, src, bytes, &off)); return off;
 }
 
 b32 ring_try_peek(RingBuffer& r, void* dst, u64 bytes) {
@@ -215,21 +220,21 @@ b32 ring_try_read_nowrap(RingBuffer& r, void* dst, u64 bytes, u64* out_offset) {
 	u64 off, advance;
 	ring__plan_nowrap(r, r.read, bytes, 1, &off, &advance);
 	if(advance > ring_used(r)) return false;
-	MemCopy(dst, r.base + off, bytes);
+	mem_copy(dst, r.base + off, bytes);
 	r.read += advance;
 	if(out_offset) *out_offset = off;
 	return true;
 }
 
 u64 ring_read(RingBuffer& r, void* dst, u64 bytes) {
-	u64 off = 0; b32 ok = ring_try_read(r, dst, bytes, &off); Assert(ok); return off;
+	u64 off = 0; AssertOk(ring_try_read(r, dst, bytes, &off)); return off;
 }
 u64 ring_read_nowrap(RingBuffer& r, void* dst, u64 bytes) {
-	u64 off = 0; b32 ok = ring_try_read_nowrap(r, dst, bytes, &off); Assert(ok); return off;
+	u64 off = 0; AssertOk(ring_try_read_nowrap(r, dst, bytes, &off)); return off;
 }
 
-u8* Restrict _coroutine_var(Coroutine& co, u32 size) {
-	Assert(co.stack_pointer + size < CoroutineStackSize);
+u8* restrict _coroutine_var(Coroutine& co, u32 size) {
+	Assert(co.stack_pointer + size < COROUTINE_STACK_SIZE);
 	u8* res = co.stack + co.stack_pointer;
 	co.stack_pointer += size;
 	return res;
@@ -424,7 +429,7 @@ f32x4 simd_sign_of(f32x4 a)                 { return simd_splat(1) | simd_sign_b
 f32x4 simd_clamp(f32x4 a, f32x4 x, f32x4 b) { return simd_min(simd_max(a, x), b); }
 f32x4 simd_clamp01(f32x4 x)                 { return simd_clamp(simd_zero(), x, simd_splat(1)); }
 
-void _log_output(LogLevel level, String fmt, ...) {
+void _log_msg(LogLevel level, String fmt, ...) {
 	Scratch scratch;
 	String level_strings[] = {"[TRACE]: ", "[DEBUG]: ", "[INFO]:  ", "[WARN]:  ", "[ERROR]: "};
 	VaList argc;
@@ -435,40 +440,24 @@ void _log_output(LogLevel level, String fmt, ...) {
 	os_console_write(out_message, level);
 }
 
+void printv(String fmt, VaList args, b32 newline) {
+	Scratch scratch;
+	var formatted = strfv(scratch, fmt, args);
+	if(newline) formatted = strf(scratch, "%s\n", formatted);
+	os_console_write(formatted, 0);
+}
 void print(String fmt, ...) {
-	Scratch scratch;
-	VaList argc;
-	va_start(argc, fmt);
-	String formatted = strfv(scratch, fmt, argc);
-	va_end(argc);
-	String out_message = strf(scratch, "%s", formatted);
-	os_console_write(out_message, 0);
+	VaList args;
+	va_start(args, fmt);
+	printv(fmt, args, false);
+	va_end(args);
 }
-
 void println(String fmt, ...) {
-	Scratch scratch;
-	VaList argc;
-	va_start(argc, fmt);
-	String formatted = strfv(scratch, fmt, argc);
-	va_end(argc);
-	String out_message = strf(scratch, "%s\n", formatted);
-	os_console_write(out_message, 0);
+	VaList args;
+	va_start(args, fmt);
+	printv(fmt, args, true);
+	va_end(args);
 }
-
-void cpu_pause() { __builtin_ia32_pause(); }
-u64 cpu_now()       { return __rdtsc(); }
-void cpu_find_frequency() {
-	u64 cpu_start = cpu_now();
-	u64 start_ns = os_now_ns();
-	u64 ns_elapsed = 0;
-	while(ns_elapsed < Million(1)) {
-		ns_elapsed = os_now_ns() - start_ns;
-	}
-	u64 cpu_elapsed = cpu_now() - cpu_start;
-	cpu_frequency = Billion(1) * cpu_elapsed / ns_elapsed;
-}
-
-f64 ms_from_tsc(u64 tsc) { return f64(tsc)/cpu_frequency*1000; }
 
 V2 v2(f32 x) { return {x,x}; }
 V2 v2(V2u v) { return {f32(v.x), f32(v.y)}; }
@@ -504,11 +493,7 @@ f32 Log2(f32 x)                        { return __builtin_log2f(x); }
 f32 Log10(f32 x)                       { return __builtin_log10f(x); }
 void Sincos(f32 rad, f32* s, f32* c)   { __builtin_sincosf(rad, s, c); }
 
-f32 sind(f32 x) { return Sin(deg2rad(x)); }
-f32 cosd(f32 x) { return Cos(deg2rad(x)); }
-
-f32 deg2rad(f32 degrees) { return degrees * PI / 180.0f; }
-f32 rad2deg(f32 radians) { return radians * 180.0f / PI; }
+f32 round_from_zero(f32 x)				{ return copy_sign(Ceil(Abs(x)), x); }
 f32 ceil_to(f32 x, f32 step)  { return Ceil(x / step) * step; }
 f32 floor_to(f32 x, f32 step) { return Floor(x / step) * step; }
 f32 round_to(f32 x, f32 step) { return Round(x / step) * step; }
@@ -605,8 +590,6 @@ V4 hsva_from_rgba(V4 rgba) {
 
 ////////////////////////////////////////////////////////////////////////
 // Hash
-
-#define SplitmixK 0x9e3779b97f4a7c15ull
 u64 mix64(u64 x) {
 	x ^= x >> 30;
 	x *= 0xbf58476d1ce4e5b9;
@@ -615,31 +598,33 @@ u64 mix64(u64 x) {
 	x ^= x >> 31;
 	return x;
 }
+#define WYP0 0x2d358dccaa6c78a5ull
+#define WYP1 0x8bb84b93962eacc9ull
+#define WYP2 0x4b33a62ed433d4a3ull
+#define WYP3 0x4d5a2da51de1aa47ull
 u64 wymix(u64 a, u64 b) {
 	u128 r = u128(a) * b;
 	return u64(r) ^ u64(r >> 64);
 }
-
-const u64 wyp0 = 0x2d358dccaa6c78a5ull, wyp1 = 0x8bb84b93962eacc9ull, wyp2 = 0x4b33a62ed433d4a3ull, wyp3 = 0x4d5a2da51de1aa47ull;
 u64 wyhash2(u64 a, u64 b) {
-	a^=wyp0;
-	b^=wyp1;
+	a^=WYP0;
+	b^=WYP1;
 	u128 r = u128(a)*b;
-	return wymix(u64(r)^wyp0, u64(r >> 64)^wyp1);
+	return wymix(u64(r)^WYP0, u64(r >> 64)^WYP1);
 }
 u64 wyhash3(u64 a, u64 b, u64 c) {
-	a ^= wyp0;
-	b ^= wyp1;
-	c ^= wyp2;
+	a ^= WYP0;
+	b ^= WYP1;
+	c ^= WYP2;
 	u64 t = wymix(a, b);
 	u64 r = wymix(t, c);
 	return r;
 }
 u64 wyhash4(u64 a, u64 b, u64 c, u64 d) {
-	a ^= wyp0;
-	b ^= wyp1;
-	c ^= wyp2;
-	d ^= wyp3;
+	a ^= WYP0;
+	b ^= WYP1;
+	c ^= WYP2;
+	d ^= WYP3;
 	u64 t1 = wymix(a, b);
 	u64 t2 = wymix(c, d);
 	u64 r = wymix(t1, t2);
@@ -647,12 +632,13 @@ u64 wyhash4(u64 a, u64 b, u64 c, u64 d) {
 }
 
 // wyhash (https://github.com/wangyi-fudan/wyhash)
-u64 wyr8(u8* p) { u64 v; MemCopy(&v, p, 8); return v; }
-u64 wyr4(u8* p) { u32 v; MemCopy(&v, p, 4); return v; }
+u64 wyr8(u8* p) { u64 v; mem_copy(&v, p, 8); return v; }
+u64 wyr4(u8* p) { u32 v; mem_copy(&v, p, 4); return v; }
 u64 wyr3(u8* p, u64 k) { return (u64(p[0]) << 16) | (u64(p[k >> 1]) << 8) | p[k - 1]; }
-u64 hash_bytes(void* data, u64 size, u64 seed) {
-	u8* p = (u8*)data;
-	seed ^= wymix(seed ^ wyp0, wyp1);
+u64 hash_bytes(Bytes data, u64 seed) {
+	u8* p = (u8*)data.data;
+	u64 size = data.count;
+	seed ^= wymix(seed ^ WYP0, WYP1);
 	u64 a, b;
 	if(size <= 16) {
 		if(size >= 4) {
@@ -669,39 +655,39 @@ u64 hash_bytes(void* data, u64 size, u64 seed) {
 		if(i > 48) {
 			u64 see1 = seed, see2 = seed;
 			do {
-				seed = wymix(wyr8(p) ^ wyp1, wyr8(p + 8) ^ seed);
-				see1 = wymix(wyr8(p + 16) ^ wyp2, wyr8(p + 24) ^ see1);
-				see2 = wymix(wyr8(p + 32) ^ wyp3, wyr8(p + 40) ^ see2);
+				seed = wymix(wyr8(p) ^ WYP1, wyr8(p + 8) ^ seed);
+				see1 = wymix(wyr8(p + 16) ^ WYP2, wyr8(p + 24) ^ see1);
+				see2 = wymix(wyr8(p + 32) ^ WYP3, wyr8(p + 40) ^ see2);
 				p += 48;
 				i -= 48;
 			}while(i > 48);
 			seed ^= see1 ^ see2;
 		}
 		while(i > 16) {
-			seed = wymix(wyr8(p) ^ wyp1, wyr8(p + 8) ^ seed);
+			seed = wymix(wyr8(p) ^ WYP1, wyr8(p + 8) ^ seed);
 			i -= 16;
 			p += 16;
 		}
 		a = wyr8(p + i - 16);
 		b = wyr8(p + i - 8);
 	}
-	a ^= wyp1;
+	a ^= WYP1;
 	b ^= seed;
 	u128 r = u128(a) * b;
-	return wymix(u64(r) ^ wyp0 ^ size, u64(r >> 64) ^ wyp1);
+	return wymix(u64(r) ^ WYP0 ^ size, u64(r >> 64) ^ WYP1);
 }
 
 u64 hash(u64 x) 																					{ return mix64(x+1); }
 u64 hash(u64 a, u64 b)															{ return wyhash2(a,b); }
 u64 hash(u64 a, u64 b, u64 c)								{ return wyhash3(a,b,c); }
 u64 hash(u64 a, u64 b, u64 c, u64 d) { return wyhash4(a,b,c,d); }
-u64 hash(String x, u64 seed) 								{ return hash_bytes(x.str, x.size, seed); }
+u64 hash(String x, u64 seed) 								{ return hash_bytes({x.str, x.size}, seed); }
 
 ////////////////////////////////////////////////////////////////////////
 // Random
 u64 wyrand(u64* seed) {
-	*seed += wyp0;
-	return wymix(*seed, *seed^wyp1);
+	*seed += WYP0;
+	return wymix(*seed, *seed^WYP1);
 }
 u64 wy2u0k(u64 r, u64 k) { return (u128(r) * k) >> 64; }
 
@@ -723,14 +709,14 @@ void rand_seed(u64 seed)                				{ _seed = seed; }
 V2 rand_in_disk() {
 	f32 rand = rand_f32();
 	f32 r = Sqrt(rand);
-	f32 s,c; Sincos(Tau * rand, &s, &c);
+	f32 s,c; Sincos(TAU * rand, &s, &c);
 	return {r * c, r * s};
 }
 V3 rand_in_sphere() {
 	f32 r = rand_f32();
 	f32 z = 1 - 2 * r;
 	r = Sqrt(1 - z * z);
-	f32 s,c; Sincos(Tau * r, &s, &c);
+	f32 s,c; Sincos(TAU * r, &s, &c);
 	return {r * c, r * s, z};
 }
 
@@ -747,8 +733,8 @@ V3 v3_rand_11()								{ return {rand_f32_11(), rand_f32_11(), rand_f32_11()}; }
 f32 safe_divn(f32 a, f32 b, f32 n) { return b == 0 ? n : a/b; }
 f32 safe_div0(f32 a, f32 b)        { return safe_divn(a,b,0); }
 f32 safe_div1(f32 a, f32 b)        { return safe_divn(a,b,1); }
-i32 wrap_i32(i32 min, i32 x, i32 max) { return (x - min) % (max - min) + min; }
-f32 wrap_f32(f32 min, f32 x, f32 max) { return x - (max - min)*Floor(unlerp(min, x, max)); }
+i32 wrap_i32(i32 x, i32 min, i32 max) { i32 range = max - min; i32 res = (x - min) % range; if(res < 0) res += range; return res + min; }
+f32 wrap_f32(f32 x, f32 min, f32 max) { return x - (max - min)*Floor(unlerp(min, max, x)); }
 f32 lerp(f32 a, f32 b, f32 t)       { return t*(b - a) + a; }
 f64 lerp_f64(f64 a, f64 b, f64 t)   { return t*(b - a) + a; }
 f32 lerp_clamp(f32 a, f32 b, f32 t) { return lerp(a, b, Clamp01(t)); }
@@ -762,14 +748,14 @@ f32 remap_clamp(f32 x, f32 from_min, f32 from_max, f32 to_min, f32 to_max) { ret
 f32 approach(f32 from, f32 to, f32 step) {
 	f32 d = to - from;
 	if(Abs(d) <= step) return to;
-	return from + Sign(d)*step;
+	return from + copy_sign(step, d);
 }
 
 f32 exp_decay(f32 x, f32 target, f32 decay, f32 dt) { return target + (x - target) * Exp(-decay * dt); }
 f32 exp_decay_halflife(f32 x, f32 target, f32 decay, f32 dt) { return exp_decay(x, target, 0.693147f / decay, dt); }
 
-f32 wrap_2pi(f32 a) { return a - Tau * Floor(a / Tau); }
-f32 wrap_pi(f32 a) { return a - Tau * Floor((a + PI) / Tau); }
+f32 wrap_2pi(f32 a) { return a - TAU * Floor(a / TAU); }
+f32 wrap_pi(f32 a) { return a - TAU * Floor((a + PI) / TAU); }
 
 f32 angle_delta(f32 from, f32 to)     { return wrap_pi(to - from); }
 f32 angle_delta_cw(f32 from, f32 to)  { return wrap_2pi(to - from); }
@@ -914,7 +900,7 @@ Ray screen_to_ray(M4x4 inv_view_proj, V3 pos, V2 p) {
 }
 b32 ray_plane(Ray r, V3 plane_p, V3 plane_n, V3* out_hit) {
 	f32 denom = v3_dot(plane_n, r.dir);
-	if(Abs(denom) < FloatEpsilon) return false; // parallel
+	if(Abs(denom) < FLOAT_EPSILON) return false; // parallel
 	f32 t = v3_dot(plane_n, plane_p - r.pos) / denom;
 	if(t < 0) return false; // behind the ray
 	*out_hit = r.pos + r.dir * t;
@@ -977,7 +963,7 @@ V2  operator+=(V2& a, V2 b)        { return a = a + b; }
 V2  operator-=(V2& a, V2 b)        { return a = a - b; }
 V2  operator*=(V2& v, f32 scalar)  { return v = v*scalar; }
 V2  operator/=(V2& v, f32 scalar)  { return v = v/scalar; }
-b32 operator==(V2 a, V2 b)         { return (Abs(a.x - b.x) <= FloatEpsilon) && (Abs(a.y - b.y) <= FloatEpsilon); }
+b32 operator==(V2 a, V2 b)         { return (Abs(a.x - b.x) <= FLOAT_EPSILON) && (Abs(a.y - b.y) <= FLOAT_EPSILON); }
 b32 operator!=(V2 a, V2 b)         { return !(a == b); }
 V2  operator-(V2 v)                { return {-v.x, -v.y}; }
 
@@ -1059,7 +1045,7 @@ V3  operator+=(V3& a, V3 b)        { return a = a + b; }
 V3  operator-=(V3& a, V3 b)        { return a = a - b; }
 V3  operator*=(V3& v, f32 scalar)  { return v = v * scalar; }
 V3  operator/=(V3& v, f32 scalar)  { return v = v / scalar; }
-b32 operator==(V3 a, V3 b)         { return (Abs(a.x - b.x) <= FloatEpsilon) && (Abs(a.y - b.y) <= FloatEpsilon) && (Abs(a.z - b.z) <= FloatEpsilon); }
+b32 operator==(V3 a, V3 b)         { return (Abs(a.x - b.x) <= FLOAT_EPSILON) && (Abs(a.y - b.y) <= FLOAT_EPSILON) && (Abs(a.z - b.z) <= FLOAT_EPSILON); }
 b32 operator!=(V3 a, V3 b)         { return !(a == b); }
 V3  operator-(V3 v)                { return {-v.x, -v.y, -v.z}; }
 
@@ -1201,7 +1187,7 @@ V4  operator+=(V4& a, V4 b)        { return a = a + b; }
 V4  operator-=(V4& a, V4 b)        { return a = a - b; }
 V4  operator*=(V4& v, f32 scalar)  { return v = v * scalar; }
 V4  operator/=(V4& v, f32 scalar)  { return v = v / scalar; }
-b32 operator==(V4 a, V4 b)         { return (Abs(a.x - b.x) <= FloatEpsilon) && (Abs(a.y - b.y) <= FloatEpsilon) && (Abs(a.z - b.z) <= FloatEpsilon) && (Abs(a.w - b.w) <= FloatEpsilon); }
+b32 operator==(V4 a, V4 b)         { return (Abs(a.x - b.x) <= FLOAT_EPSILON) && (Abs(a.y - b.y) <= FLOAT_EPSILON) && (Abs(a.z - b.z) <= FLOAT_EPSILON) && (Abs(a.w - b.w) <= FLOAT_EPSILON); }
 b32 operator!=(V4 a, V4 b)         { return !(a == b); }
 V4  operator-(V4 v)                { return {-v.x, -v.y, -v.z, -v.w}; }
 
@@ -1258,10 +1244,10 @@ V3 transform_direction(M4x4 m, V3 v) {
 
 ////////////////////////////////////////////////////////////////////////
 // Quatornion
-V3 quat_forward(V4 q) { return quat_rotate(q, v3_forward); }
-V3 quat_back(V4 q)			 { return quat_rotate(q, v3_back); }
-V3 quat_right(V4 q)   { return quat_rotate(q, v3_right);   }
-V3 quat_up(V4 q)      { return quat_rotate(q, v3_up);      }
+V3 quat_forward(V4 q) { return quat_rotate(q, V3_FORWARD); }
+V3 quat_back(V4 q)			 { return quat_rotate(q, V3_BACK); }
+V3 quat_right(V4 q)   { return quat_rotate(q, V3_RIGHT);   }
+V3 quat_up(V4 q)      { return quat_rotate(q, V3_UP);      }
 
 V4 quat_conjugate(V4 q) { return {-q.x, -q.y, -q.z, q.w}; }
 V4 quat_inverse(V4 q)   { return v4_norm(quat_conjugate(q)); }
@@ -1334,7 +1320,7 @@ V4 quat_from_to(V3 a, V3 b) {
 	b = v3_norm(b);
 	f32 dot = v3_dot(a, b);
 	if(dot > 0.9999f)
-		return quat_identity;
+		return QUAT_IDENTITY;
 	if(dot < -0.9999f) {
 		// we do this since v3_cross(a, -a) == V3() and quat will be invalid
 		V3 axis = v3_cross(V3{1, 0, 0}, a);
@@ -2262,7 +2248,7 @@ f32 rng2u_height(Rng2u r) { return r.y1 - r.y0; }
 f32 rng2_width(Rng2 r)                 { return r.x1 - r.x0; }
 f32 rng2_height(Rng2 r)                { return r.y1 - r.y0; }
 V2 rng2_top_right(Rng2 r)														{ return {r.max.x, r.min.y}; }
-V2 rng2_bottom_left(Rng2 r)									   { return {r.min.x, r.max.y}; }
+V2 rng2_bot_left(Rng2 r)					 						   { return {r.min.x, r.max.y}; }
 
 Rng2 rng2_shift(Rng2 r, V2 x)          { return {r.min + x, r.max + x}; }
 Rng2 rng2_pad(Rng2 r, V2 x)									   { return {r.min - x, r.max + x}; }
@@ -2356,22 +2342,10 @@ Rng2 rng2_aspect_fit(Rng2 r, Rng2 fit) {
 	V2 size = {fd.x * scale, fd.y * scale};
 	return rng2_align_dim_at_center(r, size);
 }
-Rng2 rng2_top(Rng2 r, f32 height) {
-	Rng2 res = {r.min, V2{r.max.x, r.min.y + height}};
-	return res;
-}
-Rng2 rng2_bottom(Rng2 r, f32 height) {
-	Rng2 res = {V2{r.min.x, r.max.y - height}, r.max};
-	return res;
-}
-Rng2 rng2_left(Rng2 r, f32 width) {
-	Rng2 res = {r.min, V2{r.min.x + width, r.max.y}};
-	return res;
-}
-Rng2 rng2_right(Rng2 r, f32 width) {
-	Rng2 res = {V2{r.max.x - width, r.min.y}, r.max};
-	return res;
-}
+Rng2 rng2_top(Rng2 r, f32 height) { return {r.min, V2{r.max.x, r.min.y + height}}; }
+Rng2 rng2_bottom(Rng2 r, f32 height) { return {V2{r.min.x, r.max.y - height}, r.max}; }
+Rng2 rng2_left(Rng2 r, f32 width) { return {r.min, V2{r.min.x + width, r.max.y}}; }
+Rng2 rng2_right(Rng2 r, f32 width) { return {V2{r.max.x - width, r.min.y}, r.max}; }
 
 ///////////////////////////////////
 // Dim3
@@ -2397,7 +2371,7 @@ Rng3 rng3_scale_centered(Rng3 r, V3 scale)  { V3 halfdim = rng3_dim(r)/2; V3 c =
 Rng3 rng3_scale(Rng3 r, V3 scale)           { return {v3_hadamard(r.min, scale), v3_hadamard(r.max, scale)}; }
 f32 rng3_radius(Rng3 r)																					{ return v3_len(rng3_dim(r)/2); }
 Rng3 rng3_empty()																											{ return {v3(F32_MIN), v3(F32_MAX)}; }
-void rng3_push(Rng3& r, V3 p)															{
+void rng3_push(Rng3& r, V3 p)	{
 	if(p.x < r.min.x) r.min.x = p.x;
 	if(p.x > r.max.x) r.max.x = p.x;
 	if(p.y < r.min.x) r.min.y = p.y;
@@ -2424,7 +2398,7 @@ f32 smootherstep(f32 t) { return t * t * t * (t * (t * 6 - 15) + 10); }
 
 ////////////////////////////////////////////////////////////////////////
 // Ease
-f32 ease_quad_in(f32 t)     { return Square(t); }
+f32 ease_quad_in(f32 t)     { return t*t; }
 f32 ease_quad_out(f32 t)    { return -(t * (t - 2)); }
 f32 ease_quad_in_out(f32 t) {
 	if(t < 0.5f)
@@ -2553,8 +2527,8 @@ f32 time_progress01(f32 t, f32 start, f32 duration) { return Clamp01(time_progre
 f32 time_progress_staggered(f32 t, f32 start, f32 duration, i32 index, f32 stagger) { return time_progress01(t, start + index * stagger, duration); }
 
 f32 wave_triangle(f32 phase)           { return (1.0f - Abs(2.0f * phase - 1.0f)); }
-f32 wave_smooth  (f32 phase)           { return (0.5f - 0.5f * Cos(phase * Tau)); }
-f32 wave_sine    (f32 phase)           { return Sin(phase * Tau); }
+f32 wave_smooth  (f32 phase)           { return (0.5f - 0.5f * Cos(phase * TAU)); }
+f32 wave_sine    (f32 phase)           { return Sin(phase * TAU); }
 f32 wave_square  (f32 phase, f32 duty)	{ return phase < duty ? 1.0f : 0.0f; } 
 
 f32 time_triangle(f32 t, f32 period, f32 offset)           { return wave_triangle(time_phase(t, period, offset)); }
@@ -2574,433 +2548,503 @@ u32 time_anim_frame_once(f32 t, f32 fps, u32 count, f32 start) {
 b32 time_now_tick(f32 period) { return time_tick(time_now, time_dt, period); }
 
 ////////////////////////////////////////////////////////////////////////
-// Mem track
-#if MEM_TRACK
-
-void mem_track_end() { ArrayZero(mem_track_st.infos_alocs_per_frame); }
-AllocatorInfoList mem_track_info() { return mem_track_st.roots; }
-
-AllocatorInfo* mem_track_get_info(Allocator alloc) {
-	switch(alloc.type) {
-		default: return null;
-		case AllocatorType_Arena: return ((Arena*)alloc.ctx)->info;
-		case AllocatorType_Alloc: return ((Alloc*)alloc.ctx)->info;
-	}
-}
-
-AllocatorInfo* mem_track_make(Allocator parent_alloc, AllocatorType type, String name, String file, u32 line) {
-	if(ptr_match(parent_alloc.ctx, &tctx.arenas[0]) || ptr_match(parent_alloc.ctx, &tctx.arenas[1])) {
-		return null;
-	}
-	AllocatorInfo* info = mem_track_st.free;
-	AllocatorInfo* parent = mem_track_get_info(parent_alloc);
-	if(info) {
-		sll_stack_pop(mem_track_st.free);
-	} else {
-		info = &mem_track_st.infos[mem_track_st.allocated_infos_count++];
-	}
-	MemZeroStruct(info);
-	
-	info->type = type;
-	info->thread_idx = tctx.id;
-	str_copy(info->name, name);
-	str_copy(info->file, file);
-	info->line = line;
-	info->parent = parent;
-
-	LockScope(mem_track_st.mutex);
-	if(parent) {
-		dll_list_push_back(parent->first, parent->last, info);
-		parent->child_count++;
-	} else {
-		dll_list_push_back(mem_track_st.roots.first, mem_track_st.roots.last, info);
-		mem_track_st.roots.count++;
-	}
-	return info;
-}
-
-void mem_track_destroy(AllocatorInfo* info) {
-	if(info) {
-		LockScope(mem_track_st.mutex);
-		if(info->parent) {
-			dll_list_remove(info->parent->first, info->parent->last, info);
-			info->parent->child_count--;
-		} else {
-			dll_list_remove(mem_track_st.roots.first, mem_track_st.roots.last, info);
-			mem_track_st.roots.count--;
-		}
-	}
-}
-
-void mem_track_on_alloc(AllocatorInfo* info, u64 size) {
-	if(info) {
-		atomic_add(&info->pos, size);
-		atomic_inc(&info->allocs_count);
-		atomic_inc(&mem_track_st.infos_alocs_per_frame[info - mem_track_st.infos]);
-	}
-}
-
-void mem_track_on_free(AllocatorInfo* info, u64 size) {
-	if(info) {
-		atomic_sub(&info->pos, size);
-		atomic_inc(&info->frees_count);
-	}
-}
-
-void mem_track_on_commit(AllocatorInfo* info, u64 size) {
-	if(info) {
-		if(info->parent) {
-			atomic_add(&info->parent->children_size, size);
-		}
-		atomic_add(&info->cap, size);
-	}
-}
-
-void mem_track_reset(AllocatorInfo* info) {
-	info->pos = 0;
-	info->children_size = 0;
-	info->cap = 0;
-	info->allocs_count = 0;
-	info->frees_count = 0;
-}
-
-void destroy(AllocatorInfo* info) {
-	LoopNode (child, info->first) {
-		destroy(child);
-	}
-	mem_track_destroy(info);
-}
-
-void reset(AllocatorInfo* info) {
-	LoopNode (child, info->first) {
-		destroy(child);
-	}
-	mem_track_reset(info);
-}
-
-#else
-AllocatorInfoList mem_track_info() { return {}; }
-void mem_track_init() {}
-void mem_track_end() {}
-#endif
-
-////////////////////////////////////////////////////////////////////////
 // Arena
-Arena::operator Allocator() { return {.type = AllocatorType_Arena, .ctx = this}; }
-
-Arena _arena_make(ArenaParams params) {
-	u64 reserve_size = params.reserve_size;
-	u8* base = os_reserve(reserve_size);
-	Arena result = {
+Arena arena__make(ArenaParams params) {
+	u8* base = os_reserve(params.reserve_size);
+	Arena res = {
 		.base = base,
-		.cap = reserve_size,
+		.cmt_size = params.commit_size,
+		.res = params.reserve_size,
 		.lock = params.lock,
 	};
-#if MEM_TRACK
-	result.info = mem_track_make({}, AllocatorType_Arena, params.name, params.file, params.line);
-#endif
-	return result;
+	return res;
 }
 
-void arena_destroy(Arena& arena) {
-	os_release(arena.base, arena.cap);
-#if MEM_TRACK
-	destroy(arena.info);
-#endif
-}
-
-void arena_clear(Arena& arena) { 
-	AsanPoisonMemRegion(arena.base, arena.cmt);
-#if MEM_TRACK
-	mem_track_on_free(arena.info, arena.pos);
-	if(arena.info->first) {
-		reset(arena.info->first);
+void arena_destroy(Arena a) { os_release(a.base, a.res); }
+void arena_release_to(Arena& a, u64 pos) {
+	if(pos < a.pos) {
+		mem_guard_dealloc(a.base + pos, a.pos - pos);
+		asan_poison_mem_region(a.base + pos, a.pos - pos);
 	}
-#endif
-	arena.pos = 0;
+	a.pos = pos;
 }
+void arena_clear(Arena& a) { arena_release_to(a, 0); }
 
-u8* arena_alloc(Arena* arena, u64 size, u64 align) {
-	if(arena->lock) os_mutex_lock(arena->mutex);
-	u64 pos = align_up(arena->pos, align);
-	u64 pad = pos - arena->pos;
-	if(pos + size > arena->cmt) {
-		u64 commit_size = align_up(pad + size, ARENA_DEFAULT_COMMIT_SIZE);
-		Assert((pos + commit_size) <= arena->cap && "Arena is out of memory");
-		os_commit(arena->base + arena->cmt, commit_size);
-		MemGuardDealloc(arena->base + arena->cmt, commit_size);
-		AsanPoisonMemRegion(arena->base + arena->cmt, commit_size);
-		arena->cmt += commit_size;
-#if MEM_TRACK
-		mem_track_on_commit(arena->info, commit_size);
-#endif
+u8* arena_alloc(Arena& a, u64 size, u64 align) {
+	if(size == 0) return 0;
+	if(a.lock) os_mutex_lock(a.mutex);
+	u64 pos = align_up(a.pos, align);
+	u64 end = pos + size;
+	if(end > a.cmt) {
+		u64 new_cmt = align_up(end, a.cmt_size);
+		Assert(new_cmt <= a.res && "Arena is out of memory");
+		u64 grow = new_cmt - a.cmt;
+		os_commit(a.base + a.cmt, grow);
+		mem_guard_dealloc(a.base + a.cmt, grow);
+		asan_poison_mem_region(a.base + a.cmt, grow);
+		a.cmt = new_cmt;
 	}
-	AsanUnpoisonMemRegion(arena->base + arena->pos, size + pad);
-	MemGuardAlloc(arena->base + arena->pos, size + pad);
-	u8* result = arena->base + pos;
-	arena->pos = pos + size;
-#if MEM_TRACK
-	mem_track_on_alloc(arena->info, size);
-#endif
-	if(arena->lock) os_mutex_unlock(arena->mutex);
-	return result;
+	asan_unpoison_mem_region(a.base + a.pos, end - a.pos);
+	mem_guard_alloc(a.base + a.pos, end - a.pos);
+	a.pos = end;
+	if(a.lock) os_mutex_unlock(a.mutex);
+	return a.base + pos;
 }
 
-u8* arena_alloc_zero(Arena* arena, u64 size, u64 align) {
-	u8* result = arena_alloc(arena, size, align);
-	MemZero(result, size);
-	return result;
+u8* arena_alloc_zero(Arena& a, u64 size, u64 align) {
+	u8* res = arena_alloc(a, size, align);
+	mem_zero(res, size);
+	return res;
 }
 
-u8* arena_realloc(Arena* arena, void* ptr, u64 old_size, u64 new_size, u64 align) {
-	u8* result = arena_alloc(arena, new_size, align);
-	MemCopy(result, ptr, old_size);
-	return result;
+u8* arena_realloc(Arena& a, void* ptr, u64 old_size, u64 new_size, u64 align) {
+	Assert(new_size > old_size);
+	u8* p = (u8*)ptr;
+	if(p + old_size == a.base + a.pos && is_aligned(u64(p), align)) {
+		arena_alloc(a, new_size - old_size, 1);
+		return p;
+	}
+	u8* res = arena_alloc(a, new_size, align);
+	mem_copy(res, ptr, old_size);
+	return res;
 }
 
-u8* arena_realloc_zero(Arena* arena, void* ptr, u64 old_size, u64 new_size, u64 align) {
-	u8* result = arena_alloc(arena, new_size, align);
-	MemCopy(result, ptr, old_size);
-	MemZero(Offset(result, old_size), new_size - old_size);
-	return result;
+u8* arena_realloc_zero(Arena& a, void* ptr, u64 old_size, u64 new_size, u64 align) {
+	u8* res = arena_realloc(a, ptr, old_size, new_size, align);
+	mem_zero(res + old_size, new_size - old_size);
+	return res;
 }
 
-Temp temp_begin(Arena* arena) {
-	return Temp{arena, arena->pos};
-};
-void temp_end(Temp temp) {
-	temp.arena->pos = temp.pos;
-#if MEM_TRACK
-	temp.arena->info->pos = temp.arena->pos;
-#endif
+Temp temp_begin(Arena* a) { return {a, a->pos}; };
+void temp_end(Temp temp) { arena_release_to(*temp.arena, temp.pos); }
+
+////////////////////////////////////////////////////////////////////////
+// Pow2Alloc
+Pow2Alloc pow2_alloc__make(ArenaParams params) {
+	Pow2Alloc res = {.lock = params.lock};
+	params.lock = false;
+	res.arena = arena__make(params);
+	return res;
+}
+
+void pow2_alloc_destroy(Pow2Alloc alloc) { arena_destroy(alloc.arena); }
+void pow2_alloc_clear(Pow2Alloc& alloc) {
+	ArrayZero(alloc.pools);
+	arena_clear(alloc.arena);
+}
+
+u32 pow2_alloc__class(u64 size) {
+	u32 c = ctz64(next_pow2(Max(size, POW2_ALLOC_MIN_SIZE))) - POW2_ALLOC_MIN_SHIFT;
+	Assert(c < POW2_ALLOC_CLASS_COUNT);
+	return c;
+}
+
+u8* pow2_alloc_alloc(Pow2Alloc& a, u64 size) {
+	if(size == 0) return 0;
+	u32 c = pow2_alloc__class(size);
+	u64 block = u64(POW2_ALLOC_MIN_SIZE) << c;
+	if(a.lock) os_mutex_lock(a.mutex);
+	Pow2AllocNode* n = a.pools[c].next;
+	u8* res;
+	if(n) {
+		psll_stack_pop(a.pools[c].next);
+		asan_unpoison_mem_region(n, block);
+		mem_guard_alloc(n, block);
+		res = (u8*)n;
+	} else {
+		res = arena_alloc(a.arena, block, 8);
+	}
+	if(a.lock) os_mutex_unlock(a.mutex);
+	return res;
+}
+ 
+void pow2_alloc_free(Pow2Alloc& a, void* ptr, u64 size) {
+	if(!ptr) return;
+	u32 c = pow2_alloc__class(size);
+	u64 block = POW2_ALLOC_MIN_SIZE << c;
+	Pow2AllocNode* n = (Pow2AllocNode*)ptr;
+	if(a.lock) os_mutex_lock(a.mutex);
+	psll_stack_push(a.pools[c].next, n);
+	mem_guard_dealloc((u8*)n + sizeof(Pow2AllocNode), block - sizeof(Pow2AllocNode));
+	asan_poison_mem_region((u8*)n + sizeof(Pow2AllocNode), block - sizeof(Pow2AllocNode));
+	if(a.lock) os_mutex_unlock(a.mutex);
+}
+
+u8* pow2_alloc_alloc_zero(Pow2Alloc& a, u64 size) {
+	u8* res = pow2_alloc_alloc(a, size);
+	mem_zero(res, size);
+	return res;
+}
+ 
+u8* pow2_alloc_realloc(Pow2Alloc& a, void* ptr, u64 old_size, u64 new_size) {
+	if(!ptr) pow2_alloc_alloc(a, new_size);
+	if(pow2_alloc__class(old_size) == pow2_alloc__class(new_size)) return (u8*)ptr;
+	u8* res = pow2_alloc_alloc(a, new_size);
+	mem_copy(res, ptr, old_size);
+	pow2_alloc_free(a, ptr, old_size);
+	return res;
+}
+
+u8* pow2_alloc_realloc_zero(Pow2Alloc& a, void* ptr, u64 old_size, u64 new_size) {
+	u8* res = pow2_alloc_realloc(a, ptr, old_size, new_size);
+	mem_zero(res + old_size, new_size - old_size);
+	return res;
 }
 
 ////////////////////////////////////////////////////////////////////////
-// Segregated pow2 list
-struct AllocHeader {
-#if BUILD_DEBUG
-	u32 head_guard;
-	u32 size;
-#endif
-	u32 off;
-};
+// TSLF
+#define TLSF_FREE 1ull
 
-Alloc::operator Allocator() { return {.type = AllocatorType_Alloc, .ctx = this};}
+typedef TlsfBlock TCB;
 
-Alloc _alloc_make(Allocator alloc, AllocParams params) {
-	Alloc res = {
-		.alloc = alloc,
-		.lock = params.lock,
-	};
-#if MEM_TRACK
-	res.info = mem_track_make(alloc, AllocatorType_Alloc, params.name, params.file, params.line);
-#endif
-	return res;
+u64 tlsf__size(TCB* b) { return b->size & ~15ull; }
+TCB* tlsf__next(TCB* b) { return (TCB*)((u8*)b + tlsf__size(b)); }
+TCB* tlsf__from_ptr(void* p) { return (TCB*)((u8*)p - TLSF_HDR); }
+u64 tlsf__req(u64 size) {
+	u64 s = align_up(size, 16) + TLSF_HDR;
+	return s < TLSF_MIN_BLOCK ? TLSF_MIN_BLOCK : s;
 }
 
-void alloc_destroy(Alloc alloc) {
-#if MEM_TRACK
-	mem_track_destroy(alloc.info);
-#endif
-}
+void tlsf__poison_free(TCB* b) 			{ asan_poison_mem_region((u8*)b + TLSF_MIN_BLOCK, tlsf__size(b) - TLSF_MIN_BLOCK); }
+void tlsf__unpoison_block(TCB* b) { asan_unpoison_mem_region((u8*)b + TLSF_MIN_BLOCK, tlsf__size(b) - TLSF_MIN_BLOCK); }
 
-u8* intern_alloc(Alloc* alloc, u64 size) {
-	Assert(size > 7);
-	u64 pow2_size = next_pow2(size);
-	u64 pool_idx = ctz64(pow2_size) - ctz64(8);
-	var p = alloc->pools[pool_idx];
-	if(p.next == null) {
-		u8* buf = mem_alloc(alloc->alloc, pow2_size);
-#if MEM_TRACK
-		mem_track_on_commit(alloc->info, pow2_size);
-		mem_track_on_alloc(alloc->info, pow2_size);
-#endif
-		return buf;
+void tlsf__map(u64 size, u32* fl, u32* sl) {
+	if(size < TLSF_SMALL) {
+		*fl = 0;
+		*sl = (u32)(size >> 4);
+		return;
 	}
-	sll_stack_pop(alloc->pools[pool_idx].next);
-	AsanUnpoisonMemRegion(p.next, pow2_size);
-	MemGuardAlloc(p.next, pow2_size);
-#if MEM_TRACK
-	mem_track_on_alloc(alloc->info, size);
-#endif
-	return (u8*)p.next;
+	u32 f = fls64(size);
+	*fl = f - TLSF_FL_SHIFT + 1;
+	*sl = (size >> (f - TLSF_SL_BITS)) - TLSF_SL_COUNT;
 }
 
-void intern_free(Alloc* alloc, void* ptr, u64 size) {
-	Assert(size > 7);
-	u64 pow2_size = next_pow2(size);
-	u64 pool_idx = ctz64(pow2_size) - ctz64(8);
-	var p = (AllocNode*)ptr;
-	sll_stack_push(alloc->pools[pool_idx].next, p);
-	MemGuardDealloc(Offset(p, sizeof(void*)), pow2_size - sizeof(void*));
-	AsanPoisonMemRegion(Offset(p, sizeof(void*)), pow2_size - sizeof(void*));
-#if MEM_TRACK
-	mem_track_on_free(alloc->info, size);
-#endif
+u64 tlsf__round(u64 size) {
+	if(size >= TLSF_SMALL) {
+		u32 step = 1u << (fls64(size) - TLSF_SL_BITS);
+		size = align_up(size, step);
+	}
+	return size;
 }
 
-// mem block: align_pad -> header -> mem
-u8* intern_alloc_align(Alloc* alloc, u64 size, u64 align) {
-	u64 alloc_size = align+sizeof(AllocHeader)+size;
-	u8* raw = intern_alloc(alloc, alloc_size);
-	u8* user = align_up_ptr(raw+sizeof(AllocHeader), align);
-	AllocHeader* h = OffsetBackStruct(user, AllocHeader);
-	h->off = user - raw;
-	return user;
+void tlsf__insert(Tlsf& t, TCB* b) {
+	u32 fl, sl;
+	tlsf__map(tlsf__size(b), &fl, &sl);
+	TCB* head = t.heads[fl][sl];
+	b->prev_free = 0;
+	b->next_free = head;
+	if(head) head->prev_free = b;
+	t.heads[fl][sl] = b;
+	t.fl_bitmap |= 1u << fl;
+	t.sl_bitmap[fl] |= 1u << sl;
 }
 
-void intern_free_align(Alloc* alloc, void*ptr, u64 size) {
-	AllocHeader* h = OffsetBackStruct(ptr, AllocHeader);
-	u8* raw = OffsetBack(ptr, h->off);
-	u64 raw_size = size + ptr_diff(ptr, raw);
-	intern_free(alloc, raw, raw_size);
+void tlsf__remove(Tlsf& t, TCB* b) {
+	u32 fl, sl;
+	tlsf__map(tlsf__size(b), &fl, &sl);
+	TCB* next = b->next_free;
+	TCB* prev = b->prev_free;
+	if(next) next->prev_free = prev;
+	if(prev) prev->next_free = next;
+	else {
+		t.heads[fl][sl] = next;
+		if(!next) {
+			t.sl_bitmap[fl] &= ~(1u << sl);
+			if(!t.sl_bitmap[fl]) t.fl_bitmap &= ~(1u << fl);
+		}
+	}
 }
 
-// mem block: align_pad -> header -> mem -> u32 tail guard
-u8* alloc_alloc(Alloc* alloc, u64 size, u64 align) {
-	if(alloc->lock) os_mutex_lock(alloc->mutex);
-	u8* res = null;
-#if BUILD_DEBUG
-	u64 alloc_size = size + sizeof(u32);
-	res = intern_alloc_align(alloc, alloc_size, align);
-	AllocHeader* h = OffsetBackStruct(res, AllocHeader);
-	h->head_guard = MEM_ALLOC_HEADER_GUARD;
-	h->size = size;
-	*OffsetAs(res, u32, size) = MEM_ALLOC_TAIL_GUARD;
-#else
-	res = intern_alloc_align(alloc, size, align);
-#endif
-	if(alloc->lock) os_mutex_unlock(alloc->mutex);
+TCB* tlsf__split(TCB* b, u64 first) {
+	u64 total = tlsf__size(b);
+	TCB* r = (TCB*)((u8*)b + first);
+	r->size = total - first;
+	r->prev_phys = b;
+	tlsf__next(r)->prev_phys = r;
+	b->size = first | (b->size & 15ull);
+	return r;
+}
+
+TCB* tlsf__merge_prev(Tlsf& t, TCB* b) {
+	TCB* p = b->prev_phys;
+	if(p && (p->size & TLSF_FREE)) {
+		tlsf__remove(t, p);
+		p->size += tlsf__size(b);
+		tlsf__next(p)->prev_phys = p;
+		return p;
+	}
+	return b;
+}
+TCB* tlsf__merge_next(Tlsf& t, TCB* b) {
+	TCB* n = tlsf__next(b);
+	if(n->size & TLSF_FREE) {
+		tlsf__remove(t, n);
+		b->size += tlsf__size(n);
+		tlsf__next(b)->prev_phys = b;
+	}
+	return b;
+}
+
+void tlsf__format(Tlsf& t) {
+	u64 total = t.arena.pos;
+	asan_unpoison_mem_region(t.arena.base, total);
+	t.fl_bitmap = 0;
+	ArrayZero(t.sl_bitmap);
+	ArrayZero(t.heads);
+	TCB* b = (TCB*)t.arena.base;
+	TCB* s = (TCB*)(t.arena.base + total - TLSF_HDR);
+	b->prev_phys = 0;
+	b->size = (total - TLSF_HDR) | TLSF_FREE;
+	s->prev_phys = b;
+	s->size = 0; // used, zero size: terminates the physical list
+	tlsf__poison_free(b);
+	tlsf__insert(t, b);
+}
+
+Tlsf tlsf__make(ArenaParams params) {
+	Tlsf t = {
+		.lock = params.lock,
+		.arena = arena__make(params),
+	};
+	arena_alloc(t.arena, params.commit_size, 1);
+	tlsf__format(t);
+	return t;
+}
+
+void tlsf_destroy(Tlsf& t) { arena_destroy(t.arena); }
+
+void tlsf_clear(Tlsf& t) {
+	if(t.lock) os_mutex_lock(t.mutex);
+	tlsf__format(t);
+	if(t.lock) os_mutex_unlock(t.mutex);
+}
+
+TCB* tlsf__locate(Tlsf& t, u64 size) {
+	u32 fl, sl;
+	tlsf__map(tlsf__round(size), &fl, &sl);
+	u32 sl_map = t.sl_bitmap[fl] & (~0u << sl);
+	if(!sl_map) {
+		u32 fl_map = t.fl_bitmap & (~0u << (fl + 1));
+		if(!fl_map) return 0;
+		fl = ctz32(fl_map);
+		sl_map = t.sl_bitmap[fl];
+	}
+	sl = ctz32(sl_map);
+	return t.heads[fl][sl];
+}
+
+u8* tlsf_alloc(Tlsf& t, u64 size, u64 align) {
+	if(size == 0) return 0;
+	if(align < 16) align = 16;
+	u64 need = tlsf__req(size);
+	u64 want = need + (align > 16 ? align + TLSF_HDR : 0);
+	if(t.lock) os_mutex_lock(t.mutex);
+	TCB* b = tlsf__locate(t, want);
+	if(!b) {
+		u64 rounded = tlsf__round(want);
+		TCB* s = (TCB*)(t.arena.base + t.arena.pos - TLSF_HDR);
+		TCB* last = s->prev_phys;
+		u64 tail = (last->size & TLSF_FREE) ? tlsf__size(last) : 0;
+		u64 grow = rounded > tail ? rounded - tail : 0;
+		if(grow < TLSF_MIN_BLOCK) grow = TLSF_MIN_BLOCK;
+		arena_alloc(t.arena, grow, 1);
+		TCB* ns = (TCB*)(t.arena.base + t.arena.pos - TLSF_HDR);
+		s->size = grow | TLSF_FREE;
+		ns->size = 0;
+		ns->prev_phys = s;
+		TCB* nb = s;
+		if(last->size & TLSF_FREE) {
+			tlsf__remove(t, last);
+			last->size += grow;
+			ns->prev_phys = last;
+			nb = last;
+		}
+		tlsf__poison_free(nb);
+		tlsf__insert(t, nb);
+		b = tlsf__locate(t, want);
+	}
+	tlsf__remove(t, b);
+	tlsf__unpoison_block(b);
+	u64 gap = 0;
+	if(align > 16) {
+		u64 user = align_up(u64(b) + TLSF_HDR, align);
+		gap = user - TLSF_HDR - u64(b);
+		if(gap && gap < TLSF_MIN_BLOCK) gap += align; // gap must fit a block
+	}
+	if(gap) {
+		TCB* u = tlsf__split(b, gap);
+		tlsf__poison_free(b);
+		tlsf__insert(t, b);
+		b = u;
+	} else {
+		b->size &= ~TLSF_FREE;
+	}
+	if(tlsf__size(b) >= need + TLSF_MIN_BLOCK) { // trailing remainder
+		TCB* r = tlsf__split(b, need);
+		r->size |= TLSF_FREE; // next neighbour is used, so no merge needed
+		tlsf__poison_free(r);
+		tlsf__insert(t, r);
+	}
+	u8* p = (u8*)b + TLSF_HDR;
+	mem_guard_alloc(p, tlsf__size(b) - TLSF_HDR);
+	if(t.lock) os_mutex_unlock(t.mutex);
+	return p;
+}
+
+u8* tlsf_alloc_zero(Tlsf& t, u64 size, u64 align) {
+	u8* res = tlsf_alloc(t, size, align);
+	mem_zero(res, size);
 	return res;
 }
 
-u8* alloc_alloc_zero(Alloc* alloc, u64 size, u64 align)  {
-	u8* result = alloc_alloc(alloc, size, align);
-	MemZero(result, size);
-	return result;
+void tlsf_free(Tlsf& t, void* ptr) {
+	if(!ptr) return;
+	if(t.lock) os_mutex_lock(t.mutex);
+	TCB* b = tlsf__from_ptr(ptr);
+	Assert(!(b->size & TLSF_FREE) && "double free");
+	mem_guard_dealloc(ptr, tlsf__size(b) - TLSF_HDR);
+	b->size |= TLSF_FREE;
+	b = tlsf__merge_prev(t, b);
+	b = tlsf__merge_next(t, b);
+	tlsf__poison_free(b);
+	tlsf__insert(t, b);
+	if(t.lock) os_mutex_unlock(t.mutex);
 }
 
-void alloc_free(Alloc* alloc, void* ptr, u64 size) {
-	if(alloc->lock) os_mutex_lock(alloc->mutex);
-#if BUILD_DEBUG
-	AllocHeader* h = OffsetBackStruct(ptr, AllocHeader);
-	Assert(h->head_guard == MEM_ALLOC_HEADER_GUARD);
-	Assert(h->size == size);
-	u32* tail = OffsetAs(ptr, u32, size);
-	Assert(*tail == MEM_ALLOC_TAIL_GUARD);
-	h->head_guard = MEM_DEALLOC_HEADER_GUARD;
-	intern_free_align(alloc, ptr, size + sizeof(u32));
-#else
-	intern_free_align(alloc, ptr, size);
-#endif
-	if(alloc->lock) os_mutex_unlock(alloc->mutex);
-}
-
-u8* alloc_realloc(Alloc* alloc, void* ptr, u64 old_size, u64 new_size, u64 align) {
-	u8* res = alloc_alloc(alloc, new_size, align);
-	MemCopy(res, ptr, old_size);
-	alloc_free(alloc, ptr, old_size);
+u8* tlsf_realloc(Tlsf& t, void* ptr, u64 old_size, u64 new_size, u64 align) {
+	if(!ptr) return tlsf_alloc(t, new_size, align);
+	if(align < 16) align = 16;
+	Assert(old_size < new_size);
+	u64 need = tlsf__req(new_size);
+	if(t.lock) os_mutex_lock(t.mutex);
+	TCB* b = tlsf__from_ptr(ptr);
+	if(is_aligned(u64(ptr), align)) {
+		u64 cur = tlsf__size(b);
+		if(need > cur) {
+			TCB* n = tlsf__next(b);
+			if((n->size & TLSF_FREE) && cur + tlsf__size(n) >= need) {
+				tlsf__unpoison_block(n);
+				tlsf__remove(t, n);
+				b->size += tlsf__size(n);
+				tlsf__next(b)->prev_phys = b;
+				cur = tlsf__size(b);
+			}
+		}
+		if(need <= cur) {
+			if(cur >= need + TLSF_MIN_BLOCK) {
+				TCB* r = tlsf__split(b, need);
+				r->size |= TLSF_FREE;
+				r = tlsf__merge_next(t, r);
+				tlsf__poison_free(r);
+				tlsf__insert(t, r);
+			}
+			if(t.lock) os_mutex_unlock(t.mutex);
+			return (u8*)ptr;
+		}
+	}
+	if(t.lock) os_mutex_unlock(t.mutex);
+	u8* res = tlsf_alloc(t, new_size, align);
+	mem_copy(res, ptr, old_size);
+	tlsf_free(t, ptr);
 	return res;
 }
 
-u8* alloc_realloc_zero(Alloc* alloc, void* ptr, u64 old_size, u64 new_size, u64 align) {
-	u8* res = alloc_alloc(alloc, new_size, align);
-	MemCopy(res, ptr, old_size);
-	MemZero(Offset(res, old_size), new_size - old_size);
-	alloc_free(alloc, ptr, old_size);
+u8* tlsf_realloc_zero(Tlsf& t, void* ptr, u64 old_size, u64 new_size, u64 align) {
+	u8* res = tlsf_realloc(t, ptr, old_size, new_size, align);
+	mem_zero(res + old_size, new_size - old_size);
 	return res;
 }
 
-void tlsf__map(u32 size, u32* fl, u32* sl) {
-	if(size < TLSF_SL_COUNT) {
+////////////////////////////////////////////////////////////////////////
+// TLSFOOB
+void tlsf_oob__map(u32 size, u32* fl, u32* sl) {
+	if(size < TLSF_OOB_SL_COUNT) {
 		*fl = 0;
 		*sl = size;
 		return;
 	}
 	u32 f = fls32(size);
-	*fl = f - TLSF_SL_BITS + 1;
-	*sl = (size >> (f - TLSF_SL_BITS)) - TLSF_SL_COUNT;
+	*fl = f - TLSF_OOB_SL_BITS + 1;
+	*sl = (size >> (f - TLSF_OOB_SL_BITS)) - TLSF_OOB_SL_COUNT;
 }
 
-void tlsf__insert_free(TlsfOOB& t, u32 idx) {
-	TlsfNodeOOB& n = t.nodes[idx];
+void tlsf_oob__insert_free(TlsfOOB& t, u32 idx) {
+	var& n = t.nodes[idx];
 	u32 fl, sl;
-	tlsf__map(n.size, &fl, &sl);
-	t.fl_bitmap |= 1 << fl;
-	t.sl_bitmap[fl] |= 1 << sl;
-	n.state = Tlsf_NodeFree;
-
+	tlsf_oob__map(n.size, &fl, &sl);
+	t.fl_bitmap |= 1u << fl;
+	t.sl_bitmap[fl] |= 1u << sl;
+	n.state = TlsfOOBNodeFree;
 	u32& head = t.heads[fl][sl];
-	n.next_free = TLSF_NIL;
-	n.prev_free = head;
-	t.nodes[head].next_free = idx;
+	n.prev_free = TLSF_OOB_NIL;
+	n.next_free = head;
+	t.nodes[head].prev_free = idx;
 	head = idx;
 }
 
-void tlsf__remove_free(TlsfOOB& t, u32 idx) {
-	TlsfNodeOOB& n = t.nodes[idx];
+void tlsf_oob__remove_free(TlsfOOB& t, u32 idx) {
+	var& n = t.nodes[idx];
 	u32 fl, sl;
-	tlsf__map(n.size, &fl, &sl);
-	dll_remove_ex(t.nodes, idx, next_free, prev_free);
+	tlsf_oob__map(n.size, &fl, &sl);
+	cdll_remove_ex(t.nodes, idx, next_free, prev_free);
 	u32& head = t.heads[fl][sl];
-	if(head == idx) head = n.prev_free;
-	if(head == TLSF_NIL) {
-		t.sl_bitmap[fl] &= ~(1 << sl);
+	if(head == idx) head = n.next_free;
+	if(head == TLSF_OOB_NIL) {
+		t.sl_bitmap[fl] &= ~(1u << sl);
 		if(t.sl_bitmap[fl] == 0) t.fl_bitmap &= ~(1u << fl);
 	}
 }
 
-u32 tlsf__node_alloc(TlsfOOB& t) {
-	Assert(t.node_stack != TLSF_NIL);
+u32 tlsf_oob__node_alloc(TlsfOOB& t) {
+	Assert(t.node_stack != TLSF_OOB_NIL && "run out of nodes");
 	u32 i = t.node_stack;
 	t.node_stack = t.nodes[i].next_free;
 	return i;
 }
-void tlsf__node_release(TlsfOOB& t, u32 i) {
-	t.nodes[i].state = Tlsf_NodeUnused;
+void tlsf_oob__node_release(TlsfOOB& t, u32 i) {
+	t.nodes[i].state = TlsfOOBNodeUnused;
 	t.nodes[i].next_free = t.node_stack;
 	t.node_stack = i;
 }
 
-TlsfOOB tlsf_oob_make(u32 size, TlsfNodeOOB* nodes, u32 node_cap) {
-	Assert(size > 0 && node_cap >= 2); // sentinel + first block
-	TlsfOOB t = {};
-	t.size = size;
-	t.free_size = size;
-	t.nodes = nodes;
-	t.node_cap = node_cap;
+TlsfOOB tlsf_oob_make(u32 size, Slice<TlsfOOBNode> nodes) {
+	Assert(size > 0 && nodes.count >= 2); // sentinel + first block
 	nodes[0] = {};
-	LoopOff(i, 2, node_cap) {
+	LoopOff(i, 2, nodes.count) {
 		nodes[i] = {};
-		nodes[i].next_free = (i + 1 < node_cap) ? i + 1 : TLSF_NIL;
+		nodes[i].next_free = (i + 1 < nodes.count) ? i + 1 : TLSF_OOB_NIL;
 	}
-	t.node_stack = node_cap > 2 ? 2u : TLSF_NIL;
+	TlsfOOB t = {
+		.size = size,
+		.free_size = size,
+		.nodes = nodes,
+		.node_stack = nodes.count > 2 ? 2u : TLSF_OOB_NIL,
+	};
 	nodes[1] = {};
 	nodes[1].size = size;
-	tlsf__insert_free(t, 1);
+	tlsf_oob__insert_free(t, 1);
 	return t;
 }
 
-void tlsf_oob_reset(TlsfOOB& t) { t = tlsf_oob_make(t.size, t.nodes, t.node_cap); }
+void tlsf_oob_clear(TlsfOOB& t) { t = tlsf_oob_make(t.size, t.nodes); }
 
-TlsfAllocOOB tlsf_oob_alloc(TlsfOOB& t, u32 size, u32 align) {
+TlsfOOBHandle tlsf_oob_alloc(TlsfOOB& t, u32 size, u32 align) {
 	Assert(size > 0);
-	TlsfAllocOOB fail = {0, TLSF_NIL};
 
 	u32 need = size + (align - 1);
-	u32 bi = TLSF_NIL;
+	u32 bi = TLSF_OOB_NIL;
 
 	{
 		// Round up to class boundary
 		u32 rounded = need;
-		if(need >= TLSF_SL_COUNT) {
-			u32 step = 1 << (fls32(need) - TLSF_SL_BITS);
+		if(need >= TLSF_OOB_SL_COUNT) {
+			u32 step = 1u << (fls32(need) - TLSF_OOB_SL_BITS);
 			rounded = align_up(rounded, step);
 		}
 
 		// Find non-empty list at or above it
 		u32 fl, sl;
-		tlsf__map(rounded, &fl, &sl);
+		tlsf_oob__map(rounded, &fl, &sl);
 		u32 sl_map = t.sl_bitmap[fl] & (~0u << sl);
 		if(!sl_map) {
 			u32 fl_map = t.fl_bitmap & (~0u << (fl + 1));
@@ -3013,167 +3057,110 @@ TlsfAllocOOB tlsf_oob_alloc(TlsfOOB& t, u32 size, u32 align) {
 			sl = ctz32(sl_map);
 			bi = t.heads[fl][sl];
 		}
+		Assert(bi && "run out of memory");
 	}
 
-	// If no suitable block, search original
-	if(bi == TLSF_NIL) {
-		u32 ef, es;
-		tlsf__map(need, &ef, &es);
-		u32 c = t.heads[ef][es];
-		for(u32 k = 0; k < TLSF_FALLBACK_SCAN && c != TLSF_NIL; k++, c = t.nodes[c].prev_free)
-			if(t.nodes[c].size >= need) {
-				bi = c;
-				break;
-			}
-	}
-	if(bi == TLSF_NIL) return fail;
+	var b = &t.nodes[bi];
+	tlsf_oob__remove_free(t, bi);
 
-	TlsfNodeOOB* b = &t.nodes[bi];
-	tlsf__remove_free(t, bi);
-
-	u32 aligned = align_up(b->offset, align);
-	u32 pad = aligned - b->offset;
+	u32 aligned = align_up(b->off, align);
+	u32 pad = aligned - b->off;
 	u32 end = aligned + size;
-	u32 rem = b->offset + b->size - end;
+	u32 rem = b->off + b->size - end;
 
 	if(rem > 0) { // tail becomes a new free block
-		u32 ri = tlsf__node_alloc(t);
-		TlsfNodeOOB* r = &t.nodes[ri];
-		r->offset = end;
+		u32 ri = tlsf_oob__node_alloc(t);
+		var r = &t.nodes[ri];
+		r->off = end;
 		r->size = rem;
-		dll_insert_after_ex(t.nodes, bi, ri, next_phys, prev_phys);
+		cdll_insert_after_ex(t.nodes, bi, ri, next_phys, prev_phys);
 		b->size -= rem;
-		tlsf__insert_free(t, ri);
+		tlsf_oob__insert_free(t, ri);
 	}
 	if(pad > 0) { // alignment gap becomes a free block too
-		u32 li = tlsf__node_alloc(t);
-		TlsfNodeOOB* l = &t.nodes[li];
-		l->offset = b->offset;
+		u32 li = tlsf_oob__node_alloc(t);
+		var l = &t.nodes[li];
+		l->off = b->off;
 		l->size = pad;
-		dll_insert_before_ex(t.nodes, bi, li, next_phys, prev_phys);
-		b->offset = aligned;
+		cdll_insert_before_ex(t.nodes, bi, li, next_phys, prev_phys);
+		b->off = aligned;
 		b->size -= pad;
-		tlsf__insert_free(t, li);
+		tlsf_oob__insert_free(t, li);
 	}
-
-	b->state = Tlsf_NodeUsed;
+	b->state = TlsfOOBNodeUsed;
 	t.free_size -= b->size;
-	TlsfAllocOOB res = {aligned, bi};
-	return res;
+	return {aligned, bi};
 }
 
 void tlsf_oob_free(TlsfOOB& t, u32 idx) {
-	TlsfNodeOOB* nodes = t.nodes;
-	TlsfNodeOOB* n = &nodes[idx];
-	Assert(idx < t.node_cap && n->state == Tlsf_NodeUsed);
+	var nodes = t.nodes;
+	var n = &nodes[idx];
+	Assert(n->state == TlsfOOBNodeUsed);
 	t.free_size += n->size;
 
 	// Merge into previous
 	u32 pi = n->prev_phys;
-	if(nodes[pi].state == Tlsf_NodeFree) {
-		tlsf__remove_free(t, pi);
+	if(nodes[pi].state == TlsfOOBNodeFree) {
+		tlsf_oob__remove_free(t, pi);
 		nodes[pi].size += n->size;
-		dll_remove_ex(nodes, idx, next_phys, prev_phys);
-		tlsf__node_release(t, idx);
+		cdll_remove_ex(nodes, idx, next_phys, prev_phys);
+		tlsf_oob__node_release(t, idx);
 		idx = pi;
 		n = &nodes[pi];
 	}
 	// Absorb the next one
 	u32 ni = n->next_phys;
-	if(nodes[ni].state == Tlsf_NodeFree) {
-		tlsf__remove_free(t, ni);
+	if(nodes[ni].state == TlsfOOBNodeFree) {
+		tlsf_oob__remove_free(t, ni);
 		n->size += nodes[ni].size;
 		n->next_phys = nodes[ni].next_phys;
-		if(n->next_phys != TLSF_NIL) nodes[n->next_phys].prev_phys = idx;
-		tlsf__node_release(t, ni);
+		if(n->next_phys != TLSF_OOB_NIL) nodes[n->next_phys].prev_phys = idx;
+		tlsf_oob__node_release(t, ni);
 	}
-	tlsf__insert_free(t, idx);
+	tlsf_oob__insert_free(t, idx);
 }
 
-b32 tlsf_oob_validate(TlsfOOB& t) {
-	const TlsfNodeOOB* nodes = t.nodes;
-	if(nodes[0].state != Tlsf_NodeUnused) return 0;
-	u32 head = TLSF_NIL, heads_found = 0, live = 0, free_nodes = 0;
-	for(u32 i = 1; i < t.node_cap; i++) {
-		if(nodes[i].state == Tlsf_NodeUnused) continue;
-		live++;
-		if(nodes[i].state == Tlsf_NodeFree) free_nodes++;
-		if(nodes[i].prev_phys == TLSF_NIL) {
-			head = i;
-			heads_found++;
-		}
-	}
-	if(heads_found != 1) return 0;
- 
-	u32 pos = 0, total_free = 0, walked = 0, prev = TLSF_NIL;
-	for(u32 i = head; i != TLSF_NIL; i = nodes[i].next_phys) {
-		const TlsfNodeOOB* n = &nodes[i];
-		if(n->state == Tlsf_NodeUnused || n->size == 0) return 0;
-		if(n->offset != pos || n->prev_phys != prev) return 0;
-		if(prev != TLSF_NIL && n->state == Tlsf_NodeFree && nodes[prev].state == Tlsf_NodeFree) return 0; // must be merged
-		if(n->state == Tlsf_NodeFree) total_free += n->size;
-		pos += n->size;
-		prev = i;
-		walked++;
-		if(walked > live) return 0;
-	}
-	if(pos != t.size || walked != live || total_free != t.free_size) return 0;
- 
-	u32 in_lists = 0;
-	for(u32 f = 0; f < TLSF_FL_COUNT; f++) {
-		if(((t.fl_bitmap >> f) & 1u) != (t.sl_bitmap[f] != 0)) return 0;
-		for(u32 s = 0; s < TLSF_SL_COUNT; s++) {
-			u32 h = t.heads[f][s];
-			if(((t.sl_bitmap[f] >> s) & 1u) != (h != TLSF_NIL)) return 0;
-			u32 newer = TLSF_NIL; // walk newest -> oldest
-			for(u32 i = h; i != TLSF_NIL; i = nodes[i].prev_free) {
-				u32 mf, ms;
-				tlsf__map(nodes[i].size, &mf, &ms);
-				if(nodes[i].state != Tlsf_NodeFree || mf != f || ms != s || nodes[i].next_free != newer) return 0;
-				newer = i;
-				in_lists++;
-				if(in_lists > free_nodes) return 0;
-			}
-		}
-	}
-	return in_lists == free_nodes;
-}
 
 ////////////////////////////////////////////////////////////////////////
 // Allocator Interface
 u8* mem_alloc(Allocator alloc, u64 size, u64 align) {
 	switch(alloc.type) {
 		InvalidDefaultCase;
-		case AllocatorType_Arena:     return arena_alloc((Arena*)alloc.ctx, size, align);
-		case AllocatorType_Alloc:     return alloc_alloc((Alloc*)alloc.ctx, size, align);
+		case AllocatorType_Arena: return arena_alloc(*(Arena*)alloc.ctx, size, align);
+		case AllocatorType_Pow2:  return pow2_alloc_alloc(*(Pow2Alloc*)alloc.ctx, size);
+		case AllocatorType_Tlsf:  return tlsf_alloc(*(Tlsf*)alloc.ctx, size, align);
 	}
 }
 u8* mem_alloc_zero(Allocator alloc, u64 size, u64 align) {
 	switch(alloc.type) {
 		InvalidDefaultCase;
-		case AllocatorType_Arena:     return arena_alloc_zero((Arena*)alloc.ctx, size, align);
-		case AllocatorType_Alloc:     return alloc_alloc_zero((Alloc*)alloc.ctx, size, align);
+		case AllocatorType_Arena: return arena_alloc_zero(*(Arena*)alloc.ctx, size, align);
+		case AllocatorType_Pow2:  return pow2_alloc_alloc_zero(*(Pow2Alloc*)alloc.ctx, size);
+		case AllocatorType_Tlsf:  return tlsf_alloc_zero(*(Tlsf*)alloc.ctx, size, align);
 	}
 }
 u8* mem_realloc(Allocator alloc, void* ptr, u64 old_size, u64 new_size, u64 align) {
 	switch(alloc.type) {
 		InvalidDefaultCase;
-		case AllocatorType_Arena:     return arena_realloc((Arena*)alloc.ctx, ptr, old_size, new_size, align);
-		case AllocatorType_Alloc:     return alloc_realloc((Alloc*)alloc.ctx, ptr, old_size, new_size, align);
+		case AllocatorType_Arena: return arena_realloc(*(Arena*)alloc.ctx, ptr, old_size, new_size, align);
+		case AllocatorType_Pow2:  return pow2_alloc_realloc(*(Pow2Alloc*)alloc.ctx, ptr, old_size, new_size);
+		case AllocatorType_Tlsf:  return tlsf_realloc(*(Tlsf*)alloc.ctx, ptr, old_size, new_size, align);
 	}
 }
 u8* mem_realloc_zero(Allocator alloc, void* ptr, u64 old_size, u64 new_size, u64 align) {
 	switch(alloc.type) {
 		InvalidDefaultCase;
-		case AllocatorType_Arena:     return arena_realloc_zero((Arena*)alloc.ctx, ptr, old_size, new_size, align);
-		case AllocatorType_Alloc:     return alloc_realloc_zero((Alloc*)alloc.ctx, ptr, old_size, new_size, align);
+		case AllocatorType_Arena: return arena_realloc_zero(*(Arena*)alloc.ctx, ptr, old_size, new_size, align);
+		case AllocatorType_Pow2:  return pow2_alloc_realloc_zero(*(Pow2Alloc*)alloc.ctx, ptr, old_size, new_size);
+		case AllocatorType_Tlsf:  return tlsf_realloc_zero(*(Tlsf*)alloc.ctx, ptr, old_size, new_size, align);
 	}
 }
 void mem_free(Allocator alloc, void* ptr, u64 size) {
 	switch(alloc.type) {
 		InvalidDefaultCase;
-		case AllocatorType_Arena:     return;
-		case AllocatorType_Alloc:     return alloc_free((Alloc*)alloc.ctx, ptr, size);
+		case AllocatorType_Arena: return;
+		case AllocatorType_Pow2:  return pow2_alloc_free(*(Pow2Alloc*)alloc.ctx, ptr, size);
+		case AllocatorType_Tlsf:  return tlsf_free(*(Tlsf*)alloc.ctx, ptr);
 	}
 }
 
@@ -3206,7 +3193,7 @@ u8* mem_alloc_soa(Allocator alloc, u32 count, Slice<SoA_Field> fields) {
 	SoALayout layout = mem_soa_layout(count, fields);
 	u8* buf = mem_alloc(alloc, layout.size, fields[0].align);
 	Loop(i, fields.count) {
-		*(fields[i].dst_ptr) = Offset(buf, layout.offsets[i]);
+		*(fields[i].dst_ptr) = buf + layout.offsets[i];
 	}
 	return buf;
 }
@@ -3217,9 +3204,9 @@ u8* mem_realloc_soa(Allocator alloc, u32 old_count, u32 new_count, Slice<SoA_Fie
 	u8* buf = mem_alloc(alloc, layout.size, fields[0].align);
 	Loop(i, fields.count) {
 		void* old_ptr = *(fields[i].dst_ptr);
-		void* new_ptr = Offset(buf, layout.offsets[i]);
+		void* new_ptr = buf + layout.offsets[i];
 		u64 old_ptr_size = fields[i].elem_size * old_count;
-		MemCopy(new_ptr, old_ptr, old_ptr_size);
+		mem_copy(new_ptr, old_ptr, old_ptr_size);
 		*(fields[i].dst_ptr) = new_ptr;
 	}
 	mem_free(alloc, old_ptr, mem_soa_size(old_count, fields));
@@ -3230,7 +3217,7 @@ u8* mem_alloc_soa_zero(Allocator alloc, u32 count, Slice<SoA_Field> fields) {
 	SoALayout layout = mem_soa_layout(count, fields);
 	u8* buf = mem_alloc_zero(alloc, layout.size, fields[0].align);
 	Loop(i, fields.count) {
-		*(fields[i].dst_ptr) = Offset(buf, layout.offsets[i]);
+		*(fields[i].dst_ptr) = buf + layout.offsets[i];
 	}
 	return buf;
 }
@@ -3240,12 +3227,12 @@ u8* mem_realloc_soa_zero(Allocator alloc, u32 old_count, u32 new_count, Slice<So
 	SoALayout layout = mem_soa_layout(new_count, fields);
 	u8* buf = mem_alloc_zero(alloc, layout.size, fields[0].align);
 	u64 old_size = mem_soa_size(old_count, fields);
-	MemZero(Offset(buf, old_size), layout.size - old_size);
+	mem_zero(buf + old_size, layout.size - old_size);
 	Loop(i, fields.count) {
 		void* old_ptr = *(fields[i].dst_ptr);
-		void* new_ptr = Offset(buf, layout.offsets[i]);
+		void* new_ptr = buf + layout.offsets[i];
 		u64 old_ptr_size = fields[i].elem_size * old_count;
-		MemCopy(new_ptr, old_ptr, old_ptr_size);
+		mem_copy(new_ptr, old_ptr, old_ptr_size);
 		*(fields[i].dst_ptr) = new_ptr;
 	}
 	mem_free(alloc, old_ptr, old_size);
@@ -3278,51 +3265,39 @@ String::String(const char* str_) {
 	size = cstr_len(str);
 }
 
-Slice<u8> dstr_slice(DString dstr) {
-	return Slice(dstr.str, dstr.size);
+Slice<u8> dstr_slice(DString dstr) { return {dstr.str, dstr.pos}; }
+DString dstr_make(Allocator alloc) { return {.alloc = alloc}; }
+void dstr_clear(DString& a) { a.pos = 0; }
+void dstr_reserve(DString& a, u64 extra) {
+	u64 need = a.pos + extra;
+	if(need < a.cap) return;
+	u64 new_cap = Max3(need, a.cap*2, DEFAULT_CAPACITY);
+	a.str = a.str ? mem_realloc_array(a.alloc, a.str, a.cap, new_cap) : mem_alloc(a.alloc, new_cap, 1);
+	a.cap = new_cap;
 }
-DString dstr_make(Allocator alloc) {
-	DString res = {
-		.alloc = alloc,
-	};
+u8* dstr_alloc(DString& a, u64 size) {
+	dstr_reserve(a, size);
+	u8* res = a.str + size;
+	a.str += size;
 	return res;
 }
-u8* dstr_alloc(DString& arr, u64 size) {
-	if(size + arr.size > arr.cap) {
-		if(arr.str) {
-			u32 modifier = div_ceil(size+arr.size, arr.cap);
-			u32 old_cap = arr.cap;
-			arr.cap *= modifier;
-			arr.str = mem_realloc_array(arr.alloc, arr.str, old_cap, arr.cap);
-		} else {
-			arr.cap = Max(size, DEFAULT_CAPACITY);
-			arr.str = mem_alloc(arr.alloc, arr.cap);
-		}
-	}
-	u8* res = arr.str+arr.size;
-	arr.size += size;
-	return res;
-}
-void dstr_push(DString& arr, String str) {
-	u8* dst = dstr_alloc(arr, str.size);
-	MemCopy(dst, str.str, str.size);
-}
-void dstr_pushf(DString& arr, String fmt, ...) {
+void dstr_push(DString& a, String s) { mem_copy(dstr_alloc(a, s.size), s.str, s.size); }
+void dstr_pushf(DString& a, String fmt, ...) {
+	u32 avail = a.cap - a.pos;
+	u8* dst = a.str ? a.str + a.pos : null;
 	VaList argc;
 	va_start(argc, fmt); 
-	u32 need_bytes = str_fmt(null, fmt, argc);
+	u32 n = str_fmt(dst, avail, fmt, argc);
 	va_end(argc);
-	u8* buf = dstr_alloc(arr, need_bytes);
-	va_start(argc, fmt); 
-	u32 final_size = str_fmt(buf, fmt, argc);
-	va_end(argc);
-	String res = {buf, final_size};
-}
-void dstr_clear(DString&arr) {
-	arr.size = 0;
+	if(n > avail) {
+		dstr_reserve(a, n);
+		va_start(argc, fmt); 
+		str_fmt(a.str + a.pos, n, fmt, argc);
+		va_end(argc);
+	}
 }
 
-DString::operator String() { return String(str, size); }
+DString::operator String() { return String(str, pos); }
 String64::operator String() { return String(str, size); }
 
 u64 cstr_len(const void* c) {
@@ -3382,10 +3357,8 @@ u32 str_f64_len(f64 x, u32 precision) {
 
 u32 str_write_f64(u8* dest, f64 x, u32 precision) {
 	u32 len = 0;
-#if BUILD_DEBUG
 	if(is_nan(x)) { dest[0]='n'; dest[1]='a'; dest[2]='n'; return 3; }
 	if(is_inf(x)) { dest[0]='i'; dest[1]='n'; dest[2]='f'; return 3; }
-#endif
 	if(x < 0.0f) { dest[len++] = '-'; x = -x; }
 	u64 ip = x;
 	f64 fp = x - ip;
@@ -3504,20 +3477,21 @@ f32 f32_from_str(String str) { return f64_from_str(str); };
 struct Writer {
 	u8* buf;
 	u32 pos;
+	u32 cap;
 };
 
 void w_bytes(Writer* w, u8* src, u32 len) {
-	if(w->buf) MemCopy(w->buf + w->pos, src, len);
+	if(w->buf && len <= w->cap - w->pos && w->pos <= w->cap) mem_copy(w->buf + w->pos, src, len);
 	w->pos += len;
 }
 
 void w_byte(Writer* w, u8 b) {
-	if(w->buf) w->buf[w->pos] = b;
+	if(w->buf && w->pos < w->cap) w->buf[w->pos] = b;
 	w->pos += 1;
 }
 
-u32 str_fmt(u8* buf, String fmt, VaList args) {
-	Writer w = {buf, 0};
+u32 str_fmt(u8* buf, u32 cap, String fmt, VaList args) {
+	Writer w = {buf, 0, cap};
 	u8 tmp[64];
 	u8* p = fmt.str;
 	u8* end = p + fmt.size;
@@ -3532,7 +3506,7 @@ u32 str_fmt(u8* buf, String fmt, VaList args) {
 		if(p < end && *p == '.') {
 			p++;
 			prec = 0;
-			for(;p < end && *p - '0' <= 9; p++)
+			for(;p < end && char_is_digit(*p); p++)
 				if(prec < 1000000) prec = prec * 10 + (*p - '0');
 		}
 		if(p >= end) { // spec cut off by end of format string
@@ -3559,7 +3533,6 @@ u32 str_fmt(u8* buf, String fmt, VaList args) {
 			}break;
 			case 'f': {
 				f64 v = va_arg(args, f64);
-#if BUILD_DEBUG
 				if(is_inf(v)) {
 					String inf = "inf";
 					w_bytes(&w, inf.str, inf.size); break;
@@ -3567,7 +3540,6 @@ u32 str_fmt(u8* buf, String fmt, VaList args) {
 					String nan = "nan";
 					w_bytes(&w, nan.str, nan.size); break;
 				}
-#endif
 				u32 len = str_write_f64(tmp, v, prec < 0 ? 6 : prec);
 				w_bytes(&w, tmp, len);
 			}break;
@@ -3611,12 +3583,12 @@ b32 char_is_number_cont(u8 c)  { return char_is_digit(c) || c == '.' || c == '-'
 ////////////////////////////////////////////////////////////////////////
 // String Constructors
 String str_make(Slice<u8> str) {
-	String res = String(str.data, str.size);
+	String res = String{str.data, str.count};
 	return res;
 }
 
 String str_range(u8* first, u8* one_past_last) {
-	String result = String(first, (u32)(one_past_last - first));
+	String result = String{first, (u32)(one_past_last - first)};
 	return result;
 }
 
@@ -3685,8 +3657,8 @@ b32 str_ends_with(String string, String end) {
 ////////////////////////////////////////////////////////////////////////
 // String Slicing
 String str_substr(String str, Rng1u range) {
-	range.min = ClampTop(range.min, (u32)str.size);
-	range.max = ClampTop(range.max, (u32)str.size);
+	range.min = ClampTop(range.min, str.size);
+	range.max = ClampTop(range.max, str.size);
 	str.str += range.min;
 	str.size = rng1u_dim(range);
 	return str;
@@ -3720,36 +3692,61 @@ String str_chop(String str, u64 amt) {
 ////////////////////////////////////////////////////////////////////////
 // String Formatting & Copying
 String str_cat(Allocator arena, String s1, String s2) {
-	String str;
-	str.size = s1.size + s2.size;
-	str.str = push_array(arena, u8, str.size + 1);
-	MemCopy(str.str, s1.str, s1.size);
-	MemCopy(str.str + s1.size, s2.str, s2.size);
-	str.str[str.size] = 0;
-	return str;
+	u64 size = s1.size + s2.size;
+	u8* buf = push_array(arena, u8, size + 1);
+	mem_copy(buf, s1.str, s1.size);
+	mem_copy(buf + s1.size, s2.str, s2.size);
+	buf[size] = 0;
+	return {buf, size};
 }
 
 String str_copy(Allocator arena, String s) {
-	String str;
-	str.size = s.size;
-	str.str = push_array(arena, u8, str.size + 1);
-	MemCopy(str.str, s.str, s.size);
-	str.str[str.size] = 0;
-	return str;
+	u8* buf = push_array(arena, u8, s.size + 1);
+	mem_copy(buf, s.str, s.size);
+	buf[s.size] = 0;
+	return {buf, s.size};
 }
 
 String strfv(Allocator arena, String fmt, VaList args) {
+#if !BUILD_ASAN
+	if(arena.type == AllocatorType_Arena) {
+		if(a->lock) os_mutex_lock(a->mutex);
+		u8* buf = a->base + a->pos;
+		u64 avail = a->cmt - a->pos;
+		u32 cap = avail > 0 ? avail - 1 : 0;
+		VaList tmp;
+		va_copy(tmp, args);
+		u32 n = str_fmt(buf, cap, fmt, tmp);
+		va_end(tmp);
+		if(n > cap) {
+			if(a->lock) os_mutex_unlock(a->mutex);
+			buf = push_buffer(*a, n + 1);
+			va_copy(tmp, args);
+			str_fmt(buf, n, fmt, tmp);
+			va_end(tmp);
+		} else {
+			if(a->lock) os_mutex_unlock(a->mutex);
+			a->pos += n + 1;
+		}
+		buf[n] = 0;
+		return {buf, n};
+	}
+#endif
+	u8 stack[KB(1)];
 	VaList tmp;
 	va_copy(tmp, args); 
-	u32 need_bytes = str_fmt(null, fmt, tmp);
+	u32 n = str_fmt(stack, sizeof(stack), fmt, tmp);
 	va_end(tmp);
-	u8* buf = push_buffer(arena, need_bytes + 1);
-	va_copy(tmp, args); 
-	u32 final_size = str_fmt(buf, fmt, tmp);
-	va_end(tmp);
-	String res = {buf, final_size};
-	res.str[res.size] = 0;
-	return res;
+	u8* buf = push_buffer(arena, n + 1);
+	if(n <= sizeof(stack)) {
+		mem_copy(buf, stack, n);
+	} else {
+		va_copy(tmp, args); 
+		str_fmt(buf, n, fmt, tmp);
+		va_end(tmp);
+	}
+	buf[n] = 0;
+	return {buf, n};
 }
 
 String strf(Allocator arena, String fmt, ...) {
@@ -3763,14 +3760,14 @@ String strf(Allocator arena, String fmt, ...) {
 ////////////////////////////////////////////////////////////////////////
 // String List Construction Functions
 StringNode* str_list_push_node(StringList& list, StringNode* node) {
-	sll_queue_push(list.first, list.last, node);
+	psll_queue_push(list.first, list.last, node);
 	list.node_count++;
 	list.total_size += node->string.size;
 	return node;
 }
 
 StringNode* str_list_push_node_set_string(StringList& list, StringNode* node, String string) {
-	sll_queue_push(list.first, list.last, node);
+	psll_queue_push(list.first, list.last, node);
 	list.node_count++;
 	list.total_size += string.size;
 	node->string = string;
@@ -3796,7 +3793,7 @@ StringNode* str_list_pushf(Allocator arena, StringList& list, String fmt, ...) {
 // String utils
 void str_copy(String64& dest, String str) {
 	Assert(str.size <= 64);
-	MemCopy(dest.str, str.str, str.size);
+	mem_copy(dest.str, str.str, str.size);
 	dest.size = str.size;
 }
 
@@ -3963,99 +3960,99 @@ u32 sort_f32_key_to_u32(f32 sort_key) {
 void sort_radix(Slice<SortEntry> arr) {
 	Scratch scratch;
 	SortEntry* src = arr.data;
-	SortEntry* dst = push_array(scratch, SortEntry, arr.size);
+	SortEntry* dst = push_array(scratch, SortEntry, arr.count);
 	for(u32 shift = 0; shift < 32; shift += 8) {
 		u32 counts[256] = {};
 		// 1) histogram
-		Loop(i, arr.size) {
+		Loop(i, arr.count) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			counts[byte]++;
 		}
 		// 2) prefix sum (positions)
 		u32 sum = 0;
-		LoopArray(i, counts) {
+		Loop(i, ArrayCount(counts)) {
 			u32 c = counts[i];
 			counts[i] = sum;
 			sum += c;
 		}
 		// 3) distribute (stable)
-		Loop(i, arr.size) {
+		Loop(i, arr.count) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			dst[counts[byte]++] = src[i];
 		}
-		Swap(src, dst);
+		swap(src, dst);
 	}
 }
 
 void sort_radix_msd(Slice<SortEntry> arr) {
 	Scratch scratch;
 	SortEntry* src = arr.data;
-	SortEntry* dst = push_array(scratch, SortEntry, arr.size);
+	SortEntry* dst = push_array(scratch, SortEntry, arr.count);
 	for(u32 shift = 0; shift < 32; shift += 8) {
 		u32 counts[256] = {};
-		Loop(i, arr.size) {
+		Loop(i, arr.count) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			counts[byte]++;
 		}
 		u32 sum = 0;
-		LoopArrayReverse(i, counts) {
+		LoopReverse(i, ArrayCount(counts)) {
 			u32 c = counts[i];
 			counts[i] = sum;
 			sum += c;
 		}
-		Loop(i, arr.size) {
+		Loop(i, arr.count) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			dst[counts[byte]++] = src[i];
 		}
-		Swap(src, dst);
+		swap(src, dst);
 	}
 }
 
 void sort_radix64(Slice<SortEntry64> arr) {
 	Scratch scratch;
 	SortEntry64* src = arr.data;
-	SortEntry64* dst = push_array(scratch, SortEntry64, arr.size);
+	SortEntry64* dst = push_array(scratch, SortEntry64, arr.count);
 	for(u32 shift = 0; shift < 64; shift += 8) {
 		u32 counts[256] = {};
-		Loop(i, arr.size) {
+		Loop(i, arr.count) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			counts[byte]++;
 		}
 		u32 sum = 0;
-		LoopArray(i, counts) {
+		Loop(i, ArrayCount(counts)) {
 			u32 c = counts[i];
 			counts[i] = sum;
 			sum += c;
 		}
-		Loop(i, arr.size) {
+		Loop(i, arr.count) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			dst[counts[byte]++] = src[i];
 		}
-		Swap(src, dst);
+		swap(src, dst);
 	}
 }
 
 void sort_radix64_msd(Slice<SortEntry64> arr) {
 	Scratch scratch;
 	SortEntry64* src = arr.data;
-	SortEntry64* dst = push_array(scratch, SortEntry64, arr.size);
+	SortEntry64* dst = push_array(scratch, SortEntry64, arr.count);
 	for(u32 shift = 0; shift < 64; shift += 8) {
 		u32 counts[256] = {};
-		Loop(i, arr.size) {
+		Loop(i, arr.count) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			counts[byte]++;
 		}
 		u32 sum = 0;
-		LoopArrayReverse(i, counts) {
+		LoopReverse(i, ArrayCount(counts)) {
 			u32 c = counts[i];
 			counts[i] = sum;
 			sum += c;
 		}
-		Loop(i, arr.size) {
+		Loop(i, arr.count) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			dst[counts[byte]++] = src[i];
 		}
-		Swap(src, dst);
+		swap(src, dst);
 	}
 }
 
@@ -4065,10 +4062,7 @@ void tctx_init() {
 	tctx.id = atomic_inc(&_next_thread_id);
 }
 
-Temp tctx_get_scratch() {
-	Arena* arena = &tctx.arenas[0];
-	return temp_begin(arena);
-}
+Temp tctx_get_scratch() { return temp_begin(&tctx.arenas[0]); }
 
 Temp tctx_get_scratch_conflict(Allocator conflict) {
 	Arena* arena_conflict = (Arena*)conflict.ctx;
@@ -4081,12 +4075,11 @@ Temp tctx_get_scratch_conflict(Allocator conflict) {
 	return temp_begin(arena_result);
 }
 
-Scratch::operator Allocator()        { return {.type = AllocatorType_Arena, .ctx = temp.arena}; }
 Scratch::Scratch()                   { temp = tctx_get_scratch(); }
 Scratch::Scratch(Allocator conflict) { temp = tctx_get_scratch_conflict(conflict); }
 Scratch::~Scratch()                  { temp_end(temp); }
 
-_ProfBlock::_ProfBlock(String label) {
+_ProfScope::_ProfScope(String label) {
 	var& g = prof_st;
 	if(g.paused) return;
 	u32 thread_idx = tctx.id;
@@ -4108,14 +4101,14 @@ _ProfBlock::_ProfBlock(String label) {
 	}
 }
 
-_ProfBlock::~_ProfBlock() {
+_ProfScope::~_ProfScope() {
 	var& g = prof_st;
 	if(g.paused) return;
 	u32 thread_idx = tctx.id;
 	if(thread_idx == 0) {
 		u64 tsc_end = cpu_now();
 		g.main_stack_depth--;
-		g.tracks[Prof_TrackMainThread].events.data[g.main_stack_idx[g.main_stack_depth] % ProfEventCount].end_tsc = tsc_end;
+		g.tracks[Prof_TrackMainThread].events.data[g.main_stack_idx[g.main_stack_depth] % Prof_EventCount].end_tsc = tsc_end;
 	} else {
 		var event = array_pop(g.workers_stack[thread_idx-1]);
 		event.end_tsc = cpu_now();
@@ -4126,8 +4119,8 @@ _ProfBlock::~_ProfBlock() {
 
 void prof_begin_frame() {
 	var& g = prof_st;
-	if(g.pause_switch) {
-		g.pause_switch = false;
+	if(g.pause_toggle) {
+		g.pause_toggle = false;
 		g.paused = !g.paused;
 	}
 	if(g.paused) return;
@@ -4135,7 +4128,7 @@ void prof_begin_frame() {
 	LoopOff(i, Prof_TrackMainThread, ArrayCount(g.tracks)) {
 		var& track = g.tracks[i];
 		if(i > Prof_TrackMainThread) os_mutex_lock(g.workers_lock[i-Prof_TrackWorkers]);
-		track.cur_write = track.events_ranges[(g.cur_frame - 1) % ProfHistoryCount].max;
+		track.cur_write = track.events_ranges[(g.cur_frame - 1) % Prof_HistoryCount].max;
 		if(i > Prof_TrackMainThread) os_mutex_unlock(g.workers_lock[i-Prof_TrackWorkers]);
 	}
 }
@@ -4143,12 +4136,12 @@ void prof_begin_frame() {
 void prof_end_frame() {
 	var& g = prof_st;
 	if(g.paused) return;
-	u32 idx = g.cur_frame % ProfHistoryCount;
+	u32 idx = g.cur_frame % Prof_HistoryCount;
 	LoopOff(i, Prof_TrackMainThread, ArrayCount(g.tracks)) {
 		var& track = g.tracks[i];
 		if(i > Prof_TrackMainThread) os_mutex_lock(g.workers_lock[i-Prof_TrackWorkers]);
 		track.events_ranges[idx] = {track.cur_write, track.events.write};
-		queue_release(track.events, rng1u_dim(track.events_ranges[(g.cur_frame - ProfHistoryCount) % ProfHistoryCount]));
+		queue_release(track.events, rng1u_dim(track.events_ranges[(g.cur_frame - Prof_HistoryCount) % Prof_HistoryCount]));
 		if(i > Prof_TrackMainThread) os_mutex_unlock(g.workers_lock[i-Prof_TrackWorkers]);
 	}
 	g.frames_tsc[idx] = {g.tsc_start, cpu_now()};
@@ -4206,7 +4199,7 @@ void thread_wait(WaitGroup* wg) {
 		if(p == 0) return;
 		Task t;
 		if(thread_try_pop(&t)) {
-			ProfBlock("helping");
+			ProfScope("helping");
 			thread_run(t);
 			continue;
 		}
@@ -4223,7 +4216,7 @@ void thread_worker(void* ctx) {
 	tctx_init();
 	Task t;
 	For {
-		if(thread_try_pop(&t)) { ProfBlock("working"); thread_run(t); continue; }
+		if(thread_try_pop(&t)) { ProfScope("working"); thread_run(t); continue; }
 
 		// b32 got = false;
 		// for(u32 i = 0; i < 64 && !got; i++) { cpu_pause(); got = thread_try_pop(&t); }
@@ -4231,7 +4224,7 @@ void thread_worker(void* ctx) {
 
 		u32 seq = atomic_load(&g.wake_seq);
 		if(thread_try_pop(&t)) { thread_run(t); continue; }
-		// ProfBlock("sleep");
+		// ProfScope("sleep");
 		atomic_inc(&g.sleepers);
 		os_futex_wait(g.wake_seq, seq);
 		atomic_dec(&g.sleepers);
@@ -4273,6 +4266,7 @@ void thread_pool_init() {
 	Loop(i, Thread_WorkerCount) g.threads[i] = os_thread_make(thread_worker, null);
 }
 
+#ifndef VULKAN_CORE_H_
 typedef enum VkDebugUtilsMessageSeverityFlagBitsEXT {
 	VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT = 0x00000001,
 	VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT = 0x00000010,
@@ -4286,14 +4280,15 @@ typedef struct VkDebugUtilsMessengerCallbackDataEXT {
 	const char* pMessage;
 } VkDebugUtilsMessengerCallbackDataEXT;
 typedef b32 VkBool32;
+#endif
 VkBool32 vk_debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT message_severity, VkDebugUtilsMessageTypeFlagsEXT message_types, const VkDebugUtilsMessengerCallbackDataEXT* callback_data, void* user_data) {
 	switch(message_severity) {
 		default:break;
 		case VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT: {
-			Trace(String(callback_data->pMessage));
+			log_trace(String(callback_data->pMessage));
 		}break;
 		case VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT: {
-			Info(String(callback_data->pMessage));
+			log_info(String(callback_data->pMessage));
 		}break;
 		case VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT: {
 			String skip_warnings[] = {
@@ -4310,10 +4305,10 @@ VkBool32 vk_debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT message_severi
 					}
 				}
 			}
-			Warn(String(callback_data->pMessage));
+			log_warn(String(callback_data->pMessage));
 		}break;
 		case VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT: {
-			Error(String(callback_data->pMessage));
+			log_error(String(callback_data->pMessage));
 		}break;
 	}
 	return false;

@@ -147,7 +147,7 @@ u32 u32_from_rgba(V4 rgba) {
 	return result;
 }
 
-M4x4 m4x4_identity() {
+M4x4 M4X4_IDENTITY() {
 	M4x4 res = {
 		1,0,0,0,
 		0,1,0,0,

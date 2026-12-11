@@ -49,12 +49,12 @@ VK_SyncInfo vk_sync_table[VK_Sync_COUNT] {
 			.hwnd = (HWND)os_get_window_handle()
 		};
 		VK_CHECK(vkCreateWin32SurfaceKHR(g_st->vk.instance, &surface_create_info, g_st->vk.allocator, &g_st->vk.surface));
-		Info("Vulkan win32 surface created");
+		log_info("Vulkan win32 surface created");
 	}
 	#define VK_SURFACE_NAME VK_KHR_WIN32_SURFACE_EXTENSION_NAME
 
 #elif OS_LINUX
-	#if GFX_X11
+	#if BUILD_X11
 		typedef u32 xcb_window_t;
 		typedef struct xcb_connection_t xcb_connection_t;
 		typedef u32 xcb_visualid_t;
@@ -74,7 +74,7 @@ VK_SyncInfo vk_sync_table[VK_Sync_COUNT] {
 			};
 			PFN_vkCreateXcbSurfaceKHR vkCreateXcbSurfaceKHR = (PFN_vkCreateXcbSurfaceKHR)g.GetInstanceProcAddr(g.instance, "vkCreateXcbSurfaceKHR");
 			VK_CHECK(vkCreateXcbSurfaceKHR(g.instance, &surfaceInfo, g.allocator, &g.surface));
-			Info("Vulkan XCB surface created");
+			log_info("Vulkan XCB surface created");
 		}
 		#define VK_SURFACE_NAME VK_KHR_XCB_SURFACE_EXTENSION_NAME
 
@@ -93,7 +93,7 @@ VK_SyncInfo vk_sync_table[VK_Sync_COUNT] {
 			};
 			PFN_vkCreateWaylandSurfaceKHR vkCreateWaylandSurfaceKHR = (PFN_vkCreateWaylandSurfaceKHR)g_st->vk.GetInstanceProcAddr(g_st->vk.instance, "vkCreateWaylandSurfaceKHR");
 			VK_CHECK(vkCreateWaylandSurfaceKHR (g_st->vk.instance, &surfaceInfo, g_st->vk.allocator, &g_st->vk.surface));
-			Info("Vulkan wayland surface created");
+			log_info("Vulkan wayland surface created");
 		}
 		#define VK_SURFACE_NAME VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME
 	#endif
@@ -181,207 +181,207 @@ String vk_result_str(VkResult result) {
 	}
 }
 
-VkImageCreateFlags vk_image_create_flags(Gfx_ImageType t) {
+VkImageCreateFlags vk_image_create_flags(GFX_ImageType t) {
 	switch(t) {
 		InvalidDefaultCase;
-		case Gfx_ImageType_2D:    return 0;
-		case Gfx_ImageType_Cube:  return VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
-		case Gfx_ImageType_3D:    return 0;
-		case Gfx_ImageType_Array: return 0;
+		case GFX_ImageType_2D:    return 0;
+		case GFX_ImageType_Cube:  return VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+		case GFX_ImageType_3D:    return 0;
+		case GFX_ImageType_Array: return 0;
 	}
 }
 
-VkImageType vk_image_type(Gfx_ImageType t) {
-	return t == Gfx_ImageType_3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
+VkImageType vk_image_type(GFX_ImageType t) {
+	return t == GFX_ImageType_3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
 }
 
-VkImageUsageFlags vk_image_usage(Gfx_Format fmt) {
+VkImageUsageFlags vk_image_usage(GFX_Format fmt) {
 	VkImageUsageFlags res = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-	if(fmt == Gfx_Format_DepthStencil) res |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+	if(fmt == GFX_Format_DepthStencil) res |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
 	else res |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 	return res;
 }
 
-VkFormat vk_format(Gfx_Format fmt) {
+VkFormat vk_format(GFX_Format fmt) {
 	switch(fmt) {
 		InvalidDefaultCase;
-		case Gfx_Format_R8_UI:          return VK_FORMAT_R8_UINT;
-		case Gfx_Format_R8:             return VK_FORMAT_R8_UNORM;
-		case Gfx_Format_BGRA8:          return VK_FORMAT_B8G8R8A8_UNORM;
-		case Gfx_Format_BGRA8_SRGB:     return VK_FORMAT_B8G8R8A8_SRGB;
-		case Gfx_Format_RGBA8:          return VK_FORMAT_R8G8B8A8_UNORM;
-		case Gfx_Format_RGBA8_SRGB:     return VK_FORMAT_R8G8B8A8_SRGB;
-		// case Gfx_Format_Depth:          return VK_FORMAT_D32_SFLOAT;
-		case Gfx_Format_DepthStencil:   return VK_FORMAT_D32_SFLOAT_S8_UINT;
+		case GFX_Format_R8_UI:          return VK_FORMAT_R8_UINT;
+		case GFX_Format_R8:             return VK_FORMAT_R8_UNORM;
+		case GFX_Format_BGRA8:          return VK_FORMAT_B8G8R8A8_UNORM;
+		case GFX_Format_BGRA8_SRGB:     return VK_FORMAT_B8G8R8A8_SRGB;
+		case GFX_Format_RGBA8:          return VK_FORMAT_R8G8B8A8_UNORM;
+		case GFX_Format_RGBA8_SRGB:     return VK_FORMAT_R8G8B8A8_SRGB;
+		// case GFX_Format_Depth:          return VK_FORMAT_D32_SFLOAT;
+		case GFX_Format_DepthStencil:   return VK_FORMAT_D32_SFLOAT_S8_UINT;
 	}
 }
 
-VkImageAspectFlagBits vk_aspect(Gfx_Format fmt) {
+VkImageAspectFlagBits vk_aspect(GFX_Format fmt) {
 	switch(fmt) {
 		default:                      return VK_IMAGE_ASPECT_COLOR_BIT;
-		case Gfx_Format_DepthStencil: return VkImageAspectFlagBits(VK_IMAGE_ASPECT_STENCIL_BIT | VK_IMAGE_ASPECT_DEPTH_BIT);
+		case GFX_Format_DepthStencil: return VkImageAspectFlagBits(VK_IMAGE_ASPECT_STENCIL_BIT | VK_IMAGE_ASPECT_DEPTH_BIT);
 	};
 }
 
-VkPrimitiveTopology vk_primitive_topology(Gfx_PrimitiveType t) {
+VkPrimitiveTopology vk_primitive_topology(GFX_PrimitiveType t) {
 	switch(t) {
 		InvalidDefaultCase;
-		case Gfx_PrimitiveType_Point:         return VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
-		case Gfx_PrimitiveType_Line:          return VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
-		case Gfx_PrimitiveType_Triangle:      return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-		case Gfx_PrimitiveType_TriangleStrip: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+		case GFX_PrimitiveType_Point:         return VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+		case GFX_PrimitiveType_Line:          return VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+		case GFX_PrimitiveType_Triangle:      return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+		case GFX_PrimitiveType_TriangleStrip: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
 	}
 }
 
-VkCullModeFlags vk_cullmode(Gfx_CullMode cm) {
+VkCullModeFlags vk_cullmode(GFX_CullMode cm) {
 	switch(cm) {
 		InvalidDefaultCase;
-		case Gfx_CullMode_None:  return VK_CULL_MODE_NONE;
-		case Gfx_CullMode_Front: return VK_CULL_MODE_FRONT_BIT;
-		case Gfx_CullMode_Back:  return VK_CULL_MODE_BACK_BIT;
+		case GFX_CullMode_None:  return VK_CULL_MODE_NONE;
+		case GFX_CullMode_Front: return VK_CULL_MODE_FRONT_BIT;
+		case GFX_CullMode_Back:  return VK_CULL_MODE_BACK_BIT;
 	}
 }
 
-VkFrontFace vk_frontface(Gfx_FaceWinding fw) {
-	return fw == Gfx_FaceWinding_CCW ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
+VkFrontFace vk_frontface(GFX_FaceWinding fw) {
+	return fw == GFX_FaceWinding_CCW ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
 }
 
-VkCompareOp vk_compare_op(Gfx_CompareOp op) {
+VkCompareOp vk_compare_op(GFX_CompareOp op) {
 	switch(op) {
 		InvalidDefaultCase;
-		case Gfx_CompareOp_Never:         return VK_COMPARE_OP_NEVER;
-		case Gfx_CompareOp_Always:        return VK_COMPARE_OP_ALWAYS;
-		case Gfx_CompareOp_Less:          return VK_COMPARE_OP_LESS;
-		case Gfx_CompareOp_LessEqual:     return VK_COMPARE_OP_LESS_OR_EQUAL;
-		case Gfx_CompareOp_Greater:       return VK_COMPARE_OP_GREATER;
-		case Gfx_CompareOp_GreaterEqual:  return VK_COMPARE_OP_GREATER_OR_EQUAL;
-		case Gfx_CompareOp_Equal:         return VK_COMPARE_OP_EQUAL;
-		case Gfx_CompareOp_NotEqual:      return VK_COMPARE_OP_NOT_EQUAL;
+		case GFX_CompareOp_Never:         return VK_COMPARE_OP_NEVER;
+		case GFX_CompareOp_Always:        return VK_COMPARE_OP_ALWAYS;
+		case GFX_CompareOp_Less:          return VK_COMPARE_OP_LESS;
+		case GFX_CompareOp_LessEqual:     return VK_COMPARE_OP_LESS_OR_EQUAL;
+		case GFX_CompareOp_Greater:       return VK_COMPARE_OP_GREATER;
+		case GFX_CompareOp_GreaterEqual:  return VK_COMPARE_OP_GREATER_OR_EQUAL;
+		case GFX_CompareOp_Equal:         return VK_COMPARE_OP_EQUAL;
+		case GFX_CompareOp_NotEqual:      return VK_COMPARE_OP_NOT_EQUAL;
 	}
 }
 
-VkStencilOp vk_stencil_op(Gfx_StencilOp op) {
+VkStencilOp vk_stencil_op(GFX_StencilOp op) {
 	switch(op) {
 		InvalidDefaultCase;
-		case Gfx_StencilOp_Keep:      return VK_STENCIL_OP_KEEP;
-		case Gfx_StencilOp_Zero:      return VK_STENCIL_OP_ZERO;
-		case Gfx_StencilOp_Replace:   return VK_STENCIL_OP_REPLACE;
-		case Gfx_StencilOp_IncrClamp: return VK_STENCIL_OP_INCREMENT_AND_CLAMP;
-		case Gfx_StencilOp_DecrClamp: return VK_STENCIL_OP_DECREMENT_AND_CLAMP;
-		case Gfx_StencilOp_Invert:    return VK_STENCIL_OP_INVERT;
-		case Gfx_StencilOp_IncrWrap:  return VK_STENCIL_OP_INCREMENT_AND_WRAP;
-		case Gfx_StencilOp_DecrWrap:  return VK_STENCIL_OP_DECREMENT_AND_WRAP;
+		case GFX_StencilOp_Keep:      return VK_STENCIL_OP_KEEP;
+		case GFX_StencilOp_Zero:      return VK_STENCIL_OP_ZERO;
+		case GFX_StencilOp_Replace:   return VK_STENCIL_OP_REPLACE;
+		case GFX_StencilOp_IncrClamp: return VK_STENCIL_OP_INCREMENT_AND_CLAMP;
+		case GFX_StencilOp_DecrClamp: return VK_STENCIL_OP_DECREMENT_AND_CLAMP;
+		case GFX_StencilOp_Invert:    return VK_STENCIL_OP_INVERT;
+		case GFX_StencilOp_IncrWrap:  return VK_STENCIL_OP_INCREMENT_AND_WRAP;
+		case GFX_StencilOp_DecrWrap:  return VK_STENCIL_OP_DECREMENT_AND_WRAP;
 	}
 }
 
-VkBlendOp vk_blend_op(Gfx_BlendOp op) {
+VkBlendOp vk_blend_op(GFX_BlendOp op) {
 	switch(op) {
 		InvalidDefaultCase;
-		case Gfx_BlendOp_Add:             return VK_BLEND_OP_ADD;
-		case Gfx_BlendOp_Subtract:        return VK_BLEND_OP_SUBTRACT;
-		case Gfx_BlendOp_ReverseSubtract: return VK_BLEND_OP_REVERSE_SUBTRACT;
-		case Gfx_BlendOp_Min:             return VK_BLEND_OP_MIN;
-		case Gfx_BlendOp_Max:             return VK_BLEND_OP_MAX;
+		case GFX_BlendOp_Add:             return VK_BLEND_OP_ADD;
+		case GFX_BlendOp_Subtract:        return VK_BLEND_OP_SUBTRACT;
+		case GFX_BlendOp_ReverseSubtract: return VK_BLEND_OP_REVERSE_SUBTRACT;
+		case GFX_BlendOp_Min:             return VK_BLEND_OP_MIN;
+		case GFX_BlendOp_Max:             return VK_BLEND_OP_MAX;
 	}
 }
 
-VkBlendFactor vk_blend_factor(Gfx_BlendFactor f) {
+VkBlendFactor vk_blend_factor(GFX_BlendFactor f) {
 	switch(f) {
 		InvalidDefaultCase;
-		case Gfx_BlendFactor_Zero:               return VK_BLEND_FACTOR_ZERO;
-		case Gfx_BlendFactor_One:                return VK_BLEND_FACTOR_ONE;
-		case Gfx_BlendFactor_SrcColor:           return VK_BLEND_FACTOR_SRC_COLOR;
-		case Gfx_BlendFactor_OneMinusSrcColor:   return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
-		case Gfx_BlendFactor_SrcAlpha:           return VK_BLEND_FACTOR_SRC_ALPHA;
-		case Gfx_BlendFactor_OneMinusSrcAlpha:   return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-		case Gfx_BlendFactor_DstAlpha:           return VK_BLEND_FACTOR_DST_ALPHA;
-		case Gfx_BlendFactor_OneMinusDstAlpha:   return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
-		case Gfx_BlendFactor_SrcAlphaSaturated:  return VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
-		case Gfx_BlendFactor_BlendColor:         return VK_BLEND_FACTOR_CONSTANT_COLOR;
-		case Gfx_BlendFactor_OneMinusBlendColor: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR;
-		case Gfx_BlendFactor_BlendAlpha:         return VK_BLEND_FACTOR_CONSTANT_ALPHA;
-		case Gfx_BlendFactor_OneMinusBlendAlpha: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
-		case Gfx_BlendFactor_Src1Color:          return VK_BLEND_FACTOR_SRC1_COLOR;
-		case Gfx_BlendFactor_OneMinusSrc1Color:  return VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR;
-		case Gfx_BlendFactor_Src1Alpha:          return VK_BLEND_FACTOR_SRC1_ALPHA;
-		case Gfx_BlendFactor_OneMinusSrc1Alpha:  return VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA;
+		case GFX_BlendFactor_Zero:               return VK_BLEND_FACTOR_ZERO;
+		case GFX_BlendFactor_One:                return VK_BLEND_FACTOR_ONE;
+		case GFX_BlendFactor_SrcColor:           return VK_BLEND_FACTOR_SRC_COLOR;
+		case GFX_BlendFactor_OneMinusSrcColor:   return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+		case GFX_BlendFactor_SrcAlpha:           return VK_BLEND_FACTOR_SRC_ALPHA;
+		case GFX_BlendFactor_OneMinusSrcAlpha:   return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+		case GFX_BlendFactor_DstAlpha:           return VK_BLEND_FACTOR_DST_ALPHA;
+		case GFX_BlendFactor_OneMinusDstAlpha:   return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+		case GFX_BlendFactor_SrcAlphaSaturated:  return VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
+		case GFX_BlendFactor_BlendColor:         return VK_BLEND_FACTOR_CONSTANT_COLOR;
+		case GFX_BlendFactor_OneMinusBlendColor: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR;
+		case GFX_BlendFactor_BlendAlpha:         return VK_BLEND_FACTOR_CONSTANT_ALPHA;
+		case GFX_BlendFactor_OneMinusBlendAlpha: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
+		case GFX_BlendFactor_Src1Color:          return VK_BLEND_FACTOR_SRC1_COLOR;
+		case GFX_BlendFactor_OneMinusSrc1Color:  return VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR;
+		case GFX_BlendFactor_Src1Alpha:          return VK_BLEND_FACTOR_SRC1_ALPHA;
+		case GFX_BlendFactor_OneMinusSrc1Alpha:  return VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA;
 	}
 }
 
-VkColorComponentFlags vk_color_write_mask(Gfx_ColorMask m) {
+VkColorComponentFlags vk_color_write_mask(GFX_ColorMask m) {
 	u32 res = 0;
-	if(m & Gfx_ColorMask_R) {
+	if(m & GFX_ColorMask_R) {
 		res |= VK_COLOR_COMPONENT_R_BIT;
 	}
-	if(m & Gfx_ColorMask_G) {
+	if(m & GFX_ColorMask_G) {
 		res |= VK_COLOR_COMPONENT_G_BIT;
 	}
-	if(m & Gfx_ColorMask_B) {
+	if(m & GFX_ColorMask_B) {
 		res |= VK_COLOR_COMPONENT_B_BIT;
 	}
-	if(m & Gfx_ColorMask_A) {
+	if(m & GFX_ColorMask_A) {
 		res |= VK_COLOR_COMPONENT_A_BIT;
 	}
 	return res;
 }
 
-VkAttachmentLoadOp vk_load_op(Gfx_LoadOp a) {
+VkAttachmentLoadOp vk_load_op(GFX_LoadOp a) {
 	switch(a) {
 		default:                  return VK_ATTACHMENT_LOAD_OP_LOAD;
-		case Gfx_LoadOp_Clear:    return VK_ATTACHMENT_LOAD_OP_CLEAR;
-		case Gfx_LoadOp_DontCare: return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+		case GFX_LoadOp_Clear:    return VK_ATTACHMENT_LOAD_OP_CLEAR;
+		case GFX_LoadOp_DontCare: return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 	}
 }
 
-VkAttachmentStoreOp vk_store_op(Gfx_StoreOp a) {
+VkAttachmentStoreOp vk_store_op(GFX_StoreOp a) {
 	switch(a) {
 		default:                return VK_ATTACHMENT_STORE_OP_DONT_CARE;
-		case Gfx_StoreOp_Store: return VK_ATTACHMENT_STORE_OP_STORE;
+		case GFX_StoreOp_Store: return VK_ATTACHMENT_STORE_OP_STORE;
 	}
 }
 
-VkImageViewType vk_image_view_type(Gfx_ImageType t) {
+VkImageViewType vk_image_view_type(GFX_ImageType t) {
 	switch(t) {
 		InvalidDefaultCase;
-		case Gfx_ImageType_2D:    return VK_IMAGE_VIEW_TYPE_2D;
-		case Gfx_ImageType_Cube:  return VK_IMAGE_VIEW_TYPE_CUBE;
-		case Gfx_ImageType_3D:    return VK_IMAGE_VIEW_TYPE_3D;
-		case Gfx_ImageType_Array: return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+		case GFX_ImageType_2D:    return VK_IMAGE_VIEW_TYPE_2D;
+		case GFX_ImageType_Cube:  return VK_IMAGE_VIEW_TYPE_CUBE;
+		case GFX_ImageType_3D:    return VK_IMAGE_VIEW_TYPE_3D;
+		case GFX_ImageType_Array: return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
 	}
 }
 
-VkFilter vk_sampler_minmag_filter(Gfx_Filter f) {
+VkFilter vk_sampler_minmag_filter(GFX_Filter f) {
 	switch(f) {
 		InvalidDefaultCase;
-		case Gfx_Filter_Nearest: return VK_FILTER_NEAREST;
-		case Gfx_Filter_Linear:  return VK_FILTER_LINEAR;
+		case GFX_Filter_Nearest: return VK_FILTER_NEAREST;
+		case GFX_Filter_Linear:  return VK_FILTER_LINEAR;
 	}
 }
 
-VkSamplerMipmapMode vk_sampler_mipmap_mode(Gfx_Filter f) {
+VkSamplerMipmapMode vk_sampler_mipmap_mode(GFX_Filter f) {
 	switch(f) {
 		InvalidDefaultCase;
-		case Gfx_Filter_Nearest: return VK_SAMPLER_MIPMAP_MODE_NEAREST;
-		case Gfx_Filter_Linear:  return VK_SAMPLER_MIPMAP_MODE_LINEAR;
+		case GFX_Filter_Nearest: return VK_SAMPLER_MIPMAP_MODE_NEAREST;
+		case GFX_Filter_Linear:  return VK_SAMPLER_MIPMAP_MODE_LINEAR;
 	}
 }
 
-VkSamplerAddressMode vk_sampler_address_mode(Gfx_Wrap f) {
+VkSamplerAddressMode vk_sampler_address_mode(GFX_Wrap f) {
 	switch(f) {
 		InvalidDefaultCase;
-		case Gfx_Wrap_Repeat:         return VK_SAMPLER_ADDRESS_MODE_REPEAT;
-		case Gfx_Wrap_CalmpToEdge:    return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-		case Gfx_Wrap_CalmpToBorder:  return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
-		case Gfx_Wrap_MirroredRepeat: return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+		case GFX_Wrap_Repeat:         return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+		case GFX_Wrap_CalmpToEdge:    return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+		case GFX_Wrap_CalmpToBorder:  return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+		case GFX_Wrap_MirroredRepeat: return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
 	}
 }
 
-VkBorderColor vk_sampler_border_color(Gfx_BorderColor c) {
+VkBorderColor vk_sampler_border_color(GFX_BorderColor c) {
 	switch(c) {
 		InvalidDefaultCase;
-		case Gfx_BorderColor_TransparentBlack: return VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
-		case Gfx_BorderColor_OpaqueBlack:      return VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
-		case Gfx_BorderColor_OpaqueWhite:      return VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+		case GFX_BorderColor_TransparentBlack: return VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+		case GFX_BorderColor_OpaqueBlack:      return VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
+		case GFX_BorderColor_OpaqueWhite:      return VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
 	}
 }
 
@@ -505,7 +505,7 @@ u32 vk_find_memory_idx(u32 type_filter, u32 property_flags) {
 	VkPhysicalDeviceMemoryProperties memory_properties = st->gfx.device.memory;
 	u32 idx = -1;
 	Loop(i, memory_properties.memoryTypeCount) {
-		if(bit_has(type_filter, i) && flag_has(memory_properties.memoryTypes[i].propertyFlags, property_flags)) {
+		if(has_bit(type_filter, i) && has_flag(memory_properties.memoryTypes[i].propertyFlags, property_flags)) {
 			idx = i;
 			break;
 		}
@@ -583,7 +583,7 @@ VkShaderModule vk_make_shader(Slice<u8> code) {
 	var& g = st->gfx;
 	VkShaderModuleCreateInfo module_info = {
 		.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-		.codeSize = code.size,
+		.codeSize = code.count,
 		.pCode = (u32*)code.data,
 	};
 	VkShaderModule res;
@@ -591,7 +591,7 @@ VkShaderModule vk_make_shader(Slice<u8> code) {
 	return res;
 }
 
-VkPipeline vk_make_pipeline(Gfx_PipelineDesc desc) {
+VkPipeline vk_make_pipeline(GFX_PipelineDesc desc) {
 	var& g = st->gfx;
 
 	// Dynamic rendering
@@ -601,7 +601,7 @@ VkPipeline vk_make_pipeline(Gfx_PipelineDesc desc) {
 		.colorAttachmentCount = desc.only_depth ? u32(0) : 1,
 		.pColorAttachmentFormats = &color_formats,
 		.depthAttachmentFormat = vk_format(desc.depth_pixel_format),
-		.stencilAttachmentFormat = desc.depth_pixel_format == Gfx_Format_DepthStencil ? vk_format(desc.depth_pixel_format) : VK_FORMAT_UNDEFINED,
+		.stencilAttachmentFormat = desc.depth_pixel_format == GFX_Format_DepthStencil ? vk_format(desc.depth_pixel_format) : VK_FORMAT_UNDEFINED,
 	};
 
 	VkPipelineVertexInputStateCreateInfo vertex_input_state = {
@@ -743,13 +743,13 @@ void vk_instance_init() {
 #if BUILD_DEBUG
 	// Validation layer
 	array_push(required_validation_layer_names, "VK_LAYER_KHRONOS_validation");
-	Debug("Required layers:");
+	log_debug("Required layers:");
 	Loop(i, required_validation_layer_names.count) {
-		Debug(required_validation_layer_names[i]);
+		log_debug(required_validation_layer_names[i]);
 	}
 	u32 available_layer_count = 0;
 	VkLayerProperties* available_layers;
-	{ProfBlock("enum inst props");
+	{ProfScope("enum inst props");
 	VK_CHECK(g.EnumerateInstanceLayerProperties(&available_layer_count, null));
 	available_layers = push_array(scratch, VkLayerProperties, available_layer_count);
 	VK_CHECK(g.EnumerateInstanceLayerProperties(&available_layer_count, available_layers));
@@ -759,7 +759,7 @@ void vk_instance_init() {
 		Loop(j, available_layer_count) {
 			if(str_match(required_validation_layer_names[i], available_layers[j].layerName)) {
 				found = true;
-				Info("Validation layer %s found", String(required_validation_layer_names[i]));
+				log_info("Validation layer %s found", String(required_validation_layer_names[i]));
 				break;
 			}
 		}
@@ -768,13 +768,13 @@ void vk_instance_init() {
 
 	// Extensions
 	array_push(required_extensions, VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
-	Debug("Required extensions:");
+	log_debug("Required extensions:");
 	Loop(i, required_extensions.count) {
-		Debug(required_extensions[i]);
+		log_debug(required_extensions[i]);
 	}
 	u32 extension_count = 0;
 	VkExtensionProperties* props;
-	{ProfBlock("enum inst ext");
+	{ProfScope("enum inst ext");
 	g.EnumerateInstanceExtensionProperties(null, &extension_count, null);
 	props = push_array(scratch, VkExtensionProperties, extension_count);
 	g.EnumerateInstanceExtensionProperties(null, &extension_count, props);
@@ -784,7 +784,7 @@ void vk_instance_init() {
 		Loop(j, extension_count) {
 			if(str_match(required_extensions[i], props[j].extensionName)) {
 				found = true;
-				Info("extension %s found", String(required_extensions[i]));
+				log_info("extension %s found", String(required_extensions[i]));
 				break;
 			}
 		}
@@ -801,10 +801,10 @@ void vk_instance_init() {
 		.ppEnabledExtensionNames = required_extensions.data,
 	};
 	{
-		ProfBlock("init");
+		ProfScope("init");
 		VK_CHECK(g.CreateInstance(&instance_create_info, g.allocator, &g.instance));
 	}
-	Info("Vulkan insance created");
+	log_info("Vulkan insance created");
 
 #if BUILD_DEBUG
 	VkDebugUtilsMessengerCreateInfoEXT debug_create_info = {
@@ -817,11 +817,11 @@ void vk_instance_init() {
 																	VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT,
 		.pfnUserCallback = vk_debug_callback,
 	};
-	PFN_vkCreateDebugUtilsMessengerEXT func = null;
+	PFN_vkCreateDebugUtilsMessengerEXT func = 0;
 	Assign(func, g.GetInstanceProcAddr(g.instance, "vkCreateDebugUtilsMessengerEXT"));
 	AssertMsg(func, "Failed to create debug messenger");
 	VK_CHECK(func(g.instance, &debug_create_info, g.allocator, &g.debug_messenger));
-	Debug("Vulkan debugger created");
+	log_debug("Vulkan debugger created");
 #endif
 }
 
@@ -880,32 +880,32 @@ void vk_device_init() {
 						device.compute_queue_family_idx = i;
 					}
 				}
-				Info("Queue Families: Graphics %i, Compute %i, Transfer %i", device.graphics_queue_family_idx, device.compute_queue_family_idx, device.transfer_queue_family_idx);
+				log_info("Queue Families: Graphics %i, Compute %i, Transfer %i", device.graphics_queue_family_idx, device.compute_queue_family_idx, device.transfer_queue_family_idx);
 			}
 
 			///////////////////////////////////
-			// Gpu Info
-			Info("Available device: '%s'", String(device.properties.deviceName));
+			// Gpu log_info
+			log_info("Available device: '%s'", String(device.properties.deviceName));
 			switch(device.properties.deviceType) {
 				InvalidDefaultCase;
 				case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: {
 					integrated_idx = i;
-					Info("GPU type is Integrated");
+					log_info("GPU type is Integrated");
 				}break;
 				case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: {
 					discrete_available = true;
 					discrete_idx = i;
-					Info("GPU type is Descrete");
+					log_info("GPU type is Descrete");
 				}break;
 			}
-			Info("GPU Driver version: %i.%i.%i", VK_VERSION_MAJOR(device.properties.driverVersion), VK_VERSION_MINOR(device.properties.driverVersion), VK_VERSION_PATCH(device.properties.driverVersion));
-			Info("GPU API version: %i.%i.%i", VK_VERSION_MAJOR(device.properties.apiVersion), VK_VERSION_MINOR(device.properties.apiVersion), VK_VERSION_PATCH(device.properties.apiVersion));
+			log_info("GPU Driver version: %i.%i.%i", VK_VERSION_MAJOR(device.properties.driverVersion), VK_VERSION_MINOR(device.properties.driverVersion), VK_VERSION_PATCH(device.properties.driverVersion));
+			log_info("GPU API version: %i.%i.%i", VK_VERSION_MAJOR(device.properties.apiVersion), VK_VERSION_MINOR(device.properties.apiVersion), VK_VERSION_PATCH(device.properties.apiVersion));
 			Loop(i, device.memory.memoryHeapCount) {
 				f64 mem_size = f64(device.memory.memoryHeaps[i].size) / GB(1);
 				if(device.memory.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
-					Info("Heap %i: GPU: %.2f GiB", i, mem_size);
+					log_info("Heap %i: GPU: %.2f GiB", i, mem_size);
 				else
-					Info("Heap %i: System: %.2f GiB", i, mem_size);
+					log_info("Heap %i: System: %.2f GiB", i, mem_size);
 			}
 
 			///////////////////////////////////
@@ -927,12 +927,12 @@ void vk_device_init() {
 		}
 		if(discrete_available) {
 			g.device = devices[discrete_idx];
-			Info("Discrete GPU was choosen");
+			log_info("Discrete GPU was choosen");
 		} else {
 			g.device = devices[integrated_idx];
-			Info("Integrated GPU was choosen");
+			log_info("Integrated GPU was choosen");
 		}
-		Info("Physical device selected");
+		log_info("Physical device selected");
 	}
 
 	///////////////////////////////////
@@ -1035,7 +1035,7 @@ void vk_device_init() {
 			.ppEnabledExtensionNames = extension_names,
 		};
 		VK_CHECK(g.CreateDevice(g.device.physical_device, &device_create_info, g.allocator, &g.device.logical_device));
-		Info("Logical device created");
+		log_info("Logical device created");
 	}
 }
 
@@ -1105,7 +1105,7 @@ void vk_copy_buffer_to_image(VkCommandBuffer cmd, VK_Image image, u64 src) {
 	var& g = st->gfx;
 	VkBufferImageCopy2 region = {
 		.sType = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2,
-		.bufferOffset = src < Gfx_GpuAddressOff ? src : src - Gfx_GpuAddressOff,
+		.bufferOffset = src < GFX_GpuAddressOff ? src : src - GFX_GpuAddressOff,
 		.bufferRowLength = 0,
 		.bufferImageHeight = 0,
 		.imageSubresource = {
@@ -1118,7 +1118,7 @@ void vk_copy_buffer_to_image(VkCommandBuffer cmd, VK_Image image, u64 src) {
 	};
 	VkCopyBufferToImageInfo2 info = {
 		.sType = VK_STRUCTURE_TYPE_COPY_BUFFER_TO_IMAGE_INFO_2,
-		.srcBuffer = src < Gfx_GpuAddressOff ? g.cpu_buf : g.gpu_buf,
+		.srcBuffer = src < GFX_GpuAddressOff ? g.cpu_buf : g.gpu_buf,
 		.dstImage = image.h,
 		.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 		.regionCount = 1,
@@ -1132,14 +1132,14 @@ void vk_copy_buffer(VkCommandBuffer cmd, u64 dst, u64 src, u64 size) {
 	if(size == 0) return;
 	VkBufferCopy2 copy_region = {
 		.sType = VK_STRUCTURE_TYPE_BUFFER_COPY_2,
-		.srcOffset = src < Gfx_GpuAddressOff ? src : src - Gfx_GpuAddressOff,
-		.dstOffset = dst < Gfx_GpuAddressOff ? dst : dst - Gfx_GpuAddressOff,
+		.srcOffset = src < GFX_GpuAddressOff ? src : src - GFX_GpuAddressOff,
+		.dstOffset = dst < GFX_GpuAddressOff ? dst : dst - GFX_GpuAddressOff,
 		.size = size,
 	};
 	VkCopyBufferInfo2 info = {
 		.sType = VK_STRUCTURE_TYPE_COPY_BUFFER_INFO_2,
-		.srcBuffer = src < Gfx_GpuAddressOff ? g.cpu_buf : g.gpu_buf,
-		.dstBuffer = dst < Gfx_GpuAddressOff ? g.cpu_buf : g.gpu_buf,
+		.srcBuffer = src < GFX_GpuAddressOff ? g.cpu_buf : g.gpu_buf,
+		.dstBuffer = dst < GFX_GpuAddressOff ? g.cpu_buf : g.gpu_buf,
 		.regionCount = 1,
 		.pRegions = &copy_region,
 	};
@@ -1270,23 +1270,23 @@ void vk_make_mipmaps(VkCommandBuffer cmd, VK_Image& image) {
 
 ////////////////////////////////////////////////////////////////////////
 // @Gfx
-u32 gfx_format_bytesize(Gfx_Format fmt) {
+u32 gfx_format_bytesize(GFX_Format fmt) {
 	switch(fmt) {
 		InvalidDefaultCase;
-		case Gfx_Format_R8_UI:
-		case Gfx_Format_R8:
+		case GFX_Format_R8_UI:
+		case GFX_Format_R8:
 			return 1;
-		case Gfx_Format_BGRA8:
-		case Gfx_Format_BGRA8_SRGB:
-		case Gfx_Format_RGBA8:
-		case Gfx_Format_RGBA8_SRGB:
-		// case Gfx_Format_Depth:
-		case Gfx_Format_DepthStencil:
+		case GFX_Format_BGRA8:
+		case GFX_Format_BGRA8_SRGB:
+		case GFX_Format_RGBA8:
+		case GFX_Format_RGBA8_SRGB:
+		// case GFX_Format_Depth:
+		case GFX_Format_DepthStencil:
 			return 4;
 	}
 }
 
-void gfx_pipeline_common_init(VK_Pipeline* pip, Gfx_PipelineDesc desc) {
+void gfx_pipeline_common_init(VK_Pipeline* pip, GFX_PipelineDesc desc) {
 	pip->shader = desc.shader;
 	pip->compute = desc.compute;
 	pip->pixel_format = desc.pixel_format;
@@ -1296,33 +1296,33 @@ void gfx_pipeline_common_init(VK_Pipeline* pip, Gfx_PipelineDesc desc) {
 	pip->only_depth = desc.only_depth;
 }
 
-Gfx_Shader gfx_make_shader(Slice<u8> code) {
+GFX_Shader gfx_make_shader(Slice<u8> code) {
 	Scratch scratch;
 	var& g = st->gfx;
 	VK_Shader shader = {};
 	shader.h = vk_make_shader(code);
-	Gfx_Shader res = pool_push(g.shaders, shader);
+	GFX_Shader res = pool_push(g.shaders, shader);
 	return res;
 }
 
-Gfx_Pipeline gfx_make_pipeline(Gfx_PipelineDesc desc) {
+GFX_Pipeline gfx_make_pipeline(GFX_PipelineDesc desc) {
 	var& g = st->gfx;
-	_DefSet(desc.depth_pixel_format, Gfx_Format_DepthStencil);
-	_DefSet(desc.pixel_format, g.swapchain.format);
+	DefSet(desc.depth_pixel_format, GFX_Format_DepthStencil);
+	DefSet(desc.pixel_format, g.swapchain.format);
 	VK_Pipeline pipeline = {};
 	gfx_pipeline_common_init(&pipeline, desc);
 	pipeline.h = vk_make_pipeline(desc);
-	Gfx_Pipeline res = pool_push(g.pipelines, pipeline);
+	GFX_Pipeline res = pool_push(g.pipelines, pipeline);
 	return res;
 }
 
-Gfx_Image gfx_make_image(Gfx_ImageDesc desc) {
+GFX_Image gfx_make_image(GFX_ImageDesc desc) {
 	Scratch scratch;
 	var& g = st->gfx;
-	_DefSet(desc.type, Gfx_ImageType_2D);
-	_DefSet(desc.slices_count, desc.type == Gfx_ImageType_Cube ? 6 : 1);
-	_DefSet(desc.format, Gfx_Format_RGBA8);
-	_DefSet(desc.samples, 1);
+	DefSet(desc.type, GFX_ImageType_2D);
+	DefSet(desc.slices_count, desc.type == GFX_ImageType_Cube ? 6 : 1);
+	DefSet(desc.format, GFX_Format_RGBA8);
+	DefSet(desc.samples, 1);
 	VK_Image image = {
 		.type = desc.type,
 		.width = desc.width,
@@ -1348,7 +1348,7 @@ Gfx_Image gfx_make_image(Gfx_ImageDesc desc) {
 		.sharingMode = VK_SHARING_MODE_EXCLUSIVE,
 		.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
 	};
-	if(desc.type == Gfx_ImageType_3D) {
+	if(desc.type == GFX_ImageType_3D) {
 		image_info.extent.depth = desc.slices_count;
 		image_info.arrayLayers = 1;
 	} else {
@@ -1369,31 +1369,31 @@ Gfx_Image gfx_make_image(Gfx_ImageDesc desc) {
 	VK_CHECK(g.AllocateMemory(vkdevice, &alloc_info, g.allocator, &image.memory));
 
 	MemFormatSize s = mem_format_size(requirements.size);
-	Info("image created: %f %s", s.size, s.format);
+	log_info("image created: %f %s", s.size, s.format);
 	VK_CHECK(g.BindImageMemory(vkdevice, image.h, image.memory, 0));
-	Gfx_Image res = pool_push(g.images, image);
+	GFX_Image res = pool_push(g.images, image);
 	return res;
 }
 
-Gfx_View gfx_make_view(Gfx_ViewDesc desc) {
+GFX_View gfx_make_view(GFX_ViewDesc desc) {
 	var& g = st->gfx;
 	VK_Image img = pool_get(g.images, desc.image);
 	VK_View view = {
 		.img = desc.image,
 		.mip_level = desc.mip_level,
-		.mip_level_count = _Def(desc.mip_level_count, img.mip_count - desc.mip_level),
+		.mip_level_count = Def(desc.mip_level_count, img.mip_count - desc.mip_level),
 		.slice = desc.slice,
 	};
 	switch(img.type) {
 		InvalidDefaultCase;
-		case Gfx_ImageType_2D:    view.slice_count = 1; break;
-		case Gfx_ImageType_Cube:  view.slice_count = 6; break;
-		case Gfx_ImageType_3D:    view.slice_count = 1; break;
-		case Gfx_ImageType_Array: view.slice_count = _Def(desc.slice_count, img.count - view.slice); break;
+		case GFX_ImageType_2D:    view.slice_count = 1; break;
+		case GFX_ImageType_Cube:  view.slice_count = 6; break;
+		case GFX_ImageType_3D:    view.slice_count = 1; break;
+		case GFX_ImageType_Array: view.slice_count = Def(desc.slice_count, img.count - view.slice); break;
 	}
 
 	u32 aspect = VK_IMAGE_ASPECT_COLOR_BIT;
-	if(img.format == Gfx_Format_DepthStencil) aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+	if(img.format == GFX_Format_DepthStencil) aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
 	if(desc.stencil) aspect = VK_IMAGE_ASPECT_STENCIL_BIT;
 	VkImageViewCreateInfo view_info = {
 		.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
@@ -1410,8 +1410,8 @@ Gfx_View gfx_make_view(Gfx_ViewDesc desc) {
 	};
 	VK_CHECK(g.CreateImageView(vkdevice, &view_info, g.allocator, &view.h));
 
-	Gfx_View res = {};
-	if(img.type == Gfx_ImageType_Cube) res = pool_push(g.cubemap_views, view);
+	GFX_View res = {};
+	if(img.type == GFX_ImageType_Cube) res = pool_push(g.cubemap_views, view);
 	else res = pool_push(g.views, view);
 	VkDescriptorImageInfo descriptor_image_info = {
 		.imageView = view.h,
@@ -1420,7 +1420,7 @@ Gfx_View gfx_make_view(Gfx_ViewDesc desc) {
 	VkWriteDescriptorSet texture_descriptor = {
 		.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
 		.dstSet = g.descriptor_set,
-		.dstBinding = (img.type == Gfx_ImageType_2D || img.type == Gfx_ImageType_Array) ? Bindings::Textures : Bindings::CubeTextures,
+		.dstBinding = (img.type == GFX_ImageType_2D || img.type == GFX_ImageType_Array) ? Bindings::Textures : Bindings::CubeTextures,
 		.dstArrayElement = res.idx,
 		.descriptorCount = 1,
 		.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
@@ -1431,18 +1431,18 @@ Gfx_View gfx_make_view(Gfx_ViewDesc desc) {
 	return res;
 }
 
-Gfx_Sampler gfx_make_sampler(Gfx_SamplerDesc desc) {
+GFX_Sampler gfx_make_sampler(GFX_SamplerDesc desc) {
 	var& g = st->gfx;
-	_DefSet(desc.min_filter, Gfx_Filter_Nearest);
-	_DefSet(desc.mag_filter, Gfx_Filter_Nearest);
-	_DefSet(desc.mipmap_filter, Gfx_Filter_Nearest);
-	_DefSet(desc.wrap_u, Gfx_Wrap_Repeat);
-	_DefSet(desc.wrap_v, Gfx_Wrap_Repeat);
-	_DefSet(desc.wrap_w, Gfx_Wrap_Repeat);
-	_DefSet(desc.max_lod, VK_LOD_CLAMP_NONE);
-	_DefSet(desc.border_color, Gfx_BorderColor_OpaqueBlack);
-	_DefSet(desc.compare, Gfx_CompareOp_Never);
-	_DefSet(desc.max_anisotropy, 1);
+	DefSet(desc.min_filter, GFX_Filter_Nearest);
+	DefSet(desc.mag_filter, GFX_Filter_Nearest);
+	DefSet(desc.mipmap_filter, GFX_Filter_Nearest);
+	DefSet(desc.wrap_u, GFX_Wrap_Repeat);
+	DefSet(desc.wrap_v, GFX_Wrap_Repeat);
+	DefSet(desc.wrap_w, GFX_Wrap_Repeat);
+	DefSet(desc.max_lod, VK_LOD_CLAMP_NONE);
+	DefSet(desc.border_color, GFX_BorderColor_OpaqueBlack);
+	DefSet(desc.compare, GFX_CompareOp_Never);
+	DefSet(desc.max_anisotropy, 1);
 	VK_Sampler sampler = {
 		.min_filter = desc.min_filter,
 		.mag_filter = desc.mag_filter,
@@ -1467,7 +1467,7 @@ Gfx_Sampler gfx_make_sampler(Gfx_SamplerDesc desc) {
 		.mipLodBias = 0.0f,
 		.anisotropyEnable = desc.max_anisotropy > 1 ? true : false,
 		.maxAnisotropy = (f32)desc.max_anisotropy,
-		.compareEnable = desc.compare != Gfx_CompareOp_Never ? true : false,
+		.compareEnable = desc.compare != GFX_CompareOp_Never ? true : false,
 		.compareOp = vk_compare_op(desc.compare),
 		.minLod = desc.min_lod,
 		.maxLod = desc.max_lod,
@@ -1475,7 +1475,7 @@ Gfx_Sampler gfx_make_sampler(Gfx_SamplerDesc desc) {
 	};
 	VK_CHECK(g.CreateSampler(vkdevice, &sampler_info, g.allocator, &sampler.h));
 
-	Gfx_Sampler res = {pool_push(g.samplers, sampler)};
+	GFX_Sampler res = {pool_push(g.samplers, sampler)};
 	VkDescriptorImageInfo descriptor_image_info = {
 		.sampler = sampler.h,
 		.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -1497,7 +1497,7 @@ u64 gfx_make_buffer(u64 size, b32 gpu, u64 align) {
 	var& g = st->gfx;
 	u64 off = 0;
 	if(gpu) {
-		off = offset_push(g.gpu_pos, size, align) + Gfx_GpuAddressOff;
+		off = offset_push(g.gpu_pos, size, align) + GFX_GpuAddressOff;
 		Assert(g.gpu_pos < g.gpu_cap);
 	} else {
 		off = offset_push(g.cpu_pos, size, align);
@@ -1506,10 +1506,10 @@ u64 gfx_make_buffer(u64 size, b32 gpu, u64 align) {
 	return off;
 }
 
-Gfx_PipelineDesc gfx_query_pipeline_desc(Gfx_Pipeline pip) {
+GFX_PipelineDesc gfx_query_pipeline_desc(GFX_Pipeline pip) {
 	var& g = st->gfx;
 	VK_Pipeline pipeline = pool_get(g.pipelines, pip);
-	Gfx_PipelineDesc res = {
+	GFX_PipelineDesc res = {
 		.shader = pipeline.shader,
 		.compute = pipeline.compute,
 		.blend_color = pipeline.blend_color,
@@ -1521,10 +1521,10 @@ Gfx_PipelineDesc gfx_query_pipeline_desc(Gfx_Pipeline pip) {
 	return res;
 }
 
-Gfx_ImageDesc gfx_query_image_desc(Gfx_Image img) {
+GFX_ImageDesc gfx_query_image_desc(GFX_Image img) {
 	var& g = st->gfx;
 	VK_Image image = pool_get(g.images, img);
-	Gfx_ImageDesc res = {
+	GFX_ImageDesc res = {
 		.type = image.type,
 		.width = image.width,
 		.height = image.height,
@@ -1535,7 +1535,7 @@ Gfx_ImageDesc gfx_query_image_desc(Gfx_Image img) {
 	return res;
 }
 
-void gfx_update_shader(Gfx_Shader shd, Slice<u8> code) {
+void gfx_update_shader(GFX_Shader shd, Slice<u8> code) {
 	var& g = st->gfx;
 	VK_Shader& shader = pool_get(g.shaders, shd);
 	gfx_idle();
@@ -1543,7 +1543,7 @@ void gfx_update_shader(Gfx_Shader shd, Slice<u8> code) {
 	shader.h = vk_make_shader(code);
 }
 
-void gfx_update_pipeline(Gfx_Pipeline pip, Gfx_PipelineDesc desc) {
+void gfx_update_pipeline(GFX_Pipeline pip, GFX_PipelineDesc desc) {
 	var& g = st->gfx;
 	VK_Pipeline& pipeline = pool_get(g.pipelines, pip);
 	g.DestroyPipeline(vkdevice, pipeline.h, g.allocator);
@@ -1551,15 +1551,15 @@ void gfx_update_pipeline(Gfx_Pipeline pip, Gfx_PipelineDesc desc) {
 	pipeline.h = vk_make_pipeline(desc);
 }
 
-u64 gfx_upload(Slice<Gfx_UploadOp> ops) {
+u64 gfx_upload(Slice<GFX_UploadOp> ops) {
 	var& g = st->gfx;
 	u64 total = 0;
 	for(var& op : ops) {
 		op.size = 0;
-		for(var s : op.src) op.size += s.size;
+		for(var s : op.src) op.size += s.count;
 		total += op.size;
 	}
-	Assert(total <= Gfx_StageBufferSize);
+	Assert(total <= GFX_StageBufferSize);
 	For {
 		u32 epoch = atomic_load(&g.stage_epoch);
 		os_mutex_lock(g.stage_mutex);
@@ -1569,8 +1569,8 @@ u64 gfx_upload(Slice<Gfx_UploadOp> ops) {
 			for(var& op : ops) {
 				op.stage_off = base + off;
 				for(var s : op.src) {
-					MemCopy(g.stage_ring.base + base + off, s);
-					off += s.size;
+					mem_copy(g.stage_ring.base + base + off, s);
+					off += s.count;
 				}
 				queue_push(g.stage_ops, op);
 			}
@@ -1602,14 +1602,14 @@ void gfx_stage_pump() {
 	}
 	if(queue_full(g.inflight)) return;
 	os_mutex_lock(g.stage_mutex);
-	var ops = push_slice(scratch, Gfx_UploadOp, queue_count(g.stage_ops));
+	var ops = push_slice(scratch, GFX_UploadOp, queue_count(g.stage_ops));
 	for(var& o : ops) o = queue_pop(g.stage_ops);
 	u64 ring_end = g.stage_ring.write;
 	u64 value = ops.count ? g.stage_next_value++ : 0;
 	os_mutex_unlock(g.stage_mutex);
 	if(!ops.count) return;
 
-	var cmd = g.upload_cmds[value % Gfx_FramesInFlight];
+	var cmd = g.upload_cmds[value % GFX_FramesInFlight];
 	vk_begin_cmd(cmd);
 	for(var& op : ops) {
 		if(op.img.idx) {
@@ -1647,7 +1647,7 @@ u64 gfx_completed() {
 	return done;
 }
 
-void gfx_destroy_image(Gfx_Image img) {
+void gfx_destroy_image(GFX_Image img) {
 	var& g = st->gfx;
 	var& vkimg = pool_get(g.images, img);
 	g.DestroyImage(vkdevice, vkimg.h, g.allocator);
@@ -1655,19 +1655,19 @@ void gfx_destroy_image(Gfx_Image img) {
 	pool_remove(g.images, img);
 }
 
-void gfx_destroy_view(Gfx_View view) {
+void gfx_destroy_view(GFX_View view) {
 	var& g = st->gfx;
 	g.DestroyImageView(vkdevice, pool_get(g.views, view).h, g.allocator);
 	pool_remove(g.views, view);
 }
 
-void gfx_destroy_shader(Gfx_Shader shd) {
+void gfx_destroy_shader(GFX_Shader shd) {
 	var& g = st->gfx;
 	g.DestroyShaderModule(vkdevice, pool_get(g.shaders, shd).h, g.allocator);
 	pool_remove(g.shaders, shd);
 }
 
-void gfx_destroy_pipeline(Gfx_Pipeline pip) {
+void gfx_destroy_pipeline(GFX_Pipeline pip) {
 	var& g = st->gfx;
 	VK_Pipeline pipeline = pool_get(g.pipelines, pip);
 	g.DestroyPipeline(vkdevice, pipeline.h, g.allocator);
@@ -1706,14 +1706,14 @@ void gfx_apply_scissor(Rng2 rect) {
 	g.CmdSetScissor(vk_cur_cmd(), 0, 1, &scissor);
 }
 
-void gfx_apply_primitive_type(Gfx_PrimitiveType t)     { st->gfx.CmdSetPrimitiveTopology(vk_cur_cmd(), vk_primitive_topology(t)); }
-void gfx_apply_cull_mode(Gfx_CullMode cm)              { st->gfx.CmdSetCullMode(vk_cur_cmd(), vk_cullmode(cm)); }
-void gfx_apply_face_winding(Gfx_FaceWinding fw)        { st->gfx.CmdSetFrontFace(vk_cur_cmd(), vk_frontface(fw)); }
+void gfx_apply_primitive_type(GFX_PrimitiveType t)     { st->gfx.CmdSetPrimitiveTopology(vk_cur_cmd(), vk_primitive_topology(t)); }
+void gfx_apply_cull_mode(GFX_CullMode cm)              { st->gfx.CmdSetCullMode(vk_cur_cmd(), vk_cullmode(cm)); }
+void gfx_apply_face_winding(GFX_FaceWinding fw)        { st->gfx.CmdSetFrontFace(vk_cur_cmd(), vk_frontface(fw)); }
 void gfx_apply_depth_test(b32 disable)                 { st->gfx.CmdSetDepthTestEnable(vk_cur_cmd(), !disable); }
 void gfx_apply_depth_write(b32 enable)                 { st->gfx.CmdSetDepthWriteEnable(vk_cur_cmd(), enable); }
-void gfx_apply_depth_compare(Gfx_CompareOp op)         { st->gfx.CmdSetDepthCompareOp(vk_cur_cmd(), vk_compare_op(op)); }
+void gfx_apply_depth_compare(GFX_CompareOp op)         { st->gfx.CmdSetDepthCompareOp(vk_cur_cmd(), vk_compare_op(op)); }
 void gfx_apply_color_blend_enable(b32 enable)          { VkBool32 enabled = enable; st->gfx.CmdSetColorBlendEnableEXT(vk_cur_cmd(), 0, 1, &enabled); }
-void gfx_apply_color_blend_equation(Gfx_BlendState bs) {
+void gfx_apply_color_blend_equation(GFX_BlendState bs) {
 	VkColorBlendEquationEXT equation = {
 		.srcColorBlendFactor = vk_blend_factor(bs.src_factor_rgb),
 		.dstColorBlendFactor = vk_blend_factor(bs.dst_factor_rgb),
@@ -1724,7 +1724,7 @@ void gfx_apply_color_blend_equation(Gfx_BlendState bs) {
 	};
 	st->gfx.CmdSetColorBlendEquationEXT(vk_cur_cmd(), 0, 1, &equation);
 };
-void gfx_apply_color_blend_mask(Gfx_BlendState bs) {
+void gfx_apply_color_blend_mask(GFX_BlendState bs) {
 	VkColorComponentFlags write_mask = vk_color_write_mask(bs.write_mask);
 	st->gfx.CmdSetColorWriteMaskEXT(vk_cur_cmd(), 0, 1, &write_mask);
 }
@@ -1741,8 +1741,8 @@ void gfx_apply_alpha_to_coverage(b32 enable) {
 	st->gfx.CmdSetAlphaToCoverageEnableEXT(vk_cur_cmd(), false);
 }
 
-void gfx_push_ctx(Gfx_DrawCtx constants) {
-	st->gfx.CmdPushConstants(vk_cur_cmd(), st->gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Gfx_DrawCtx), &constants);
+void gfx_push_ctx(GFX_DrawCtx constants) {
+	st->gfx.CmdPushConstants(vk_cur_cmd(), st->gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(GFX_DrawCtx), &constants);
 }
 void gfx_draw(u32 base_vert, u32 vert_count, u32 instance_count, u32 base_instance) {
 	st->gfx.CmdDraw(vk_cur_cmd(), vert_count, instance_count, base_vert, base_instance);
@@ -1752,7 +1752,7 @@ void gfx_draw_indirect(Region region, u64 buf, u32 offset, u32 stride) {
 	g.CmdDrawIndirect(vk_cur_cmd(), g.cpu_buf, buf + region.base*stride, region.count, stride);
 }
 
-void gfx_draw_mesh(Gfx_Mesh mesh) {
+void gfx_draw_mesh(GFX_Mesh mesh) {
 	if(mesh.index_count) {
 		gfx_draw(0, mesh.index_count);
 	} else {
@@ -1760,31 +1760,31 @@ void gfx_draw_mesh(Gfx_Mesh mesh) {
 	}
 }
 
-void gfx_begin_pass(Gfx_Pass pass) {
+void gfx_begin_pass(GFX_Pass pass) {
 	var& g = st->gfx;
-	if(pass.color_load == Gfx_LoadOp_Default) {
-		pass.color_load = Gfx_LoadOp_Clear;
+	if(pass.color_load == GFX_LoadOp_Default) {
+		pass.color_load = GFX_LoadOp_Clear;
 		pass.color_clear.v[0] = 0.3f;
 		pass.color_clear.v[1] = 0.3f;
 		pass.color_clear.v[2] = 0.3f;
 		pass.color_clear.v[3] = 1.0f;
 	}
-	if(pass.color_store == Gfx_StoreOp_Default) {
-		pass.color_store = Gfx_StoreOp_Store;
+	if(pass.color_store == GFX_StoreOp_Default) {
+		pass.color_store = GFX_StoreOp_Store;
 	}
-	if(pass.depth_load == Gfx_LoadOp_Default) {
-		pass.depth_load = Gfx_LoadOp_Clear;
+	if(pass.depth_load == GFX_LoadOp_Default) {
+		pass.depth_load = GFX_LoadOp_Clear;
 		pass.depth_clear = 1.0f;
 	}
-	if(pass.depth_store == Gfx_StoreOp_Default) {
-		pass.depth_store = Gfx_StoreOp_DontCare;
+	if(pass.depth_store == GFX_StoreOp_Default) {
+		pass.depth_store = GFX_StoreOp_DontCare;
 	}
-	if(pass.stencil_load == Gfx_LoadOp_Default) {
-		pass.stencil_load = Gfx_LoadOp_Clear;
+	if(pass.stencil_load == GFX_LoadOp_Default) {
+		pass.stencil_load = GFX_LoadOp_Clear;
 		pass.stencil_clear = 1;
 	}
-	if(pass.stencil_store == Gfx_StoreOp_Default) {
-		pass.stencil_store = Gfx_StoreOp_DontCare;
+	if(pass.stencil_store == GFX_StoreOp_Default) {
+		pass.stencil_store = GFX_StoreOp_DontCare;
 	}
 	var cmd = vk_cur_cmd();
 	var b = vk_sync_begin(cmd);
@@ -1792,7 +1792,7 @@ void gfx_begin_pass(Gfx_Pass pass) {
 	if(!g.is_first_pass) {
 		if(g.prev_pass.color.idx || g.prev_pass.resolve.idx || g.prev_pass.depth_stencil.idx) {
 			if(g.prev_pass.color.idx) {
-				if(g.prev_pass.color_store == Gfx_StoreOp_Store) {
+				if(g.prev_pass.color_store == GFX_StoreOp_Store) {
 					var& img = pool_get(g.images, pool_get(g.views, g.prev_pass.color).img);
 					vk_sync_image(b, img, VK_Sync_ShaderRead);
 				}
@@ -1803,7 +1803,7 @@ void gfx_begin_pass(Gfx_Pass pass) {
 			}
 			if(g.prev_pass.depth_stencil.idx) {
 				var& img = pool_get(g.images, pool_get(g.views, g.prev_pass.depth_stencil).img);
-				if(g.prev_pass.depth_store == Gfx_StoreOp_Store) {
+				if(g.prev_pass.depth_store == GFX_StoreOp_Store) {
 					vk_sync_image(b, img, VK_Sync_ShaderRead);
 				}
 			}
@@ -1825,7 +1825,7 @@ void gfx_begin_pass(Gfx_Pass pass) {
 			var& color_view = pool_get(g.views, pass.color);
 			var& color_image = pool_get(g.images, color_view.img);
 			render_info.renderArea.extent = {color_image.width, color_image.height};
-			if(pass.color_load != Gfx_LoadOp_Load) {
+			if(pass.color_load != GFX_LoadOp_Load) {
 				color_image.sync = VK_Sync_Undefined;
 			}
 			vk_sync_image(b, color_image, VK_Sync_ColorAttachment);
@@ -1858,10 +1858,10 @@ void gfx_begin_pass(Gfx_Pass pass) {
 			render_info.pColorAttachments = &color_info;
 		}
 		if(pass.depth_stencil.idx) {
-			Gfx_Image img = pool_get(g.views, pass.depth_stencil).img;
+			GFX_Image img = pool_get(g.views, pass.depth_stencil).img;
 			var& image = pool_get(g.images, img);
 			render_info.renderArea.extent = {image.width, image.height};
-			if((pass.depth_load != Gfx_LoadOp_Load) && (pass.stencil_load != Gfx_LoadOp_Load)) {
+			if((pass.depth_load != GFX_LoadOp_Load) && (pass.stencil_load != GFX_LoadOp_Load)) {
 				image.sync = VK_Sync_Undefined;
 			}
 			vk_sync_image(b, image, VK_Sync_DepthAttachment);
@@ -1919,27 +1919,27 @@ void gfx_end_pass() {
 	g.CmdEndRendering(cmd);
 }
 
-void gfx_bind_pipeline(Gfx_Pipeline pip) {
+void gfx_bind_pipeline(GFX_Pipeline pip) {
 	var& g = st->gfx;
 	g.CmdBindPipeline(vk_cur_cmd(), VK_PIPELINE_BIND_POINT_GRAPHICS, pool_get(g.pipelines, pip).h);
 }
 
-void gfx_make_bind(Gfx_DescriptorDesc desc) {
+void gfx_make_bind(GFX_DescriptorDesc desc) {
 	var& g = st->gfx;
-	_DefSet(desc.count, 1);
-	_DefSet(desc.type, Gfx_BindType_Storage);
+	DefSet(desc.count, 1);
+	DefSet(desc.type, GFX_BindType_Storage);
 	var& writer = g.descriptor_writer;
 	VkDescriptorBindingFlags flags = {};
-	if(desc.type == Gfx_BindType_Image) {
+	if(desc.type == GFX_BindType_Image) {
 		flags = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT;
 	}
 	writer.binding_flags[writer.binds_count] = flags;
 	VkDescriptorType descriptor_type;
 	switch(desc.type) {
 		InvalidDefaultCase;
-		case Gfx_BindType_Storage: descriptor_type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; break;
-		case Gfx_BindType_Image: descriptor_type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; break;
-		case Gfx_BindType_Sampler: descriptor_type = VK_DESCRIPTOR_TYPE_SAMPLER; break;
+		case GFX_BindType_Storage: descriptor_type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; break;
+		case GFX_BindType_Image: descriptor_type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; break;
+		case GFX_BindType_Sampler: descriptor_type = VK_DESCRIPTOR_TYPE_SAMPLER; break;
 	}
 	writer.bindings[writer.binds_count] = {
 		.binding = desc.binding,
@@ -1954,8 +1954,8 @@ void gfx_bind_buffer(u64 buf, u64 size, u32 binding) {
 	var& g = st->gfx;
 	var& writer = g.descriptor_writer;
 	writer.buffers[writer.writes_count] = {
-		.buffer = buf < Gfx_GpuAddressOff ? g.cpu_buf : g.gpu_buf,
-		.offset = buf < Gfx_GpuAddressOff ? buf : buf - Gfx_GpuAddressOff,
+		.buffer = buf < GFX_GpuAddressOff ? g.cpu_buf : g.gpu_buf,
+		.offset = buf < GFX_GpuAddressOff ? buf : buf - GFX_GpuAddressOff,
 		.range = size,
 	};
 	writer.writes[writer.writes_count] = {
@@ -1970,10 +1970,10 @@ void gfx_bind_buffer(u64 buf, u64 size, u32 binding) {
 	writer.writes_count++;
 }
 
-void gfx_make_binding_buffers(Slice<Gfx_BufferDesc> descs) {
+void gfx_make_binding_buffers(Slice<GFX_BufferDesc> descs) {
 	for(var desc : descs) {
 		gfx_make_bind({.binding = desc.binding});
-		u64 buf = gfx_make_buffer(desc.no_double ? desc.size : desc.size * Gfx_FramesInFlight, desc.gpu);
+		u64 buf = gfx_make_buffer(desc.no_double ? desc.size : desc.size * GFX_FramesInFlight, desc.gpu);
 		*desc.out_buf = buf;
 		gfx_bind_buffer(buf, desc.size, desc.binding);
 	}
@@ -2016,7 +2016,7 @@ void gfx_flush_descriptors() {
 	VkPushConstantRange push_constant = {
 		.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
 		.offset = 0,
-		.size = sizeof(Gfx_DrawCtx),
+		.size = sizeof(GFX_DrawCtx),
 	};
 	VkPipelineLayoutCreateInfo pipeline_layout_info = {
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
@@ -2042,7 +2042,7 @@ void gfx_init() {
 #endif
 
 	{
-		ProfBlock("vulkan loader");
+		ProfScope("vulkan loader");
 		vk_loader_load_core();
 		vk_instance_init();
 		vk_loader_load_instance();
@@ -2071,34 +2071,34 @@ void gfx_init() {
 			// if(format.format == VK_FORMAT_B8G8R8A8_SRGB &&
 							format.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
 			{
-				if(format.format == VK_FORMAT_B8G8R8A8_UNORM) g.swapchain.format = Gfx_Format_BGRA8;
-				if(format.format == VK_FORMAT_B8G8R8A8_SRGB) g.swapchain.format = Gfx_Format_BGRA8_SRGB;
+				if(format.format == VK_FORMAT_B8G8R8A8_UNORM) g.swapchain.format = GFX_Format_BGRA8;
+				if(format.format == VK_FORMAT_B8G8R8A8_SRGB) g.swapchain.format = GFX_Format_BGRA8_SRGB;
 				g.swapchain.surface_format = format;
 				break;
 			}
 		}
 		g.swapchain.present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
 		vk_swapchain_create();
-		vk_make_cmd(g.device.cmd_pool, Gfx_FramesInFlight, g.render_cmds);
-		vk_make_cmd(g.device.cmd_pool, Gfx_FramesInFlight, g.upload_cmds);
+		vk_make_cmd(g.device.cmd_pool, GFX_FramesInFlight, g.render_cmds);
+		vk_make_cmd(g.device.cmd_pool, GFX_FramesInFlight, g.upload_cmds);
 		// Query pool
 		VkQueryPoolCreateInfo pool_info = {
 			.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
 			.queryType = VK_QUERY_TYPE_TIMESTAMP,
-			.queryCount = Gfx_MaxTimeStamps,
+			.queryCount = GFX_MaxTimeStamps,
 		};
-		Loop(i, Gfx_FramesInFlight) {
+		Loop(i, GFX_FramesInFlight) {
 			VK_CHECK(g.CreateQueryPool(vkdevice, &pool_info, g.allocator, &g.query_pools[i]));
 		}
 		VkQueryPoolCreateInfo stats_pool_info = {
 			.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
 			.queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS,
-			.queryCount = Gfx_MaxTimeStamps,
+			.queryCount = GFX_MaxTimeStamps,
 			.pipelineStatistics =
 				VK_QUERY_PIPELINE_STATISTIC_INPUT_ASSEMBLY_VERTICES_BIT |
 				VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT,
 		};
-		Loop(i, Gfx_FramesInFlight) {
+		Loop(i, GFX_FramesInFlight) {
 			VK_CHECK(g.CreateQueryPool(vkdevice, &stats_pool_info, g.allocator, &g.stats_query_pools[i]));
 		}
 		g.ns_per_tick = g.device.properties.limits.timestampPeriod;
@@ -2111,7 +2111,7 @@ void gfx_init() {
 			g.CreateSemaphore(vkdevice, &semaphore_create_info, g.allocator, &g.render_complete_semaphores[i]);
 			g.CreateSemaphore(vkdevice, &semaphore_create_info, g.allocator, &g.image_available_semaphores[i]);
 		}
-		Loop(i, Gfx_FramesInFlight) {
+		Loop(i, GFX_FramesInFlight) {
 			VkFenceCreateInfo fence_create_info = {
 				.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
 				.flags = VK_FENCE_CREATE_SIGNALED_BIT,
@@ -2134,10 +2134,10 @@ void gfx_init() {
 
 	{
 		VkDescriptorPoolSize pool_sizes[] = {
-			{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, Gfx_MaxStorageBuffers},
-			{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, Gfx_MaxImages},
-			{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, Gfx_MaxCubeViews},
-			{VK_DESCRIPTOR_TYPE_SAMPLER, Gfx_MaxSamplers},
+			{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, GFX_MaxStorageBuffers},
+			{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, GFX_MaxImages},
+			{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, GFX_MaxCubeViews},
+			{VK_DESCRIPTOR_TYPE_SAMPLER, GFX_MaxSamplers},
 		};
 		VkDescriptorPoolCreateInfo pool_info = {
 			.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
@@ -2151,7 +2151,7 @@ void gfx_init() {
 
 	u32 type_idx[] = {g.device.cpu_type_idx, g.device.gpu_type_idx};
 	VkDeviceMemory* mems[] = {&g.cpu_mem, &g.gpu_mem};
-	u64 sizes[] = {Gfx_CpuMemSize, Gfx_GpuMemSize};
+	u64 sizes[] = {GFX_CpuMemSize, GFX_GpuMemSize};
 	VkBuffer* buffers[] = {&g.cpu_buf, &g.gpu_buf};
 	g.cpu_cap = sizes[0];
 	g.gpu_cap = sizes[1];
@@ -2197,7 +2197,7 @@ void gfx_init() {
 
 		VK_CHECK(g.BindBufferMemory(vkdevice, *buffers[i], *mems[i], 0));
 	}
-	VK_CHECK(g.MapMemory(vkdevice, g.cpu_mem, 0, Gfx_CpuMemSize, 0, (void**)&g.cpu_mapped));
+	VK_CHECK(g.MapMemory(vkdevice, g.cpu_mem, 0, GFX_CpuMemSize, 0, (void**)&g.cpu_mapped));
 
 	// VkBufferDeviceAddressInfoKHR gpu_address_info = {
 	// 	.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO_KHR,
@@ -2209,8 +2209,8 @@ void gfx_init() {
 	// 	.buffer = g.cpu_buf.h,
 	// };
 	// g.cpu_buf_address = g.GetBufferDeviceAddress(vkdevice, &cpu_address_info);
-	g.stage_buffer = gfx_make_buffer(Gfx_StageBufferSize, 0);
-	g.stage_ring = ring_make(g.cpu_mapped + g.stage_buffer, Gfx_StageBufferSize);
+	g.stage_buffer = gfx_make_buffer(GFX_StageBufferSize, 0);
+	g.stage_ring = ring_make(g.cpu_mapped + g.stage_buffer, GFX_StageBufferSize);
 }
 
 void gfx_begin_timestamp(String name) {
@@ -2240,7 +2240,7 @@ void gfx_begin() {
 	var& g = st->gfx;
 	g.is_first_pass = true;
 	{
-		ProfBlock("rendering waiting");
+		ProfScope("rendering waiting");
 		VK_CHECK(g.WaitForFences(vkdevice, 1, &g.in_flight_fences[g.cur_frame], true, U64_MAX));
 		VK_CHECK(g.ResetFences(vkdevice, 1, &g.in_flight_fences[g.cur_frame]));
 	}
@@ -2253,14 +2253,14 @@ void gfx_begin() {
 	if(!prof_st.paused) {
 		u32& query_count = g.inflight_query_count[g.cur_frame];
 		if(query_count) {
-			u64 timestamps[Gfx_MaxTimeStamps] = {};
+			u64 timestamps[GFX_MaxTimeStamps] = {};
 			VK_CHECK(g.GetQueryPoolResults(vkdevice, g.query_pools[g.cur_frame], 0, query_count*2, sizeof(u64)*query_count*2,
 				timestamps, sizeof(u64), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT));
-			Gfx_PipelineStats stats[Gfx_MaxTimeStamps] = {};
-			VK_CHECK(g.GetQueryPoolResults(vkdevice, g.stats_query_pools[g.cur_frame], 0, query_count, sizeof(Gfx_PipelineStats)*query_count,
-				stats, sizeof(Gfx_PipelineStats), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT));
+			GFX_PipelineStats stats[GFX_MaxTimeStamps] = {};
+			VK_CHECK(g.GetQueryPoolResults(vkdevice, g.stats_query_pools[g.cur_frame], 0, query_count, sizeof(GFX_PipelineStats)*query_count,
+				stats, sizeof(GFX_PipelineStats), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT));
 			var& track = prof_st.tracks[Prof_TrackGpu];
-			u32 cur_write = track.events_ranges[(prof_st.cur_frame - 1) % Gfx_ProfHistoryCount].max;
+			u32 cur_write = track.events_ranges[(prof_st.cur_frame - 1) % GFX_Prof_HistoryCount].max;
 			Loop(i, query_count) {
 				u64 start = timestamps[i*2 + 0];
 				u64 end = timestamps[i*2 + 1];
@@ -2276,12 +2276,12 @@ void gfx_begin() {
 					.end_tsc = end_tsc,
 				});
 			}
-			track.events_ranges[prof_st.cur_frame % Gfx_ProfHistoryCount] = {cur_write, track.events.write};
-			queue_release(track.events, rng1u_dim(track.events_ranges[(prof_st.cur_frame - Gfx_ProfHistoryCount) % Gfx_ProfHistoryCount]));
+			track.events_ranges[prof_st.cur_frame % GFX_Prof_HistoryCount] = {cur_write, track.events.write};
+			queue_release(track.events, rng1u_dim(track.events_ranges[(prof_st.cur_frame - GFX_Prof_HistoryCount) % GFX_Prof_HistoryCount]));
 			array_clear(g.inflight_events[g.cur_frame]);
 		}
-		g.CmdResetQueryPool(cmd, g.query_pools[g.cur_frame], 0, Gfx_MaxTimeStamps);
-		g.CmdResetQueryPool(cmd, g.stats_query_pools[g.cur_frame], 0, Gfx_MaxTimeStamps);
+		g.CmdResetQueryPool(cmd, g.query_pools[g.cur_frame], 0, GFX_MaxTimeStamps);
+		g.CmdResetQueryPool(cmd, g.stats_query_pools[g.cur_frame], 0, GFX_MaxTimeStamps);
 		query_count = 0;
 	}
 	VkCalibratedTimestampInfoKHR timestamp_info = {
@@ -2302,7 +2302,7 @@ void gfx_begin() {
 		g.swapchain_resized = true;
 		gfx_idle();
 		vk_swapchain_create();
-		Info("Swapchain recreated x: %i y: %i", win_size.x, win_size.y);
+		log_info("Swapchain recreated x: %i y: %i", win_size.x, win_size.y);
 	}
 
 	GfxBeginBlock("start");
@@ -2310,11 +2310,11 @@ void gfx_begin() {
 	GfxEndBlock();
 	// Next image
 	{
-		ProfBlock("swapchain flip waiting");
-#if GFX_X11 // NOTE: on x11 errors
+		ProfScope("swapchain flip waiting");
+#if BUILD_X11 // NOTE: on x11 errors
 		VkResult res = g.AcquireNextImageKHR(vkdevice, g.swapchain.h, U64_MAX, vk_get_cur_image_available_semaphore(), null, &g.cur_image);
 		if(res != VK_SUCCESS) {
-			// Warn("%s", vk_result_str(res));
+			// log_warn("%s", vk_result_str(res));
 		}
 #else
 		VK_CHECK(g_g.AcquireNextImageKHR(vkdevice, g_g.swapchain.handle, U64_MAX, image_available_semaphore, null, &image_index));
@@ -2356,16 +2356,16 @@ void gfx_end() {
 		.pSwapchains = &g.swapchain.h,
 		.pImageIndices = &g.cur_image,
 	};
-#if GFX_X11 // NOTE: on x11 errors
+#if BUILD_X11 // NOTE: on x11 errors
 	VkResult res = g.QueuePresentKHR(g.device.graphics_queue, &present_info);
 	NoOp(res);
 	if(res != VK_SUCCESS) {
-		// Error("%s", vk_result_str(res));
+		// log_error("%s", vk_result_str(res));
 	}
 #else
 	VK_CHECK(g_g.QueuePresentKHR(g_g.device.graphics_queue, &present_info));
 #endif
-	g.cur_frame = (g.cur_frame + 1) % Gfx_FramesInFlight;
+	g.cur_frame = (g.cur_frame + 1) % GFX_FramesInFlight;
 }
 
 

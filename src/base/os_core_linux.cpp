@@ -73,7 +73,7 @@ OS_LNX_Entity* os_lnx_entity_push(OS_LNX_EntityType type) {
 	OS_LNX_Entity* entity = 0;
 	entity = os_st.entity_free;
 	if(entity) {
-		sll_stack_pop(os_st.entity_free);
+		psll_stack_pop(os_st.entity_free);
 	} else {
 		entity = &os_st.entities[array_push(os_st.entities, {})];
 	}
@@ -82,7 +82,7 @@ OS_LNX_Entity* os_lnx_entity_push(OS_LNX_EntityType type) {
 }
 
 void os_lnx_entity_remove(OS_LNX_Entity* entity) {
-	sll_stack_push(os_st.entity_free, entity);
+	psll_stack_push(os_st.entity_free, entity);
 }
 
 String os_cur_filepath()     { return os_st.binary_filepath; }
@@ -196,7 +196,7 @@ OS_Handle os_file_open(String path, OS_AccessFlags flags) {
 	int fd = open((char*)path_c.str, lnx_flags, 0755);
 	// if(fd == -1) {
 	//   String str = strerror(errno);
-	//   Info("%s", str);
+	//   log_info("%s", str);
 	// }
 	OS_Handle handle = {};
 	if(fd != -1) {
@@ -214,14 +214,14 @@ void os_file_close(OS_Handle file) {
 u64 os_file_read(OS_Handle file, Slice<u8> out_data) {
 	if(file.v == 0) { return 0; }
 	int fd = file.v;
-	u64 read_result = read(fd, out_data.data, out_data.size);
+	u64 read_result = read(fd, out_data.data, out_data.count);
 	return read_result;
 }
 
 u64 os_file_write(OS_Handle file, Slice<u8> data) {
 	if(file.v == 0) { return 0; }
 	int fd = file.v;
-	u64 size_written = write(fd, data.data, data.size);
+	u64 size_written = write(fd, data.data, data.count);
 	return size_written;
 }
 
@@ -593,17 +593,17 @@ void os_mutex_unlock(Mutex& m) {
 }
 
 void os_cond_wait(CondVar& c, Mutex& m) {
-	u32 state = atomic_load_explicit(&c.futex, AtomicRelaxed);
+	u32 state = atomic_load_explicit(&c.futex, ATOMIC_RELAXED);
 	os_mutex_unlock(m);
 	os_futex_wait(c.futex, state);
 	os_mutex_lock(m);
 }
 void os_cond_wake_one(CondVar& c) {
-	atomic_inc_explicit(&c.futex, AtomicRelease);
+	atomic_inc_explicit(&c.futex, ATOMIC_RELEASE);
 	os_futex_wake(c.futex, 1);
 }
 void os_cond_wake_all(CondVar& c) {
-	atomic_inc_explicit(&c.futex, AtomicRelease);
+	atomic_inc_explicit(&c.futex, ATOMIC_RELEASE);
 	os_futex_wake(c.futex, I32_MAX);
 }
 

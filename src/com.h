@@ -10,17 +10,23 @@
 // make wayland backend work
 // obj mouse selection
 // that scene, lighting, cvar, console, double buffering, profiler, serialization
-// remove allocator hierarchy
 // make infinite grid
 // imgui vk backend, handle not loaded & dummy
 // separate load/make cube/texture
+// remove allocator hierarchy
+// make game full control of vulkan
+// write custom blender exporter
 
 #include "shader_header.h"
 
 #define IMGUI_DISABLE_OBSOLETE_FUNCTIONS
 #define IM_VEC2_CLASS_EXTRA                        \
-	constexpr ImVec2(const V2& f) : x(f.x), y(f.y) {} \
+	no_debug ImVec2(V2 f) : x(f.x), y(f.y) {} \
 	operator V2() const { return {x, y}; }
+
+#define IM_STRV_CLASS_EXTRA \
+	no_debug ImStrv(String s) : Begin((const char*)s.str), End((const char*)(s.str+s.size)) {}
+
 #include "../vendor/imgui/imgui.h"
 #include "../vendor/imgui/imgui_impl_vulkan.h"
 
@@ -40,11 +46,6 @@ namespace ImGui {IMGUI_API const char*   GetKeyChordName(ImGuiKeyChord key_chord
 #define ImGuiPushID(id) 												DeferLoop(ImGui::PushID(id), ImGui::PopID())
 #define ImGuiPushFont(font, size) 		DeferLoop(ImGui::PushFont(font, size), ImGui::PopFont())
 #define ImGuiPushClipRect(rect)   		DeferLoop(ImGui::PushClipRect(rect.min, rect.max, true), ImGui::PopClipRect())
-struct _ImGuiPushClipRect {
-	_ImGuiPushClipRect(Rng2 rect) {ImGui::PushClipRect(rect.min,rect.max, true);}
-	~_ImGuiPushClipRect() 								{ImGui::PopClipRect();}
-};
-#define ImGuiPushClipRect2(rect) _ImGuiPushClipRect Glue(_Clip, __LINE__)(rect)
 
 MakeId(OpaqueId);
 MakeId(ThingId);
@@ -194,14 +195,14 @@ struct TextureDesc {
 		u8* data;
 		u8* cube[6];
 	};
-	Gfx_Format format;
+	GFX_Format format;
 	b32 is_cube;
 	b32 dummy;
 };
 
 struct Texture {
-	Gfx_Image image;
-	Gfx_View view;
+	GFX_Image image;
+	GFX_View view;
 	b32 is_ready;
 	ImTextureID imgui_id;
 };
@@ -259,13 +260,13 @@ struct DrawCall {
 };
 
 struct DrawBatch {
-	Gfx_PipelineState state;
+	GFX_PipelineState state;
 	VArray<DrawCall> draws;
 };
 
 struct ShaderModuleWithPipelines {
-	Gfx_Shader shd;
-	Array<Gfx_Pipeline, 4> pipelines;
+	GFX_Shader shd;
+	Array<GFX_Pipeline, 4> pipelines;
 };
 
 // typedef u32 AttachUsage;
@@ -277,15 +278,15 @@ struct ShaderModuleWithPipelines {
 // };
 
 // struct AttachmentDesc {
-// 	Gfx_Format fmt;
+// 	GFX_Format fmt;
 // 	u32 samples;
 // 	// AttachUsage usage;
 // };
 
 struct Attachment {
-	Gfx_Image image;
-	Gfx_View view;
-	Gfx_View sampled;
+	GFX_Image image;
+	GFX_View view;
+	GFX_View sampled;
 };
 
 struct RenderTargetDesc {
@@ -306,11 +307,11 @@ struct RenderTarget {
 
 struct RenderPassDesc {
 	RenderTarget* target;
-	Gfx_LoadOp color_load;
-	Gfx_StoreOp color_store;
+	GFX_LoadOp color_load;
+	GFX_StoreOp color_store;
 	V4 color_clear;
-	Gfx_LoadOp depth_load;
-	Gfx_StoreOp depth_store;
+	GFX_LoadOp depth_load;
+	GFX_StoreOp depth_store;
 	f32 depth_clear;
 	b32 only_depth;
 };
@@ -324,7 +325,7 @@ enum PendingType {
 // 	PendingType type;
 // 	TextureId texture_id;
 // 	MeshId mesh_id;
-// 	Gfx_Mesh mesh;
+// 	GFX_Mesh mesh;
 // 	Texture texture;
 // 	u64 counter;
 // };
@@ -335,7 +336,7 @@ struct Pending {
 	MeshId mesh_id;
 	TextureId texture_id;
 	Texture texture;
-	Gfx_Mesh mesh;
+	GFX_Mesh mesh;
 };
 
 // struct TryStage {
@@ -411,6 +412,7 @@ enum FontEnum {
 enum WindowOp {
 	WindowOp_Game,
 	WindowOp_Profiler,
+	WindowOp_Memory,
 };
 
 struct WindowDef {
@@ -541,20 +543,15 @@ enum {
 	ThingFlag_3,
 };
 
-struct ThingList {
-	ThingId first;
-	ThingId last;
-};
-
 #define FIELD
 #define UI_FIELD
 #define PUSH_FIELD
 Introspect struct Thing {
-	ThingId parent;
-	ThingId next;
-	ThingId prev;
-	ThingId first;
-	ThingId last;
+	u32 parent;
+	u32 next;
+	u32 prev;
+	u32 first;
+	u32 last;
 	String name;
 	EntityFlags flags;
 	ThingFlags tflags;
@@ -643,7 +640,6 @@ struct Shader {
 struct GlobalState {
 	Arena arena;
 	Arena frame_arena;
-	Alloc gpa;
 	b32 hotreload;
 	M4x4 view;
 	M4x4 proj;
@@ -654,7 +650,7 @@ struct GlobalState {
 	V4 ambient_color;
 	u32 fps;
 	
-	Gfx_State gfx;
+	GFX_State gfx;
 
 	String asset_dir;
 	String shader_dir;
@@ -701,8 +697,8 @@ struct GlobalState {
 		b32 fps;
 	} cam;
 	b32 game_input;
-	BitArray<256> prev_input;
-	BitArray<256> cur_input;
+	u64 prev_input[(256+63)/64];
+	u64 cur_input[(256+63)/64];
 
 	u32 things_count;
 	PoolGen<Thing, MaxThings, ThingId> things;
@@ -719,9 +715,9 @@ struct GlobalState {
 	f32 scale;
 	f32 old_scale;
 	
-	Map<ShaderModuleWithPipelines, Gfx_MaxShaders> shader_to_module;
+	Map<ShaderModuleWithPipelines, GFX_MaxShaders> shader_to_module;
 	Array<Material, MaxMaterials> materials;
-	Array<Gfx_PipelineState, 8> pip_states;
+	Array<GFX_PipelineState, 8> pip_states;
 	Array<VArray<DrawCall>, 8> draws;
 	Array<Bone, MaxBones> bones;
 	Array<M4x4, MaxSkinMatrices> inv_matrices;
@@ -731,17 +727,17 @@ struct GlobalState {
 	Animation anim;
 	Model model;
 
-	Array<Gfx_Mesh, MaxMeshes> meshes;
+	Array<GFX_Mesh, MaxMeshes> meshes;
 	Array<Texture, MaxTextures> textures;
 	Array<Font, MaxFonts> fonts;
 
-	Gfx_Pipeline z_pass_pip;
-	Gfx_Pipeline uber_pip;
-	Gfx_Pipeline ui_rect_pip;
-	Gfx_Pipeline cur_pip;
-	Gfx_Pipeline prev_pip;
-	Gfx_PipelineState prev_pip_state;
-	Gfx_Sampler sampler;
+	GFX_Pipeline z_pass_pip;
+	GFX_Pipeline uber_pip;
+	GFX_Pipeline ui_rect_pip;
+	GFX_Pipeline cur_pip;
+	GFX_Pipeline prev_pip;
+	GFX_PipelineState prev_pip_state;
+	GFX_Sampler sampler;
 
 	RenderTarget world_rt;
 
@@ -777,7 +773,7 @@ forward_var GlobalState* st;
 
 u64 r_push_buffer(R_Buffer& buf, u64 size);
 
-Attachment make_attachment(V2u size, Gfx_Format fmt, u32 samples, b32 sampled);
+Attachment make_attachment(V2u size, GFX_Format fmt, u32 samples, b32 sampled);
 void destroy_attachment(Attachment& attachment);
 RenderTarget make_render_target(RenderTargetDesc desc);
 void destroy_render_target(RenderTarget rt);
@@ -792,7 +788,7 @@ TextureId make_texture_idle(TextureDesc desc);
 MeshId make_mesh(MeshDesc desc);
 MeshId try_make_mesh(MeshDesc desc);
 MaterialId make_material(Material mat);
-Gfx_Pipeline make_pipeline(String name, Gfx_PipelineDesc desc);
+GFX_Pipeline make_pipeline(String name, GFX_PipelineDesc desc);
 FontId make_font(FontDesc desc);
 FontId make_font_idle(FontDesc desc);
 
@@ -804,12 +800,12 @@ void update_mesh(MeshId mesh, MeshDesc desc);
 void reload_shader(String name);
 void shaders_compile(Allocator arena);
 void shaders_compile_join();
-void default_pip_state(Gfx_PipelineState* s);
-void apply_pip_state_raw(Gfx_PipelineState s);
-void apply_pip_state(Gfx_PipelineState s);
+void default_pip_state(GFX_PipelineState* s);
+void apply_pip_state_raw(GFX_PipelineState s);
+void apply_pip_state(GFX_PipelineState s);
 
 void r_init();
-void drawcall_set_mesh(GpuDrawCall& draw, Gfx_Mesh mesh);
+void drawcall_set_mesh(GpuDrawCall& draw, GFX_Mesh mesh);
 void r_end();
 
 void draw_mesh(MeshId mesh, MaterialId mat, V3 pos, u32 flags = 0);
@@ -835,11 +831,6 @@ void imgui_image(TextureId id, V2 pos);
 void imgui_draw_rect(ImDrawList* draw, Rng2 rect, u32 col, f32 rounding = 0, ImDrawFlags flags = 0, f32 thickness = 1);
 void imgui_draw_rect_filled(ImDrawList* draw, Rng2 rect, u32 col, f32 rounding = 0, ImDrawFlags flags = 0);
 void imgui_draw_rect_filled_multi_color(ImDrawList* draw, Rng2 rect, u32 col_upr_left, u32 col_upr_right, u32 col_bot_right, u32 col_bot_left);
-void imgui_draw_line(ImDrawList* draw, V2 p0, V2 p1, u32 col, f32 thickness = 1);
-void imgui_draw_text(ImDrawList* draw, V2 pos, u32 col, String fmt, ...);
-void imgui_draw_text(ImDrawList* draw, f32 font_size, V2 pos, u32 col, String fmt, ...);
-void imgui_text(String fmt, ...);
-V2 imgui_calc_text_size(String str);
 b32 imgui_color_edit(String label, u32* col, ImGuiColorEditFlags flags = 0);
 u32 fuzzy_score(String q, String s);
 
@@ -911,13 +902,14 @@ void watch_update();
 ThingDesc default_thing_desc();
 MaterialProps default_material_props();
 Thing& get_thing(ThingId id);
-void push_child_thing(ThingId parent, ThingId id);
+void push_child_thing(ThingId parent, ThingId child);
+void remove_child_thing(ThingId id);
 
 String dumb_struct(Allocator arena, Slice<MemberDefinition> members, void* ptr, EntityFlags flags = {});
 void dumb_struct_load(Slice<MemberDefinition> members, void* ptr, Parser* parser);
 
 void init();
-shared_function void com(HotReloadData* data);
+extern "C" void update(HotReloadData* data);
 
 b32 input_key_down(Key key);
 b32 input_key_up(Key key);

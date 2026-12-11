@@ -5,107 +5,61 @@ project(Engine)
 
 # options
 set(binary_dir "${CMAKE_SOURCE_DIR}/bin")
-set(hotreload true)
-set(X11_use true)
-set(Wayland_use false)
-set(sanitize_address true)
-set(dev_build true)
+set(HOTRELOAD true)
+set(X11 true)
+set(ASAN true)
+set(DEV true)
 
 message("binary path: ${binary_dir}")
-message("hotreload: ${hotreload}")
-message("X11_use: ${X11_use}")
-message("sanitizer: ${sanitize_address}")
-message("dev build: ${dev_build}")
+message("hotreload: ${HOTRELOAD}")
+message("X11: ${X11}")
+message("ASAN: ${ASAN}")
+message("dev build: ${DEV}")
 message("Compiler: ${CMAKE_CXX_COMPILER_ID}")
 message("Linker path: ${CMAKE_LINKER}")
 message("Build: ${CMAKE_BUILD_TYPE}")
 
-# binary output
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG "${binary_dir}")
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${binary_dir}")
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${binary_dir}")
-# .lib output
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_DEBUG "${binary_dir}")
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${binary_dir}")
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_RELWITHDEBINFO "${binary_dir}")
-# .dll output
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_DEBUG "${binary_dir}")
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_RELEASE "${binary_dir}")
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_RELWITHDEBINFO "${binary_dir}")
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${binary_dir}") # executable bin
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${binary_dir}") # static  			bin
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${binary_dir}") # dynamic output
 
-# Compiler
+include_directories(src)
+
 add_compile_options(-Wunused-variable -Wuninitialized -Wno-unused-const-variable -Wno-gnu-alignof-expression -Wno-c99-designator -fno-exceptions -fno-rtti -mavx2)
+add_link_options("-fuse-ld=lld" "-rdynamic")
 
-# Sanitizer
-if(sanitize_address)
-	add_compile_definitions(ASAN_ENABLED=1)
+if(ASAN)
+	add_compile_definitions(BUILD_ASAN=1)
+	# add_compile_options(-fsanitize=address)
 	add_link_options(-fsanitize=address)
 endif()
-
-# Linker
-add_link_options("-fuse-ld=lld" "-rdynamic")
 
 # Build
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 	add_compile_definitions(BUILD_DEBUG=1)
 elseif(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
-	add_compile_options(-flto -ffast-math)
+	# add_compile_options(-flto -ffast-math)
 endif()
 
-if(X11_use)
-	add_compile_definitions(GFX_X11=1)
-elseif(Wayland_Use)
-	add_compile_definitions(GFX_WAYLAND=1)
-endif()
-include_directories(src)
-
-set(game_source src/com.cpp)
-set(exe_source src/main.cpp vendor/vendor_impl.cpp)
-set(X11_libs -lxcb -lxcb-xkb -lxcb-keysyms -lxcb-xinput)
-
-if(dev_build)
-	add_compile_definitions(BUILD_DEV=1)
-	set_source_files_properties(
-		vendor/vendor_impl.cpp
-		PROPERTIES
-		COMPILE_OPTIONS "-O0;-g"
-	)
+if(DEV)
+	add_compile_definitions(BUILD_DEV)
 else()
 	add_link_options("-nostdlib++")
 endif()
 
-add_executable(exe)
-
-# Hotreload
-if(hotreload)
-	add_compile_definitions(HOTRELOAD_BUILD=1)
-
-	# Game
-	add_library(game SHARED ${game_source})
-
-	# Exe
-	target_sources(exe PRIVATE ${exe_source})
-	if(UNIX)
-		if(X11_use)
-			target_link_libraries(exe ${X11_libs})
-		endif()
-			target_link_libraries(exe wayland-client.so)
-	endif()
-
-# One Exe
-else()
-	target_sources(exe PRIVATE
-		${game_source}
-		${exe_source}
-	)
-	if(UNIX)
-		if(X11_use)
-			target_link_libraries(exe ${X11_libs})
-		else()
-			target_link_libraries(exe wayland-client.so)
-		endif()
-	elseif (WIN32)
-		set_target_properties(exe PROPERTIES WIN32_EXECUTABLE true)
-	endif()
+add_executable(exe src/main.cpp vendor/vendor_impl.cpp)
+if(HOTRELOAD)
+	add_compile_definitions(BUILD_HOTRELOAD=1 BUILD_X11=1)
+	add_library(game SHARED src/com.cpp)
 endif()
+
+if(X11)
+	target_link_libraries(exe -lxcb -lxcb-xkb -lxcb-keysyms -lxcb-xinput)
+else()
+	target_link_libraries(exe wayland-client.so)
+endif()
+
+	# elseif (WIN32)
+	# 	set_target_properties(exe PROPERTIES WIN32_EXECUTABLE true)
+	# endif()
 

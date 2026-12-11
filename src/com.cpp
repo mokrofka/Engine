@@ -4,7 +4,7 @@
 #include "meta.cpp"
 
 #include "generated.h"
-
+#include <source_location>
 global_var GlobalState* st;
 
 u64 r_push_buffer(R_Buffer& buf, u64 size) {
@@ -13,7 +13,7 @@ u64 r_push_buffer(R_Buffer& buf, u64 size) {
 	return res;
 }
 
-Attachment make_attachment(V2u size, Gfx_Format fmt, u32 samples, b32 sampled) {
+Attachment make_attachment(V2u size, GFX_Format fmt, u32 samples, b32 sampled) {
 	Attachment res = {};
 	res.image = gfx_make_image({
 		.format  = fmt,
@@ -35,7 +35,7 @@ void destroy_attachment(Attachment& a) {
 	}
 }
 RenderTarget make_render_target(RenderTargetDesc desc) {
-	_DefSet(desc.samples, Gfx_DefaultSampleCount);
+	DefSet(desc.samples, GFX_DefaultSampleCount);
 	RenderTarget res = {.desc = desc};
 	if(desc.color) {
 		res.color = make_attachment(res.desc.size, st->gfx.swapchain.format, desc.samples, false);
@@ -44,7 +44,7 @@ RenderTarget make_render_target(RenderTargetDesc desc) {
 		res.resolve = make_attachment(res.desc.size, st->gfx.swapchain.format, 1, false);
 	}
 	if(desc.depth) {
-		res.depth = make_attachment(res.desc.size, Gfx_Format_DepthStencil, desc.samples, false);
+		res.depth = make_attachment(res.desc.size, GFX_Format_DepthStencil, desc.samples, false);
 	}
 	return res;
 }
@@ -64,7 +64,7 @@ void resize_render_target(RenderTarget& rt) {
 	rt = make_render_target(rt.desc);
 }
 void begin_render_pass(RenderPassDesc p) {
-	Gfx_Pass pass = {
+	GFX_Pass pass = {
 		.depth_stencil = p.target->depth.view,
 		.color_load = p.color_load,
 		.color_store = p.color_store,
@@ -100,7 +100,7 @@ TextureDesc load_cubemap(String dir) {
 		"front", "back",
 	};
 	TextureDesc cube = {};
-	LoopArray (i, sides) {
+	Loop(i, ArrayCount(sides)) {
 		String name = strf(scratch, "%s/%s%s", dir, sides[i], S(".png"));
 		TextureDesc tex = load_texture(name);
 		cube.cube[i] = tex.data;
@@ -130,7 +130,7 @@ TextureId make_texture(TextureDesc desc) {
 	ProfFunc;
 	Scratch scratch;
 	var& g = *st;
-	_DefSet(desc.format, Gfx_Format_RGBA8);
+	DefSet(desc.format, GFX_Format_RGBA8);
 	Texture dum = desc.is_cube ? g.textures[g.textures_ids[Texture_DummyCubeMap].idx] : g.textures[g.textures_ids[Texture_Dummy].idx];
 	TextureId res = {array_push(g.textures, dum)};
 	struct Ctx {
@@ -153,16 +153,16 @@ TextureId make_texture(TextureDesc desc) {
 		var data = push_slice(scratch, Slice<u8>, count);
 		Loop(i, count) data[i] = {desc.cube[i], desc.width * desc.height * gfx_format_bytesize(desc.format)};
 		os_mutex_lock(g.texture_mutex);
-		Gfx_Image image = gfx_make_image({
-			.type = desc.is_cube ? Gfx_ImageType_Cube : Gfx_ImageType_2D,
+		GFX_Image image = gfx_make_image({
+			.type = desc.is_cube ? GFX_ImageType_Cube : GFX_ImageType_2D,
 			.width = desc.width,
 			.height = desc.height,
 			.format = desc.format,
 			.mipmaps = true,
 		});
-		Gfx_View view = gfx_make_view({image});
+		GFX_View view = gfx_make_view({image});
 		os_mutex_unlock(g.texture_mutex);
-		Gfx_UploadOp ops[] = {{.img = image, data}};
+		GFX_UploadOp ops[] = {{.img = image, data}};
 		u64 ticket = gfx_upload(slice(ops));
 		LockScope(g.pending_mutex);
 		array_push(g.pending, {
@@ -187,9 +187,9 @@ TextureId make_texture(TextureDesc desc) {
 TextureId make_texture_idle(TextureDesc desc) {
 	Scratch scratch;
 	var& g = *st;
-	_DefSet(desc.format, Gfx_Format_RGBA8);
-	Gfx_ImageDesc img_desc = {
-		.type = desc.is_cube ? Gfx_ImageType_Cube : Gfx_ImageType_2D,
+	DefSet(desc.format, GFX_Format_RGBA8);
+	GFX_ImageDesc img_desc = {
+		.type = desc.is_cube ? GFX_ImageType_Cube : GFX_ImageType_2D,
 		.width = desc.width,
 		.height = desc.height,
 		.format = desc.format,
@@ -202,7 +202,7 @@ TextureId make_texture_idle(TextureDesc desc) {
 	u32 count = desc.is_cube ? 6 : 1;
 	var data = push_slice(scratch, Slice<u8>, count);
 	Loop(i, count) data[i] = {desc.cube[i], desc.width * desc.height * gfx_format_bytesize(desc.format)};
-	Gfx_UploadOp ops[] = {{.img = tex.image, data}};
+	GFX_UploadOp ops[] = {{.img = tex.image, data}};
 	gfx_wait(gfx_upload(slice(ops)));
 	TextureId res = {array_push(g.textures, tex)};
 	return res;
@@ -215,17 +215,17 @@ MeshId make_mesh(MeshDesc desc) {
 	if(desc.name.size) {
 		desc = load_mesh(scratch, desc.name);
 	}
-	u32 vert_dst = r_push_buffer(g.gpu_vertices, slice_size(desc.vertices));
+	u32 vert_dst = r_push_buffer(g.gpu_vertices, slice_bytes(desc.vertices));
 	u32 base_vert = (vert_dst - g.gpu_vertices.buf) / sizeof(Vertex);
 	u32 index_dst	= 0;
 	u32 base_index = 0;
 	if(desc.indices.count) {
-		index_dst = r_push_buffer(g.gpu_indices, slice_size(desc.indices));
+		index_dst = r_push_buffer(g.gpu_indices, slice_bytes(desc.indices));
 		base_index = (index_dst - g.gpu_indices.buf) / sizeof(u32);
 	}
-	Slice<u8> vert[] = {slice_to_bytes(desc.vertices)};
-	Slice<u8> index[] = {slice_to_bytes(desc.indices)};
-	Gfx_UploadOp ops[] = {
+	Slice<u8> vert[] = {bytes_from(desc.vertices)};
+	Slice<u8> index[] = {bytes_from(desc.indices)};
+	GFX_UploadOp ops[] = {
 		{.dst = vert_dst, .src = slice(vert)},
 		{.dst = index_dst, .src = slice(index)}
 	};
@@ -233,7 +233,7 @@ MeshId make_mesh(MeshDesc desc) {
 	LockScope(g.pending_mutex);
 	MeshId res = {};
 	if(desc.dummy) {
-		Gfx_Mesh mesh = {
+		GFX_Mesh mesh = {
 			.base_vert = base_vert,
 			.vert_count = u32(desc.vertices.count),
 			.base_index = base_index,
@@ -268,20 +268,20 @@ MaterialId make_material(Material mat) {
 	return res;
 }
 
-Gfx_Pipeline make_pipeline(String name, Gfx_PipelineDesc desc) {
+GFX_Pipeline make_pipeline(String name, GFX_PipelineDesc desc) {
 	ProfFunc;
 	Scratch scratch;
 	var& g = *st;
 	ShaderModuleWithPipelines* module = map_get_ptr(g.shader_to_module, hash(name));
-	Gfx_Shader shd = {};
+	GFX_Shader shd = {};
 	if(!module) {
 		Slice code = os_file_path_read_all(scratch, strf(scratch, "%s/%s.spv", st->shader_compiled_dir, name));
-		ProfBlock("make shader");
+		ProfScope("make shader");
 		shd = gfx_make_shader(code);
 		module = map_set(g.shader_to_module, hash(name), {.shd = shd});
 	} else shd = module->shd;
 	desc.shader = shd;
-	Gfx_Pipeline pip = gfx_make_pipeline(desc);
+	GFX_Pipeline pip = gfx_make_pipeline(desc);
 	array_push(module->pipelines, pip);
 	return pip;
 }
@@ -315,9 +315,9 @@ FontId make_font(FontDesc desc) {
 		u32 height = round_up(dim, font_height);
 		u8* pixels = push_buffer(scratch, width*height);
 		stbtt_BakeFontBitmap(data.data, 0, font_height, pixels, width, height, 32, 96, characters_info);
-		TextureId texture_id = make_texture({.width = width, .height = height, .data = pixels, .format = Gfx_Format_R8});
+		TextureId texture_id = make_texture({.width = width, .height = height, .data = pixels, .format = GFX_Format_R8});
 		Font font = {.font_height = font_height, .texture = texture_id};
-		LoopArray(i, font.glyphs) {
+		Loop(i, ArrayCount(font.glyphs)) {
 			stbtt_bakedchar bakedchar = characters_info[i];
 			font.glyphs[i] = {
 				.rect.x0 = bakedchar.x0,
@@ -351,9 +351,9 @@ FontId make_font_idle(FontDesc desc) {
 	u32 height = round_up(dim, font_height);
 	u8* pixels = push_buffer(g.arena, width*height);
 	stbtt_BakeFontBitmap(data.data, 0, font_height, pixels, width, height, 32, 96, characters_info);
-	TextureId texture_id = make_texture_idle({.width = width, .height = height, .data = pixels, .format = Gfx_Format_R8});
+	TextureId texture_id = make_texture_idle({.width = width, .height = height, .data = pixels, .format = GFX_Format_R8});
 	Font font = {.font_height = font_height, .texture = texture_id};
-	LoopArray (i, font.glyphs) {
+	Loop(i, ArrayCount(font.glyphs)) {
 		stbtt_bakedchar bakedchar = characters_info[i];
 		font.glyphs[i] = {
 			.rect.x0 = bakedchar.x0,
@@ -386,12 +386,12 @@ void update_mesh(MeshId mesh, MeshDesc desc) {
 void reload_shader(String name) {
 	Scratch scratch;
 	var& g = *st;
-	Info("reload '%s' shader", name);
+	log_info("reload '%s' shader", name);
 	ShaderModuleWithPipelines module; AssertOk(map_get(g.shader_to_module, hash(name), &module));
 	Slice code = os_file_path_read_all(scratch, strf(scratch, "%s/%s.spv", st->shader_compiled_dir, name));
 	gfx_update_shader(module.shd, code);
 	Loop(i, module.pipelines.count) {
-		Gfx_Pipeline pip = module.pipelines[i];
+		GFX_Pipeline pip = module.pipelines[i];
 		gfx_update_pipeline(pip, gfx_query_pipeline_desc(pip));
 	}
 }
@@ -439,7 +439,7 @@ void shaders_compile(Allocator arena) {
 			.lib_modified = lib_modified,
 			.header_modified = header_modified,
 		};
-		os_file_path_write_all(saved_time_stamps, slice_struct_to_bytes(&data));
+		os_file_path_write_all(saved_time_stamps, bytes_from(&data));
 	}
 
 	///////////////////////////////////
@@ -480,9 +480,9 @@ void shaders_compile(Allocator arena) {
 		// String args[] = {S("slangc"), f.file_path, S("-target"), S("spirv"), S("-o"), f.compiled_file_path};
 		g.shaders_compile[i] = {
 			.pid = os_process_make(slice(args)),
-			.name = f.shader_name,
+			.name = str_copy(arena, f.shader_name),
 		};
-		Debug("%s", f.file_path);
+		log_debug("%s", f.file_path);
 	}
 }
 
@@ -498,24 +498,24 @@ void shaders_compile_join() {
 	}
 }
 
-void bind_pipeline(Gfx_Pipeline pip) {
+void bind_pipeline(GFX_Pipeline pip) {
 	var& g = *st;
 	g.cur_pip = pip;
 	gfx_bind_pipeline(pip);
 }
 
-void default_pip_state(Gfx_PipelineState* s) {
-	_DefSet(s->primitive_type, Gfx_PrimitiveType_Triangle);
-	_DefSet(s->cull_mode, Gfx_CullMode_None);
-	_DefSet(s->face_winding, Gfx_FaceWinding_CCW);
-	_DefSet(s->depth.compare, Gfx_CompareOp_Always);
-	_DefSet(s->blend.write_mask, Gfx_ColorMask_RGBA);
-	_DefSet(s->blend.op_rgb, Gfx_BlendOp_Add);
-	_DefSet(s->blend.op_alpha, Gfx_BlendOp_Add);
-	_DefSet(s->sample_count, Gfx_DefaultSampleCount);
+void default_pip_state(GFX_PipelineState* s) {
+	DefSet(s->primitive_type, GFX_PrimitiveType_Triangle);
+	DefSet(s->cull_mode, GFX_CullMode_None);
+	DefSet(s->face_winding, GFX_FaceWinding_CCW);
+	DefSet(s->depth.compare, GFX_CompareOp_Always);
+	DefSet(s->blend.write_mask, GFX_ColorMask_RGBA);
+	DefSet(s->blend.op_rgb, GFX_BlendOp_Add);
+	DefSet(s->blend.op_alpha, GFX_BlendOp_Add);
+	DefSet(s->sample_count, GFX_DefaultSampleCount);
 }
 
-void apply_pip_state_raw(Gfx_PipelineState s) {
+void apply_pip_state_raw(GFX_PipelineState s) {
 	gfx_apply_primitive_type(s.primitive_type);
 	gfx_apply_cull_mode(s.cull_mode);
 	gfx_apply_face_winding(s.face_winding);
@@ -532,7 +532,7 @@ void apply_pip_state_raw(Gfx_PipelineState s) {
 	gfx_apply_alpha_to_coverage(false);
 }
 
-void apply_pip_state(Gfx_PipelineState s) {
+void apply_pip_state(GFX_PipelineState s) {
 	var& g = *st;
 	default_pip_state(&s);
 	if(g.cur_pip.idx != g.prev_pip.idx) {
@@ -562,8 +562,8 @@ void apply_pip_state(Gfx_PipelineState s) {
 			gfx_apply_color_blend_enable(s.blend.enabled);
 		}
 		if(s.blend.enabled) {
-			Gfx_BlendState b = s.blend;
-			Gfx_BlendState pb = prev.blend;
+			GFX_BlendState b = s.blend;
+			GFX_BlendState pb = prev.blend;
 			if(b.src_factor_rgb != pb.src_factor_rgb || b.dst_factor_rgb != pb.dst_factor_rgb || b.op_rgb != pb.op_rgb ||
 						b.src_factor_alpha != pb.src_factor_alpha || b.dst_factor_alpha != pb.dst_factor_alpha || b.op_alpha != pb.op_alpha)
 			{
@@ -590,13 +590,13 @@ void r_init() {
 	///////////////////////////////////
 	// Descriptors
 	{
-		ProfBlock("descriptors");
-		gfx_make_bind({.type = Gfx_BindType_Image, .binding = Bindings::Textures, .count = Gfx_MaxImages});
-		gfx_make_bind({.type = Gfx_BindType_Sampler, .binding = Bindings::Samplers, .count = Gfx_MaxSamplers});
-		gfx_make_bind({.type = Gfx_BindType_Image, .binding = Bindings::CubeTextures, .count = Gfx_MaxCubeViews});
+		ProfScope("descriptors");
+		gfx_make_bind({.type = GFX_BindType_Image, .binding = Bindings::Textures, .count = GFX_MaxImages});
+		gfx_make_bind({.type = GFX_BindType_Sampler, .binding = Bindings::Samplers, .count = GFX_MaxSamplers});
+		gfx_make_bind({.type = GFX_BindType_Image, .binding = Bindings::CubeTextures, .count = GFX_MaxCubeViews});
 		g.gpu_vertices.size = MB(128);
 		g.gpu_indices.size = MB(64);
-		Gfx_BufferDesc buffers[] = {
+		GFX_BufferDesc buffers[] = {
 			{
 				.binding = Bindings::Vertices,
 				.size = g.gpu_vertices.size,
@@ -658,14 +658,14 @@ void r_init() {
 	}
 
 	{
-		ProfBlock("render targers");
+		ProfScope("render targers");
 		g.world_rt = make_render_target({.color = true, .depth = true, .size = os_win_size()});
 	}
 	g.sampler = gfx_make_sampler({});
 
 	// Dummy
 	{
-		ProfBlock("making dummy");
+		ProfScope("making dummy");
 		TextureDesc dum = load_texture("dummy.png");
 		g.textures_ids[Texture_Dummy] = make_texture_idle(dum);
 		TextureDesc cube = {
@@ -685,19 +685,19 @@ void r_init() {
 
 	// Shaders
 	{
-		ProfBlock("Waiting for compiling shaders");
+		ProfScope("Waiting for compiling shaders");
 		shaders_compile_join();
 	}
 	{
-		ProfBlock("load shaders");
+		ProfScope("load shaders");
 		g.uber_pip = make_pipeline("uber", {});
 		g.z_pass_pip = make_pipeline("uber", {.only_vert = true, .only_depth = true});
 		g.ui_rect_pip = make_pipeline("ui_rect", {});
 	}
-	Info("Renderer initialized");
+	log_info("Renderer initialized");
 }
 
-void drawcall_set_mesh(GpuDrawCall& draw, Gfx_Mesh mesh) {
+void drawcall_set_mesh(GpuDrawCall& draw, GFX_Mesh mesh) {
 	if(mesh.index_count) {
 		draw.mesh = {
 			.count = mesh.index_count,
@@ -849,7 +849,7 @@ void r_end() {
 			};
 		}
 		cpu_state.cubemap = texture_descriptor_idx(g.cur_cubemap);
-		MemCopyArray(cpu_skin_matrices, g.skin_matrices.data, g.bones.count);
+		mem_copy_array(cpu_skin_matrices, g.skin_matrices.data, g.bones.count);
 		u32 it = 0;
 		Loop(i, MaxLights) {
 			var light = g.lights.pool.data[i];
@@ -868,7 +868,7 @@ void r_end() {
 	
 	struct {
 		Array<Region, 10> regions;
-		Array<Gfx_PipelineState, 10> states;
+		Array<GFX_PipelineState, 10> states;
 	} pass_story = {};
 	
 	var frustum = frustum_from_viewproj(g.view_proj);
@@ -878,7 +878,7 @@ void r_end() {
 	u32 drawcall_count = 0;
 	{
 		GfxBeginBlock("world");
-		begin_render_pass({&g.world_rt, .depth_store = Gfx_StoreOp_Store, .only_depth = true});
+		begin_render_pass({&g.world_rt, .depth_store = GFX_StoreOp_Store, .only_depth = true});
 		// begin_render_pass({&g.world_rt});
 		{
 			gfx_apply_viewport(rng2_make(V2(), os_win_sizef() * g.scale), true);
@@ -891,7 +891,7 @@ void r_end() {
 				apply_pip_state(pip_state);
 				u32 base = drawcall_count;
 				for(var draw : draws) {
-					Gfx_Mesh mesh = g.meshes[draw.mesh.idx];
+					GFX_Mesh mesh = g.meshes[draw.mesh.idx];
 					if(!frustum_intersects_aabb(frustum, rng3_shift(mesh.aabb, draw.pos))) continue;
 					M4x4 model = m4x4_transform(draw.pos, draw.scale, draw.rot);
 					var& drawcall = cpu_drawcalls[drawcall_count++];
@@ -915,11 +915,11 @@ void r_end() {
 			}
 			gfx_end_pass();
 
-			begin_render_pass({&g.world_rt, .depth_load = Gfx_LoadOp_Load});
+			begin_render_pass({&g.world_rt, .depth_load = GFX_LoadOp_Load});
 			bind_pipeline(g.uber_pip);
 			Loop(i, pass_story.regions.count) {
 				var s = pass_story.states[i];
-				s.depth.compare = Gfx_CompareOp_Equal;
+				s.depth.compare = GFX_CompareOp_Equal;
 				s.depth.write_enabled = false;
 				apply_pip_state(s);
 				gfx_push_ctx({u32(pass_story.regions[i].base)});
@@ -928,19 +928,19 @@ void r_end() {
 
 			// Debug drawing
 			if(g.draw_lines.count) {
-				MemCopyArray(cpu_vertices, g.draw_lines.data, g.draw_lines.count);
+				mem_copy_array(cpu_vertices, g.draw_lines.data, g.draw_lines.count);
 				apply_pip_state({
-					.primitive_type = Gfx_PrimitiveType_Line,
+					.primitive_type = GFX_PrimitiveType_Line,
 					.depth = {
-						.compare = Gfx_CompareOp_LessEqual,
+						.compare = GFX_CompareOp_LessEqual,
 						.write_enabled = true,
 					},
 					.blend = {
 						.enabled = true,
-						.src_factor_rgb = Gfx_BlendFactor_SrcAlpha,
-						.dst_factor_rgb = Gfx_BlendFactor_OneMinusSrcAlpha,
-						.src_factor_alpha = Gfx_BlendFactor_SrcAlpha,
-						.dst_factor_alpha = Gfx_BlendFactor_OneMinusSrcAlpha,
+						.src_factor_rgb = GFX_BlendFactor_SrcAlpha,
+						.dst_factor_rgb = GFX_BlendFactor_OneMinusSrcAlpha,
+						.src_factor_alpha = GFX_BlendFactor_SrcAlpha,
+						.dst_factor_alpha = GFX_BlendFactor_OneMinusSrcAlpha,
 					}
 				});
 				cpu_drawcalls[drawcall_count] = {
@@ -957,7 +957,7 @@ void r_end() {
 			// }
 
 			// Cube map
-			apply_pip_state({.depth = {.compare = Gfx_CompareOp_LessEqual}});
+			apply_pip_state({.depth = {.compare = GFX_CompareOp_LessEqual}});
 			cpu_drawcalls[drawcall_count] = {
 				.type = ShaderType::Cube,
 			};
@@ -987,13 +987,13 @@ void r_end() {
 				}
 				bind_pipeline(g.ui_rect_pip);
 				apply_pip_state({
-					.primitive_type = Gfx_PrimitiveType_TriangleStrip,
+					.primitive_type = GFX_PrimitiveType_TriangleStrip,
 					.blend = {
 						.enabled = true,
-						.src_factor_rgb = Gfx_BlendFactor_SrcAlpha,
-						.dst_factor_rgb = Gfx_BlendFactor_OneMinusSrcAlpha,
-						.src_factor_alpha = Gfx_BlendFactor_SrcAlpha,
-						.dst_factor_alpha = Gfx_BlendFactor_OneMinusSrcAlpha,
+						.src_factor_rgb = GFX_BlendFactor_SrcAlpha,
+						.dst_factor_rgb = GFX_BlendFactor_OneMinusSrcAlpha,
+						.src_factor_alpha = GFX_BlendFactor_SrcAlpha,
+						.dst_factor_alpha = GFX_BlendFactor_OneMinusSrcAlpha,
 					}
 				});
 				gfx_draw(0, 4, g.draw_rects.count);
@@ -1014,7 +1014,7 @@ void r_end() {
 		apply_pip_state({.sample_count = 1});
 		cpu_drawcalls[drawcall_count] = {
 			.type = ShaderType::Screen,
-			.cur_resolve_idx = Gfx_DefaultSampleCount > 1 ?	g.world_rt.resolve.view.idx : g.world_rt.color.view.idx,
+			.cur_resolve_idx = GFX_DefaultSampleCount > 1 ?	g.world_rt.resolve.view.idx : g.world_rt.color.view.idx,
 		};
 		gfx_push_ctx({drawcall_count++});
 		gfx_draw(0, 3);
@@ -1041,7 +1041,7 @@ void draw_mesh(MeshId mesh, MaterialId mat, V3 pos, u32 flags) {
 	DrawCall cmd = {
 		.pos = pos,
 		.scale = v3(1),
-		.rot = quat_identity,
+		.rot = QUAT_IDENTITY,
 		.mesh = mesh,
 		.mat = mat,
 		.type = material.type,
@@ -1056,7 +1056,7 @@ void draw_mesh(MeshId mesh, Shader shader, u32 col, V3 pos) {
 	DrawCall cmd = {
 		.pos = pos,
 		.scale = v3(1),
-		.rot = quat_identity,
+		.rot = QUAT_IDENTITY,
 		.mesh = mesh,
 		.type = shader.type,
 		.color = col,
@@ -1378,9 +1378,9 @@ void imgui_impl_new_frame() {
 			io.AddMouseWheelEvent(event.x, event.y);
 		}break;
 		case OS_EventType_Modifier: {
-			io.AddKeyEvent(ImGuiMod_Shift, flag_has(event.modifier, OS_Modifier_Shift));
-			io.AddKeyEvent(ImGuiMod_Alt, flag_has(event.modifier, OS_Modifier_Alt));
-			io.AddKeyEvent(ImGuiMod_Ctrl, flag_has(event.modifier, OS_Modifier_Ctrl));
+			io.AddKeyEvent(ImGuiMod_Shift, has_flag(event.modifier, OS_Modifier_Shift));
+			io.AddKeyEvent(ImGuiMod_Alt, has_flag(event.modifier, OS_Modifier_Alt));
+			io.AddKeyEvent(ImGuiMod_Ctrl, has_flag(event.modifier, OS_Modifier_Ctrl));
 		}break;
 	}
 	ImGui::NewFrame();
@@ -1419,7 +1419,7 @@ void imgui_init() {
 		.QueueFamily = st->gfx.device.graphics_queue_family_idx,
 		.Queue = st->gfx.device.graphics_queue,
 		.DescriptorPool = descriptor_pool,
-		.MinImageCount = Gfx_FramesInFlight,
+		.MinImageCount = GFX_FramesInFlight,
 		.ImageCount = st->gfx.images_in_flight,
 		.PipelineInfoMain = {
 			.MSAASamples = VK_SAMPLE_COUNT_1_BIT,
@@ -1455,36 +1455,6 @@ void imgui_draw_rect_filled(ImDrawList* draw, Rng2 rect, u32 col, f32 rounding, 
 }
 void imgui_draw_rect_filled_multi_color(ImDrawList* draw, Rng2 rect, u32 col_upr_left, u32 col_upr_right, u32 col_bot_right, u32 col_bot_left) {
 	draw->AddRectFilledMultiColor(rect.min, rect.max, col_upr_left, col_upr_right, col_bot_right, col_bot_left);
-}
-void imgui_draw_line(ImDrawList* draw, V2 p0, V2 p1, u32 col, f32 thickness) {
-	draw->AddLine(p0, p1, col);
-}
-void imgui_draw_text(ImDrawList* draw, V2 pos, u32 col, String fmt, ...) {
-	Scratch scratch;
-	VaList args;
-	va_start(args, fmt);
-	String formateted = strfv(scratch, fmt, args);
-	va_end(args);
-	draw->AddText(pos, col, (char*)formateted.str, (char*)(formateted.str + formateted.size));
-}
-void imgui_draw_text(ImDrawList* draw, f32 font_size, V2 pos, u32 col, String fmt, ...) {
-	Scratch scratch;
-	VaList args;
-	va_start(args, fmt);
-	String formateted = strfv(scratch, fmt, args);
-	va_end(args);
-	draw->AddText(null, font_size, pos, col, (char*)formateted.str, (char*)(formateted.str + formateted.size));
-}
-void imgui_text(String fmt, ...) {
-	Scratch scratch;
-	VaList args;
-	va_start(args, fmt);
-	String formateted = strfv(scratch, fmt, args);
-	va_end(args);
-	ImGui::TextUnformatted((char*)formateted.str, (char*)(formateted.str + formateted.size));
-}
-V2 imgui_calc_text_size(String str) {
-	return ImGui::CalcTextSize((char*)str.str, (char*)str.str+str.size);
 }
 b32 imgui_color_edit(String label, u32* col, ImGuiColorEditFlags flags) {
 	V4 rgba = rgba_from_u32(*col);
@@ -1610,11 +1580,11 @@ void test_arena_alloc() {
 	Array<u32, TEST_SAMPLES> values = {};
 	Loop(i, TEST_SAMPLES) {
 		u32 size = rand_u32(8, KB(1));
-		u64 align = ArrayRand(test_alignments);
+		u64 align = rand_choice(slice(test_alignments));
 		arr[i] = push_buffer(arena, size, align);
 		sizes[i] = size;
 		values[i] = rand_u32(0, 255);
-		MemSet(arr[i], values[i], size);
+		mem_set(arr[i], values[i], size);
 	}
 	Loop(i, TEST_SAMPLES) {
 		u8* buf = arr[i];
@@ -1627,10 +1597,10 @@ void test_arena_alloc() {
 	arena_destroy(arena);
 }
 
-void test_alloc() {
+void test_pow2_alloc() {
 	Scratch scratch;
-	Alloc alloc = alloc_make(scratch);
-	defer{alloc_destroy(alloc);};
+	Pow2Alloc alloc = pow2_alloc_make();
+	defer{pow2_alloc_destroy(alloc);};
 	struct AllocCtx {
 		u8* data;
 		u64 size;
@@ -1639,9 +1609,9 @@ void test_alloc() {
 
 	Loop(i, TEST_SAMPLES) {
 		u64 size = rand_u32(8, KB(1));
-		u64 align = ArrayRand(test_alignments);
+		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, {mem_alloc(alloc, size, align), size});
-		MemZero(arr[i].data, size);
+		mem_zero(arr[i].data, size);
 	}
 	Array<u32, TEST_SAMPLES> indices = {};
 	Loop(i, TEST_SAMPLES) array_push(indices, (u32)i);
@@ -1653,9 +1623,9 @@ void test_alloc() {
 	array_clear(arr);
 	Loop(i, TEST_SAMPLES) {
 		u64 size = rand_u32(8, KB(1));
-		u64 align = ArrayRand(test_alignments);
+		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, {mem_alloc(alloc, size, align), size});
-		MemZero(arr[i].data, size);
+		mem_zero(arr[i].data, size);
 	}
 	array_clear(indices);
 	Loop(i, TEST_SAMPLES) array_push(indices, (u32)i);
@@ -1667,13 +1637,13 @@ void test_alloc() {
 
 void test_tlsf_oob_alloc() {
 	Scratch scratch;
-	var nodes = push_slice(scratch, TlsfNodeOOB, KB(1));
-	var alloc = tlsf_oob_make(MB(1), nodes.data, KB(1));
-	Array<TlsfAllocOOB, TEST_SAMPLES> arr = {};
+	var nodes = push_slice(scratch, TlsfOOBNode, KB(1));
+	var alloc = tlsf_oob_make(MB(1), nodes);
+	Array<TlsfOOBHandle, TEST_SAMPLES> arr = {};
 
 	Loop(i, TEST_SAMPLES) {
 		u64 size = rand_u32(8, KB(1));
-		u64 align = ArrayRand(test_alignments);
+		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, tlsf_oob_alloc(alloc, size, align));
 	}
 	Array<u32, TEST_SAMPLES> indices = {};
@@ -1686,7 +1656,7 @@ void test_tlsf_oob_alloc() {
 	array_clear(arr);
 	Loop(i, TEST_SAMPLES) {
 		u64 size = rand_u32(8, KB(1));
-		u64 align = ArrayRand(test_alignments);
+		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, tlsf_oob_alloc(alloc, size, align));
 	}
 	array_clear(indices);
@@ -1695,7 +1665,44 @@ void test_tlsf_oob_alloc() {
 	Loop(i, TEST_SAMPLES) {
 		tlsf_oob_free(alloc, arr[indices[i]].node);
 	}
-	Assert(tlsf_oob_validate(alloc));
+}
+
+void test_tlsf_alloc() {
+	Scratch scratch;
+	var alloc = tlsf_make();
+	defer{tlsf_destroy(alloc);};
+	struct AllocCtx {
+		u8* data;
+		u64 size;
+	};
+	Array<AllocCtx, TEST_SAMPLES> arr = {};
+
+	Loop(i, TEST_SAMPLES) {
+		u64 size = rand_u32(8, KB(1));
+		u64 align = rand_choice(slice(test_alignments));
+		array_push(arr, {mem_alloc(alloc, size, align), size});
+		mem_zero(arr[i].data, size);
+	}
+	Array<u32, TEST_SAMPLES> indices = {};
+	Loop(i, TEST_SAMPLES) array_push(indices, (u32)i);
+	rand_shuffle(slice(indices));
+	Loop(i, TEST_SAMPLES) {
+		mem_free(alloc, arr[indices[i]].data, arr[indices[i]].size);
+	}
+
+	array_clear(arr);
+	Loop(i, TEST_SAMPLES) {
+		u64 size = rand_u32(8, KB(1));
+		u64 align = rand_choice(slice(test_alignments));
+		array_push(arr, {mem_alloc(alloc, size, align), size});
+		mem_zero(arr[i].data, size);
+	}
+	array_clear(indices);
+	Loop(i, TEST_SAMPLES) array_push(indices, (u32)i);
+	rand_shuffle(slice(indices));
+	Loop(i, TEST_SAMPLES) {
+		mem_free(alloc, arr[indices[i]].data, arr[indices[i]].size);
+	}
 }
 
 void test_object_pool() {
@@ -1716,7 +1723,7 @@ void test_object_pool() {
 		handlers[i] = pool_push(pool, values[i]);
 	}
 	Loop(i, TEST_SAMPLES) {
-		AssertAlways(MemMatchStruct(&values[i], &pool_get(pool, handlers[i])));
+		AssertAlways(mem_match_struct(&values[i], &pool_get(pool, handlers[i])));
 	}
 	Array<u32, TEST_SAMPLES> indices = {};
 	Loop(i, TEST_SAMPLES) array_push(indices, (u32)i);
@@ -1734,7 +1741,7 @@ void test_object_pool() {
 		handlers[i] = pool_push(pool, values[i]);
 	}
 	Loop(i, TEST_SAMPLES) {
-		AssertAlways(MemMatchStruct(&values[i], &pool_get(pool, handlers[i])));
+		AssertAlways(mem_match_struct(&values[i], &pool_get(pool, handlers[i])));
 	}
 	Loop(i, TEST_SAMPLES) array_push(indices, (u32)i);
 	rand_shuffle(slice(indices));
@@ -1812,7 +1819,7 @@ void test_id_pool() {
 void test_profiler_bar() {
 	ProfFunc;
 	{
-		ProfBlock("block in bar");
+		ProfScope("block in bar");
 		os_sleep_ms(1);
 	}
 	os_sleep_ms(2);
@@ -1869,41 +1876,41 @@ void test_profiler() {
 void test_sort() {
 	Scratch scratch;
 	{
-		Info("insert");
+		log_info("insert");
 		i32 arr[] = {0, -4, -3, 7, 3};
 		sort_insert(slice(arr), [](var a, var b) { return a < b; });
-		LoopArray (i, arr) {
+		Loop(i, ArrayCount(arr)) {
 			print("%i ", arr[i]);
 		}
 		print("\n");
 	}
 	{
-		Info("quick");
+		log_info("quick");
 		i32 arr[] = {0, -4, -3, 7, 3};
 		sort_quick(slice(arr), [](var a, var b) { return a < b;});
-		LoopArray (i, arr) {
+		Loop(i, ArrayCount(arr)) {
 			print("%i ", arr[i]);
 		}
 		print("\n");
 	}
 	{
 		Scratch scratch;
-		Info("merge");
+		log_info("merge");
 		i32 arr[] = {0, -4, -3, 7, 3};
 		sort_merge(scratch, slice(arr), [](var a, var b) { return a < b;});
-		LoopArray (i, arr) {
+		Loop(i, ArrayCount(arr)) {
 			print("%i ", arr[i]);
 		}
 		print("\n");
 	}
 	{
 		Scratch scratch;
-		Info("radix");
+		log_info("radix");
 		i32 arr[] = {0, -4, -3, 7, 3};
 		var entries = push_slice(scratch, SortEntry, ArrayCount(arr));
-		LoopArray (i, arr) entries[i] = {u32(i), sort_i32_key_to_u32(arr[i])};
+		Loop(i, ArrayCount(arr)) entries[i] = {u32(i), sort_i32_key_to_u32(arr[i])};
 		sort_radix(entries);
-		LoopArray (i, arr) {
+		Loop(i, ArrayCount(arr)) {
 			print("%i ", arr[entries[i].idx]);
 		}
 		print("\n");
@@ -1911,43 +1918,43 @@ void test_sort() {
 
 	u32 counts[] = {32, 64, 128, 512, KB(1), KB(10), KB(100), MB(1)};
 	Slice<u32> arrs[ArrayCount(counts)];
-	LoopArray (i, counts) {
+	Loop(i, ArrayCount(counts)) {
 		arrs[i] = push_slice(scratch, u32, counts[i]);
 		Loop(j, counts[i]) {
 			arrs[i][j] = rand_i32();
 		}
 	}
 	print("\n/////////////////\n");
-	Info("\nQuick test:");
+	log_info("\nQuick test:");
 	Loop(i, 2) {
-		LoopArray (i, counts) {
-			Info("Count %i", counts[i]);
+		Loop(i, ArrayCount(counts)) {
+			log_info("Count %i", counts[i]);
 			rand_shuffle(arrs[i]);
 			{
 				u64 s = cpu_now();
 				sort_quick(arrs[i], [](var a, var b) {return a < b;});
-				Info("%fms", ms_from_tsc(cpu_now()-s));
+				log_info("%fms", ms_from_tsc(cpu_now()-s));
 			}
 		}
 	}
-	Info("\nmerge test:");
+	log_info("\nmerge test:");
 	Loop(i, 2) {
-		LoopArray (i, counts) {
+		Loop(i, ArrayCount(counts)) {
 			Scratch scratch;
-			Info("Count %i", counts[i]);
+			log_info("Count %i", counts[i]);
 			rand_shuffle(arrs[i]);
 			{
 				u64 s = cpu_now();
 				sort_merge(scratch, arrs[i], [](var a, var b) {return a < b;});
-				Info("%fms", ms_from_tsc(cpu_now()-s));
+				log_info("%fms", ms_from_tsc(cpu_now()-s));
 			}
 		}
 	}
-	Info("\nradix test:");
+	log_info("\nradix test:");
 	Loop(i, 2) {
-		LoopArray (i, counts) {
+		Loop(i, ArrayCount(counts)) {
 			Scratch scratch;
-			Info("Count %i", counts[i]);
+			log_info("Count %i", counts[i]);
 			rand_shuffle(arrs[i]);
 			var entries = push_slice(scratch, SortEntry, counts[i]);
 			Loop(j, counts[i]) entries[j] = {u32(j), arrs[i][j]};
@@ -1955,7 +1962,7 @@ void test_sort() {
 				u64 s = cpu_now();
 				Scratch scratch;
 				sort_radix(entries);
-				Info("%fms", ms_from_tsc(cpu_now()-s));
+				log_info("%fms", ms_from_tsc(cpu_now()-s));
 			}
 		}
 	}
@@ -1979,21 +1986,21 @@ void test_js() {
 		JsParser p = js_parse_make(scratch, d);
 		JsObj root = js_parse(p).obj;
 		String name = {}; AssertOk(js_str(root, "name", &name));
-		Info("%s", name);
+		log_info("%s", name);
 		b32 visible = 0; AssertOk(js_bool(root, "visible", &visible));
-		Info("%u", visible);
+		log_info("%u", visible);
 		Slice<JsVal> pos = {}; AssertOk(js_array(root, "pos", &pos));
 		Loop(i, pos.count) {
-			Info("%f", pos[i].number);
+			log_info("%f", pos[i].number);
 		}
 		{
 			JsObj material = {}; AssertOk(js_obj(root, "material", &material));
 			Slice<JsVal> color = {}; AssertOk(js_array(material, "color", &color));
 			Loop(i, color.count) {
-				Info("%f", color[i].number);
+				log_info("%f", color[i].number);
 			}
 			f64 roughness = 0; AssertOk(js_f64(material, "roughness", &roughness));
-			Info("%f", roughness);
+			log_info("%f", roughness);
 		}
 	}
 }
@@ -2001,10 +2008,10 @@ void test_js() {
 void test_co1(Coroutine& co, f32 dt) {
 	co_begin(co);
 
-	Info("child");
+	log_info("child");
 	co_wait(1);
 	co_yield();
-	Info("child waits");
+	log_info("child waits");
 	co_wait(1);
 
 	co_end();
@@ -2015,16 +2022,16 @@ void test_co(Coroutine& co, f32 dt) {
 	var& a = co_var(co, u32);
 	co_begin(co);
 
-	Info("start");
+	log_info("start");
 	co_wait(wait_time);
 	co_yield();
 
-	Info("waited 0, %i", a++);
+	log_info("waited 0, %i", a++);
 	co_wait(wait_time);
 	co_call(test_co1(co, dt));
-	Info("waited 1, %i", a);
+	log_info("waited 1, %i", a);
 	co_wait(wait_time);
-	Info("waited 2, %i", a);
+	log_info("waited 2, %i", a);
 
 	co_end();
 }
@@ -2033,10 +2040,10 @@ void test() {
 	ProfFunc;
 	// test_sort();
 	// os_exit(0);
-	test_alloc();
+	test_pow2_alloc();
 	test_arena_alloc();
 	test_tlsf_oob_alloc();
-	test_tlsf_oob_alloc();
+	test_tlsf_alloc();
 	test_object_pool();
 	// test_handle_darray();
 	test_id_pool();
@@ -2112,7 +2119,8 @@ void dev_update() {
 			ImGuiBeginMainMenuBar() {
 				Loop(i, g.windows.count) {
 					var& w = g.windows[i];
-					if(ImGui::MenuItem(str_to_c(w.name))) window_toggle(w);
+					// if(ImGui::MenuItem(str_to_c(w.name))) window_toggle(w);
+					if(ImGui::MenuItem(w.name)) window_toggle(w);
 					if(ImGui::IsItemHovered()) ImGui::SetItemTooltip("%s", ImGui::GetKeyChordName(w.chord));
 				}
 				if(ImGui::MenuItem("Show all")) {
@@ -2145,20 +2153,20 @@ void dev_update() {
 					ImGui::SetKeyboardFocusHere();
 				}
 				ImGui::InputTextWithHint("##q", "Type a window name...", query, sizeof(query));
-				SortEntry entries[g.windows.count];
+				var entries = alloca_slice(SortEntry, g.windows.count);
 				Loop(i, g.windows.count) entries[i] = {u32(i), fuzzy_score(query, g.windows[i].name)};
-				sort_radix_msd(Slice(entries, g.windows.count));
+				sort_radix_msd(entries);
 				i32 chosen = -1;
 				Loop(i, g.windows.count) {
 					var& w = g.windows[entries[i].idx];
-					if(ImGui::Button(str_to_c(w.name))) chosen = entries[i].idx;
+					if(ImGui::Button(w.name)) chosen = entries[i].idx;
 					if(w.open) {
 						ImGui::SameLine();
 						ImGui::TextDisabled("(open)");
 					}
 					if(w.chord) {
 						const char* chord_name = ImGui::GetKeyChordName(w.chord);
-						ImGui::SameLine(ImGui::GetContentRegionAvail().x - imgui_calc_text_size(chord_name).x + ImGui::GetCursorPosX());
+						ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(chord_name).x + ImGui::GetCursorPosX());
 						ImGui::TextDisabled("%s", chord_name);
 					}
 				}
@@ -2203,7 +2211,7 @@ void dev_update() {
 						w.fullscreen = true;
 					}
 				}
-				ImGuiBegin(str_to_c(w.name), (bool*)&w.open, w.flags) {
+				ImGuiBegin(w.name, (bool*)&w.open, w.flags) {
 					if(!w.fullscreen) {
 						w.pos = ImGui::GetWindowPos();
 						w.size = ImGui::GetWindowSize();
@@ -2241,7 +2249,7 @@ void dev_update() {
 							if(ImGui::Button("clear lights")) {
 								pool_clear(g.lights);
 								g.lights_count = 0;
-								MemZeroArray(g.lights.pool.data, MaxLights-1);
+								mem_zero_array(g.lights.pool.data, MaxLights-1);
 							}
 							ImGui::DragFloat("ambient", &g.ambient, 0.01, 0, 1);
 						}break;
@@ -2250,20 +2258,20 @@ void dev_update() {
 							u64 tsc_sum = 0;
 							u64 tsc_min = U64_MAX;
 							u64 tsc_max = 0;
-							Loop(i, ProfHistoryCount) {
+							Loop(i, Prof_HistoryCount) {
 								var frame_tsc = prof.frames_tsc[i];
 								u64 elapsed = rng1u64_dim(frame_tsc);
 								tsc_sum += elapsed;
 								tsc_max = Max(tsc_max, elapsed);
 								tsc_min = Min(tsc_min, elapsed);
 							}
-							f32 avg_time = ms_from_tsc(tsc_sum / ProfHistoryCount);
+							f32 avg_time = ms_from_tsc(tsc_sum / Prof_HistoryCount);
 							f32 min_time = ms_from_tsc(tsc_min);
 							f32 max_time = ms_from_tsc(tsc_max);
-							imgui_text("%.1f fps %.1fms min %.1f, max %.1f, CPU %.1fGhz", 1000/avg_time, avg_time, min_time, max_time, f64(cpu_frequency) / Billion(1));
+							ImGui::Text("%.1f fps %.1fms min %.1f, max %.1f, CPU %.1fGhz", 1000/avg_time, avg_time, min_time, max_time, f64(cpu_frequency) / Billion(1));
 							ImGui::SameLine();
 							if(ImGui::Button(prof.paused ? "unpause" : "pause")) {
-								prof.pause_switch = true;
+								prof.pause_toggle = true;
 							}
 							
 							u32 bg_text_col = u32_from_rgba({0.5f,0.5f,0.5f,1.0f});
@@ -2273,10 +2281,10 @@ void dev_update() {
 							local_persist f32 timeline_scale = 5;
 							local_persist V2 timeline_off;
 
-							u32 history_count = Min(prof.cur_frame, ProfHistoryCount);
+							u32 history_count = Min(prof.cur_frame, Prof_HistoryCount);
 							u32 history_start = prof.cur_frame - history_count;
-							u32 first_tsc_idx = history_start % ProfHistoryCount;
-							f32 frames_ms[ProfHistoryCount] = {};
+							u32 first_tsc_idx = history_start % Prof_HistoryCount;
+							f32 frames_ms[Prof_HistoryCount] = {};
 
 							Loop(i, history_count) {
 								var frame_tsc = prof.frames_tsc[i];
@@ -2305,7 +2313,7 @@ void dev_update() {
 								f32 x0 = interval_time * ms_width;
 								V2 tick_pos = V2{cursor.x + x0, timeline_rect.min.y};
 								draw->AddLine(tick_pos + V2{0,bar_height/2}, tick_pos + V2{0,bar_height}, bg_text_col);
-								imgui_draw_text(draw, tick_pos+V2{0.5,0}, bg_text_col, "%.1f ms", interval_time);
+								draw->AddText(tick_pos+V2{0.5,0}, bg_text_col, strf(scratch, "%.1f ms", interval_time));
 								if(marker_idx % 2 == 0) {
 									imgui_draw_rect_filled(draw, {tick_pos, tick_pos + V2{interval_size*ms_width, timeline_rect.max.y}}, u32_from_rgba({1,1,1,0.02f}));
 								}
@@ -2322,12 +2330,12 @@ void dev_update() {
 									case Prof_TrackMainThread: name = "Main Thread"; break;
 								}
 								imgui_draw_rect_filled(draw, {V2{timeline_rect.min.x, cursor.y}, V2{timeline_rect.max.x, cursor.y+bar_height}}, u32_from_rgba(v4(v3(0.3f),0.3f)));
-								imgui_draw_text(draw, V2{timeline_rect.min.x, cursor.y}, bg_text_col, name);
+								draw->AddText(V2{timeline_rect.min.x, cursor.y}, bg_text_col, name);
 								cursor.y += bar_height;
 								var& track = prof.tracks[k];
 								u32 track_depth = 0;
 								Loop(i, history_count) {
-									u32 frame_idx = (history_start + i) % ProfHistoryCount;
+									u32 frame_idx = (history_start + i) % Prof_HistoryCount;
 									var range = track.events_ranges[frame_idx];
 									var frame_tsc = prof.frames_tsc[frame_idx];
 									Rng2 rect = rng2_shift({V2{f32((frame_tsc.min - first_tsc.min) * ticks_to_pixels), timeline_rect.min.y}, V2{f32((frame_tsc.max - first_tsc.min) * ticks_to_pixels), timeline_rect.max.y}}, V2{cursor.x});
@@ -2336,7 +2344,7 @@ void dev_update() {
 										imgui_draw_rect_filled(draw, rect, u32_from_rgba(v4(0.3)));
 									}
 									LoopRange(j, range) {
-										var event = track.events.data[j % ProfEventCount];
+										var event = track.events.data[j % Prof_EventCount];
 										track_depth = Max(track_depth, event.depth+1);
 										f32 start = (event.start_tsc - first_tsc.min) * ticks_to_pixels;
 										f32 end = (event.end_tsc - first_tsc.min) * ticks_to_pixels;
@@ -2354,15 +2362,15 @@ void dev_update() {
 											f64 ms = ms_from_tsc(event.end_tsc - event.start_tsc);
 											if(rng2_width(rect) > 20.0f) {
 												String bar_text = event.name;
-												V2 text_size = imgui_calc_text_size(bar_text);
+												V2 text_size = ImGui::CalcTextSize(bar_text);
 												V2 text_pos = rect.min;
 												if(text_size.x * 2 < rng2_width(rect)) {
 													bar_text = strf(scratch, "%s (%.2f ms)", event.name, ms);
-													text_size = imgui_calc_text_size(bar_text);
+													text_size = ImGui::CalcTextSize(bar_text);
 													text_pos = rng2_align_dim_at_center(rect, text_size).min;
 												}
 												rect = rng2_pad(rect, {-2,0});
-												ImGuiPushClipRect(rect) imgui_draw_text(draw, text_pos, fg_text_col, bar_text);
+												ImGuiPushClipRect(rect) draw->AddText(text_pos, fg_text_col, bar_text);
 											}
 										}
 									}
@@ -2387,6 +2395,8 @@ void dev_update() {
 									timeline_off += V2{ImGui::GetIO().MouseWheelH, ImGui::GetIO().MouseWheel} * 10;
 								}
 							}
+						}break;
+						case WindowOp_Memory: {
 
 						}break;
 					}
@@ -2434,7 +2444,7 @@ MeshDesc load_obj(Allocator arena, String name) {
 	};
 	WordLexer l = {os_file_path_read_all_str(scratch, name)};
 	for(String word = {}; (word = word_lexer_next(l)).size;) {
-		// Info("%s", word);
+		// log_info("%s", word);
 		if(word.str[0] == 'v' && word.str[1] == ' ') {
 			V3 pos = {
 			 f32_from_str(word_lexer_next(l)),
@@ -2442,7 +2452,7 @@ MeshDesc load_obj(Allocator arena, String name) {
 			 f32_from_str(word_lexer_next(l)),
 			};
 			array_push(positions, pos);
-			// Info("%f %f %f", pos.x, pos.y, pos.z);
+			// log_info("%f %f %f", pos.x, pos.y, pos.z);
 		} else if(word.str[0] == 'v' && word.str[1] == 'n') {
 			V3 norm = {
 				f32_from_str(word_lexer_next(l)),
@@ -2450,14 +2460,14 @@ MeshDesc load_obj(Allocator arena, String name) {
 				f32_from_str(word_lexer_next(l)),
 			};
 			array_push(normals, norm);
-			// Info("%f %f %f", norm.x, norm.y, norm.z);
+			// log_info("%f %f %f", norm.x, norm.y, norm.z);
 		} else if(word.str[0] == 'v' && word.str[1] == 't') {
 			V2 uv = {
 				f32_from_str(word_lexer_next(l)),
 				f32_from_str(word_lexer_next(l)),
 			};
 			array_push(uvs, uv);
-			// Info("%f %f", uv.x, uv.y);
+			// log_info("%f %f", uv.x, uv.y);
 		} else if(word.str[0] == 'f' && word.str[1] == ' ') {
 			Loop(i, 3) {
 				V3u raw = {};
@@ -2473,7 +2483,7 @@ MeshDesc load_obj(Allocator arena, String name) {
 					raw.v[i] = u64_from_str(r) - 1;
 					cursor++;
 				}
-				// Info("%u %u %u", raw.x, raw.y, raw.z);
+				// log_info("%u %u %u", raw.x, raw.y, raw.z);
 				V3u v = {raw.x, raw.z, raw.y};
 				array_push(indexes, v);
 			}
@@ -2485,7 +2495,7 @@ MeshDesc load_obj(Allocator arena, String name) {
 	var map = map_make<u16>(scratch);
 	Loop(i, indexes.count) {
 		V3u idx = indexes[i];
-		u64 h = hash_bytes(&idx, sizeof(V3u));
+		u64 h = hash_bytes(bytes_from(&idx));
 		u16 value = 0;
 		if(map_get(map, h, &value)) {
 			array_push(final_indices, value);
@@ -2532,7 +2542,7 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 			u32 chunk_length;
 			u32 chunk_type;
 		};
-		cursor = os_file_path_read_all(scratch, path);
+		cursor = os_file_path_read_all(arena, path);
 
 		FileHeader* header = (FileHeader*)cursor.data;
 		NoOp(header);
@@ -2554,7 +2564,8 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 	}
 
 	String bin_path = strf(scratch, "%s.bin", str_chop_last_dot(path));
-	Slice bin = is_glb ? cursor : os_file_path_read_all(scratch, bin_path);
+	Slice bin = is_glb ? cursor : os_file_path_read_all(arena, bin_path);
+
 
 	GltfInfo2 res = {};
 
@@ -2610,7 +2621,7 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 			res.indices_count = count;
 			u32 buffer_view; AssertOk(js_u32(accessor, "bufferView", &buffer_view));
 			JsObj buffer_view_obj = buffer_views[buffer_view].obj;
-			u64 size; Assert(js_u64(buffer_view_obj, "byteLength", &size));
+			u64 size; AssertOk(js_u64(buffer_view_obj, "byteLength", &size));
 			u64 off = 0; js_u64(buffer_view_obj, "byteOffset", &off);
 			if(res.indices_type == Gltf_u32) {
 				res.indices32 = (u32*)(bin.data+off);
@@ -2652,7 +2663,7 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 						u32 idx; AssertOk(js_u32(base_color, "index", &idx));
 						u32 source; AssertOk(js_u32(textures[idx].obj, "source", &source));
 						String name; AssertOk(js_str(images[source].obj, "uri", &name));
-						res.texture = name;
+						res.texture = str_copy(arena, name);
 					}
 				}
 			}
@@ -2683,7 +2694,7 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 			JsObj inv_matrices_buffer_view = buffer_views[buffer_view].obj;
 			u64 size; AssertOk(js_u64(inv_matrices_buffer_view, "byteLength", &size));
 			u64 off; AssertOk(js_u64(inv_matrices_buffer_view, "byteOffset", &off));
-			var matrices = slice_reinterpret<M4x4>(slice_n(bin, off, size));
+			var matrices = slice_cast<M4x4>(slice_off(bin, off, size));
 			var& inv_matrices = res.inv_matrices;
 			inv_matrices = push_slice(arena, M4x4, matrices.count);
 			Slice<JsVal> joints_indices; AssertOk(js_array(first_skin, "joints", &joints_indices));
@@ -2703,7 +2714,7 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 				inv_matrices[bone_idx] = matrices[node_to_joint[node_idx]];
 				Transform trans = {
 					.pos = V3(),
-					.rot = quat_identity,
+					.rot = QUAT_IDENTITY,
 					.scale = v3(1),
 				};
 				js_v3(node, "translation", &trans.pos);
@@ -2754,7 +2765,7 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 					JsObj js_input_buffer_view = buffer_views[input_buffer_view].obj;
 					u64 input_size; AssertOk(js_u64(js_input_buffer_view, "byteLength", &input_size));
 					u64 input_off; AssertOk(js_u64(js_input_buffer_view, "byteOffset", &input_off));
-					var timestamps = slice_reinterpret<f32>(slice_n(bin, input_off, input_size));
+					var timestamps = slice_cast<f32>(slice_off(bin, input_off, input_size));
 					samplers[i].times = slice_clone(arena, timestamps).data;
 					samplers[i].count = timestamps.count;
 
@@ -2766,10 +2777,10 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 					u64 output_size; AssertOk(js_u64(js_output_buffer_view, "byteLength", &output_size));
 					u64 output_off; AssertOk(js_u64(js_output_buffer_view, "byteOffset", &output_off));
 					if(str_match(output_type, "VEC3")) {
-						var values = slice_reinterpret<V3>(slice_n(bin, output_off, output_size));
+						var values = slice_cast<V3>(slice_off(bin, output_off, output_size));
 						samplers[i].values = slice_clone(arena, values).data;
 					} else if(str_match(output_type, "VEC4")) {
-						var values = slice_reinterpret<V4>(slice_n(bin, output_off, output_size));
+						var values = slice_cast<V4>(slice_off(bin, output_off, output_size));
 						samplers[i].values = slice_clone(arena, values).data;
 					} else InvalidPath;
 				}
@@ -2951,12 +2962,12 @@ JsVal js_parse(JsParser& p) {
 				}
 				var val = js_parse(p);
 				// switch(val->type) {
-				//   case JsType_Null: Info("null"); break;
-				//   case JsType_Bool: Info("bool: %u", val->boolean); break;
-				//   case JsType_Number: Info("num: %f", val->number); break;
-				//   case JsType_Str: Info("str: %s", val->str); break;
-				//   case JsType_Array: Info("array"); break;
-				//   case JsType_Obj:  Info("obj"); break;
+				//   case JsType_Null: log_info("null"); break;
+				//   case JsType_Bool: log_info("bool: %u", val->boolean); break;
+				//   case JsType_Number: log_info("num: %f", val->number); break;
+				//   case JsType_Str: log_info("str: %s", val->str); break;
+				//   case JsType_Array: log_info("array"); break;
+				//   case JsType_Obj:  log_info("obj"); break;
 				// }
 				array_push(arr, val);
 				js_skip_ws(p);
@@ -2985,12 +2996,12 @@ JsVal js_parse(JsParser& p) {
 				p.cursor++;
 				var val = js_parse(p);
 				// switch(val->type) {
-				//   case JsType_Null: Info("null"); break;
-				//   case JsType_Bool: Info("bool: %u", val->boolean); break;
-				//   case JsType_Number: Info("num: %f", val->number); break;
-				//   case JsType_Str: Info("str: %s", val->str); break;
-				//   case JsType_Array: Info("array"); break;
-				//   case JsType_Obj:  Info("obj"); break;
+				//   case JsType_Null: log_info("null"); break;
+				//   case JsType_Bool: log_info("bool: %u", val->boolean); break;
+				//   case JsType_Number: log_info("num: %f", val->number); break;
+				//   case JsType_Str: log_info("str: %s", val->str); break;
+				//   case JsType_Array: log_info("array"); break;
+				//   case JsType_Obj:  log_info("obj"); break;
 				// }
 				array_push(fields, {.key = key, .val = val});
 				js_skip_ws(p);
@@ -3289,7 +3300,7 @@ ThingDesc default_thing_desc() {
 	var& g = *st;
 	ThingDesc res = {
 		.scale = v3(1),
-		.rot = quat_identity,
+		.rot = QUAT_IDENTITY,
 		.color = ColorWhite,
 		.mesh_id = g.meshes_ids[Mesh_Cube],
 		.mat_id = g.materials_ids[Material_Orange],
@@ -3309,62 +3320,89 @@ MaterialProps default_material_props() {
 
 Thing& get_thing(ThingId id) { return pool_get(st->things, id); }
 
-void push_child_thing(ThingId parent, ThingId id) {
+void push_child_thing(ThingId parent, ThingId child) {
 	var& g = *st;
-	var& t = get_thing(parent);
-	hdll_push_back(g.things.pool.data, t.first, t.last, id);
+	var& p = get_thing(parent);
+	var& c = get_thing(child);
+	c.parent = parent.idx;
+	var& things = g.things.pool.data;
+	if(p.first) {
+		cdll_insert_before(things, p.first, child.idx);
+	} else {
+		p.first = child.idx;
+		cdll_init(things, child.idx);
+	}
+}
+
+void remove_child_thing(ThingId id) {
+	var& g = *st;
+	var& things = g.things.pool.data;
+	var& n = things[id.idx];
+	u32 parent = n.parent;
+	u32 next = n.next;
+	if(next == id.idx) {
+		things[parent].first = 0;
+	} else {
+		if(things[parent].first == id.idx) {
+			things[parent].first = next;
+		}
+		cdll_remove(things, id.idx);
+	}
+	n.parent = 0;
+	n.next = 0;
+	n.prev = 0;
 }
 
 String dumb_struct(Allocator arena, Slice<MemberDefinition> members, void* ptr, EntityFlags flags) {
 	Scratch scratch(arena);
-	var string = dstr_make(arena);
+	var res = dstr_make(arena);
 	for(var member : members) {
-		u8* member_ptr = Offset(ptr, member.offset);
+		u8* member_ptr = (u8*)ptr + member.offset;
 		switch(member.type) {
 			default:break;
 			case MetaType_u32: {
-				dstr_push(string, strf(scratch, "%s %u\n", member.name, *(u32*)member_ptr));
+				dstr_pushf(res, "%s %u\n", member.name, *(u32*)member_ptr);
 			}break;
 			case MetaType_i32: {
-				dstr_push(string, strf(scratch, "%s %u\n", member.name, *(i32*)member_ptr));
+				dstr_pushf(res, "%s %u\n", member.name, *(i32*)member_ptr);
 			}break;
 			case MetaType_b32: {
-				dstr_push(string, strf(scratch, "%s %u\n", member.name, *(b32*)member_ptr));
+				dstr_pushf(res, "%s %u\n", member.name, *(b32*)member_ptr);
 			}break;
 			case MetaType_f32: {
-				dstr_push(string, strf(scratch, "%s %f\n", member.name, *(f32*)member_ptr));
+				dstr_pushf(res, "%s %f\n", member.name, *(f32*)member_ptr);
 			}break;
 			case MetaType_v2: {
 				V2 v = *(V2*)member_ptr;
-				dstr_push(string, strf(scratch, "%s %f %f\n", member.name, v.x, v.y));
+				dstr_pushf(res, "%s %f %f\n", member.name, v.x, v.y);
 			}break;
 			case MetaType_v3: {
 				V3 v = *(V3*)member_ptr;
-				dstr_push(string, strf(scratch, "%s %f %f %f\n", member.name, v.x, v.y, v.z));
+				dstr_pushf(res, "%s %f %f %f\n", member.name, v.x, v.y, v.z);
 			}break;
 			case MetaType_v4: {
 				V4 v = *(V4*)member_ptr;
-				dstr_push(string, strf(scratch, "%s %f %f %f %f\n", member.name, v.x, v.y, v.z, v.w));
+				dstr_pushf(res, "%s %f %f %f %f\n", member.name, v.x, v.y, v.z, v.w);
 			}break;
 			case MetaType_Rng3: {
 				Rng3 v = *(Rng3*)member_ptr;
-				dstr_push(string, strf(scratch, "%s %f %f %f %f %f %f\n", member.name, v.min.x,v.min.y,v.min.z, v.max.x,v.max.y,v.max.z));
+				dstr_pushf(res, "%s %f %f %f %f %f %f\n", member.name, v.min.x,v.min.y,v.min.z, v.max.x,v.max.y,v.max.z);
 			}break;
 			case MetaType_String: {
 				String v = *(String*)member_ptr;
-				dstr_push(string, strf(scratch, "%s \"%s\"\n", member.name, v));
+				dstr_pushf(res, "%s \"%s\"\n", member.name, v);
 			}break;
 			case MetaType_MeshId: {
 				MeshId v = *(MeshId*)member_ptr;
-				dstr_push(string, strf(scratch, "%s \"%s\"\n", member.name, st->str_from_mesh_id[v.idx]));
+				dstr_pushf(res, "%s \"%s\"\n", member.name, st->str_from_mesh_id[v.idx]);
 			}break;
 			case MetaType_MaterialId: {
 				MaterialId v = *(MaterialId*)member_ptr;
-				dstr_push(string, strf(scratch, "%s \"%s\"\n", member.name, st->str_from_material_id[v.idx]));
+				dstr_pushf(res, "%s \"%s\"\n", member.name, st->str_from_material_id[v.idx]);
 			}break;
 		}
 	}
-	return string;
+	return res;
 }
 
 void dumb_struct_load(Slice<MemberDefinition> members, void* ptr, Parser* parser) {
@@ -3380,7 +3418,7 @@ void dumb_struct_load(Slice<MemberDefinition> members, void* ptr, Parser* parser
 				}
 			}
 		}
-		u8* mem = Offset(ptr, member.offset);
+		u8* mem = (u8*)ptr + member.offset;
 		switch(member.type) {
 			default:break;
 			case MetaType_u32: {
@@ -3481,9 +3519,9 @@ u32 add_observation(ThingId observer, ThingId observed) {
 		u64 key = observer.idx;
 		u32 first = 0;
 		if(map_get(first_observed, key, &first)) {
-			dll_insert_before_ex(observations.data, first, idx, next_observed, prev_observed);
+			cdll_insert_before_ex(observations.data, first, idx, next_observed, prev_observed);
 		} else {
-			dll_list_init_ex(observations.data, idx, next_observed, prev_observed);
+			cdll_list_init_ex(observations.data, idx, next_observed, prev_observed);
 			map_set(first_observed, key, idx);
 		}
 	}
@@ -3491,9 +3529,9 @@ u32 add_observation(ThingId observer, ThingId observed) {
 		u64 key = observed.idx;
 		u32 first = 0;
 		if(map_get(first_observer, key, &first)) {
-			dll_insert_before_ex(observations.data, first, idx, next_observer, prev_observer);
+			cdll_insert_before_ex(observations.data, first, idx, next_observer, prev_observer);
 		} else {
-			dll_list_init_ex(observations.data, idx, next_observer, prev_observer);
+			cdll_list_init_ex(observations.data, idx, next_observer, prev_observer);
 			map_set(first_observer, key, idx);
 		}
 	}
@@ -3503,7 +3541,7 @@ u32 add_observation(ThingId observer, ThingId observed) {
 void remove_observation(u32 idx) {
 	var o = observations.data[idx];
 	{
-		dll_remove_ex(observations.data, idx, next_observed, prev_observed);
+		cdll_remove_ex(observations.data, idx, next_observed, prev_observed);
 		u64 key = o.observer.idx;
 		u32 first = 0;
 		map_get(first_observed, key, &first);
@@ -3516,7 +3554,7 @@ void remove_observation(u32 idx) {
 		}
 	}
 	{
-		dll_remove_ex(observations.data, idx, next_observer, prev_observer);
+		cdll_remove_ex(observations.data, idx, next_observer, prev_observer);
 		u64 key = o.observed.idx;
 		u32 first = 0;
 		map_get(first_observer, key, &first);
@@ -3560,7 +3598,7 @@ void check_observer_observed() {
 	add_observation({4}, {1});	 /* Enemy C observes Player      -> idx 2 */
 	add_observation({2}, {5});	 /* Enemy A also observes QuestGiver -> idx 3 */
 
-	Info("-- before removal --");
+	log_info("-- before removal --");
 	print_observers({1}); /* expect: 2 3 4 (some order) */
 	print_observed({2});	 /* expect: 1 5 */
 	print_observed({3});	 /* expect: 1 */
@@ -3569,7 +3607,7 @@ void check_observer_observed() {
 	/* Enemy B stops observing Player */
 	remove_observation(enemyB_watches_player);
 
-	Info("\n-- after Enemy B stops observing Player --");
+	log_info("\n-- after Enemy B stops observing Player --");
 	print_observers({1}); /* expect: 2 4 only, no 3 */
 	print_observed({3});	 /* expect: (nothing) - B's chain is now empty */
 }
@@ -3590,17 +3628,16 @@ void init() {
 			u64 s = os_now_ns();
 			shaders_compile(scratch);
 			shaders_compile_join();
-			Info("took: %fms", f64(os_now_ns()-s) / Million(1));
+			log_info("took: %fms", f64(os_now_ns()-s) / Million(1));
 			os_exit(0);
 		}
 	}
 
-	g.gpa = alloc_make(g.arena);
 	g.frame_arena = arena_make();
 	shaders_compile(scratch);
 	cpu_find_frequency();
 	{
-		ProfBlock("init");
+		ProfScope("init");
 		os_gfx_init();
 		thread_pool_init();
 		test();
@@ -3612,7 +3649,7 @@ void init() {
 	}
 }
 
-shared_function void update(HotReloadData* data) {
+extern "C" void update(HotReloadData* data) {
 	Scratch scratch;
 if(data->ctx == null) {
 		Arena arena = arena_make(.name = "common arena");
@@ -3620,8 +3657,8 @@ if(data->ctx == null) {
 		st->arena = arena;
 		u64 start = cpu_now();
 		init();
-		Debug("init time: %fms", ms_from_tsc(cpu_now() - start));
-#if HOTRELOAD_BUILD
+		log_debug("init time: %fms", ms_from_tsc(cpu_now() - start));
+#if BUILD_HOTRELOAD
 		watch_add(data->lib_path, WatchOp_NotifyHotreload);
 #endif
 	}
@@ -3640,7 +3677,7 @@ if(data->ctx == null) {
 		u64 target_fps = Billion(1) / g.fps;
 		prof_begin_frame();
 		{
-			ProfBlock("frame");
+			ProfScope("frame");
 			os_pump_messages();
 			u64 now_ns = os_now_ns();
 			time_dt = f64(now_ns - prev_ns) / Billion(1);
@@ -3654,14 +3691,13 @@ if(data->ctx == null) {
 			u64 frame_duration = os_now_ns() - now_ns;
 			if(frame_duration < target_fps) {
 				u64 sleep_time = target_fps - frame_duration;
-				ProfBlock("main sleep");
+				ProfScope("main sleep");
 				os_sleep_ms(sleep_time / Million(1));
 			}
 		}
 		prof_end_frame();
 		current_frame++;
 		arena_clear(st->frame_arena);
-		mem_track_end();
 	}
 
 	// vk_shutdown();
@@ -3689,10 +3725,10 @@ if(data->ctx == null) {
 //   return true;
 // };
 
-b32 input_key_down(Key key)     { return bit_array_get(st->prev_input, key) == true; }
-b32 input_key_up(Key key)       { return bit_array_get(st->prev_input, key) == false; }
-b32 input_key_was_down(Key key) { return bit_array_get(st->cur_input, key) == true; }
-b32 input_key_was_up(Key key)   { return bit_array_get(st->cur_input, key) == false; }
+b32 input_key_down(Key key)     { return bitset_get(st->prev_input, key) == true; }
+b32 input_key_up(Key key)       { return bitset_get(st->prev_input, key) == false; }
+b32 input_key_was_down(Key key) { return bitset_get(st->cur_input, key) == true; }
+b32 input_key_was_up(Key key)   { return bitset_get(st->cur_input, key) == false; }
 b32 input_key_pressed(Key key)  { return input_key_down(key) && input_key_was_up(key); }
 b32 input_key_released(Key key) { return input_key_up(key) && input_key_was_down(key); }
 
@@ -3907,14 +3943,14 @@ void init_game() {
 	{
 		var pip_state = array_push(g.pip_states, {
 			.depth = {
-				.compare = Gfx_CompareOp_Less,
+				.compare = GFX_CompareOp_Less,
 				.write_enabled = true,
 			}
 		});
 		var pip_state_line = array_push(g.pip_states, {
-			.primitive_type = Gfx_PrimitiveType_Line,
+			.primitive_type = GFX_PrimitiveType_Line,
 			.depth = {
-				.compare = Gfx_CompareOp_Less,
+				.compare = GFX_CompareOp_Less,
 				.write_enabled = true,
 			}
 		});
@@ -4037,7 +4073,7 @@ void init_game() {
 		g.cam.vel_friction = 7.7f;
 		g.cam.accel = 300;
 		g.cam.dir = spherical_coord(1, g.cam.yaw, g.cam.pitch);
-		g.view = m4x4_look_at(g.cam.pos, g.cam.dir, v3_up);
+		g.view = m4x4_look_at(g.cam.pos, g.cam.dir, V3_UP);
 	}
 	
 	g.light = pool_push(g.lights, {
@@ -4059,8 +4095,8 @@ void update_game() {
 	Scratch scratch;
 	var& g = *st;
 	if(g.game_input) {
-		MemCopy(&g.cur_input, os_get_keys(), 32);
-		MemCopy(&g.prev_input, &g.cur_input, 32);
+		mem_copy(&g.cur_input, os_get_keys(), 32);
+		mem_copy(&g.prev_input, &g.cur_input, 32);
 	}
 	dev_update();
 
@@ -4071,10 +4107,10 @@ void update_game() {
 	// Test jobs
 	#if 1
 	{
-		ProfBlock("push jobs");
+		ProfScope("push jobs");
 		Loop(i, 4) {
 			// thread_push({.fn = [](void* ctx) {os_sleep_ms(rand_u32()%6);}, .priority = TaskPriority_Low});
-			thread_push(0, TaskPriority_High, [=]() { os_sleep_ms(rand_u32(6, 19)); });
+			thread_push(0, TaskPriority_High, [=]() { ProfScope("sleep work");os_sleep_ms(rand_u32(4, 8)); });
 		}
 		// WaitGroup id0 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
 		// WaitGroup id1 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
@@ -4188,15 +4224,15 @@ void update_game() {
 		g.cam.vel += mov * dt;
 		g.cam.pos += g.cam.vel * dt;
 		g.cam.vel -= g.cam.vel * g.cam.vel_friction * dt;
-		V4 yaw = quat_axis_angle(v3_up, deg2rad(g.cam.yaw+180));
-		V4 pitch = quat_axis_angle(v3_right, deg2rad(g.cam.pitch));
+		V4 yaw = quat_axis_angle(V3_UP, (g.cam.yaw+180)*DEG2RAD);
+		V4 pitch = quat_axis_angle(V3_RIGHT, g.cam.pitch*DEG2RAD);
 		V4 quat = quat_mul(yaw, pitch);
 		g.cam.dir = quat_back(quat);
 		g.view = m4x4_look_at(g.cam.pos, g.cam.pos + g.cam.dir, quat_up(quat));
-		g.proj = m4x4_perspective(deg2rad(g.cam.fov), f32(os_win_width()) / os_win_height(), 0.1f, 5000.0f);
+		g.proj = m4x4_perspective(g.cam.fov*DEG2RAD, f32(os_win_width()) / os_win_height(), 0.1f, 5000.0f);
 		g.view_proj = g.proj * g.view;
 		g.inv_view = m4x4_look_at_inverse(g.cam.pos, g.cam.pos + g.cam.dir);
-		g.inv_proj = m4x4_perspective_inverse(deg2rad(g.cam.fov), f32(os_win_width()) / os_win_height(), 0.1f, 1000.0f);
+		g.inv_proj = m4x4_perspective_inverse(g.cam.fov*DEG2RAD, f32(os_win_width()) / os_win_height(), 0.1f, 1000.0f);
 		g.inv_view_proj = g.inv_view * g.inv_proj;
 
 		// f32 ratio = f32(os_win_width()) / os_win_height();
@@ -4209,9 +4245,9 @@ void update_game() {
 	{
 		f32 line_len = 5;
 		V3 pos = {0, 0.1f, 0};
-		draw_line(pos, line_len * v3_right, ColorRed);
-		draw_line(pos, line_len * v3_up, ColorGreen);
-		draw_line(pos, line_len * v3_forward, ColorBlue);
+		draw_line(pos, line_len * V3_RIGHT, ColorRed);
+		draw_line(pos, line_len * V3_UP, ColorGreen);
+		draw_line(pos, line_len * V3_FORWARD, ColorBlue);
 	}
 
 	// Axis aligned at edge of screen
@@ -4224,7 +4260,7 @@ void update_game() {
 		f32 xoff = 0.3f;
 		f32 yoff = 0.3f;
 		V3 pos = g.cam.pos + forward*dist + right*xoff + up*yoff;
-		draw_mesh_trs(g.meshes_ids[Mesh_Axis], g.materials_ids[Material_Axis], pos, quat_identity, v3(0.1f));
+		draw_mesh_trs(g.meshes_ids[Mesh_Axis], g.materials_ids[Material_Axis], pos, QUAT_IDENTITY, v3(0.1f));
 	}
 	draw_mesh(g.meshes_ids[Mesh_Barrack], g.materials_ids[Material_Barrack], V3{0,0,-40});
 	draw_grid(v3(0), 40, 2, u32_from_rgba(v4(0.8)));
@@ -4244,22 +4280,24 @@ void update_game() {
 
 	// draw_mesh(g.meshes_ids[Mesh_Cube],a, DrawCall)
 	// pool_get(g.lights, g.light).pos = g.cam.pos;
-	// draw_mesh_trs(Mesh_Cube, g.shader, GREEN, pool_get(g.lights, g.light).pos, quat_identity, V3(0.2));
-	draw_mesh_trs(Mesh_Cube, g.shader, GREEN, pool_get(g.lights, g.light).pos, quat_identity, v3(1));
+	// draw_mesh_trs(Mesh_Cube, g.shader, GREEN, pool_get(g.lights, g.light).pos, QUAT_IDENTITY, V3(0.2));
+	draw_mesh_trs(Mesh_Cube, g.shader, GREEN, pool_get(g.lights, g.light).pos, QUAT_IDENTITY, v3(1));
 	LoopOff(i, 1, MaxLights) {
 		var& light = g.lights.pool.data[i];
 		if(!light.active) continue;
 		// light.rad = 1000;
 
-		draw_mesh_trs(Mesh_Cube, g.shader, light.color, light.pos, quat_identity, v3(1));
+		draw_mesh_trs(Mesh_Cube, g.shader, light.color, light.pos, QUAT_IDENTITY, v3(1));
 	}
 
 	// Loop(i, MaxLights) {
 	// 	var& light = g.lights.pool.data[i];
 	// 	if(!light.active) continue;
-	// 	V4 q = quat_axis_angle(v3_up, time_dt);
+	// 	V4 q = quat_axis_angle(V3_UP, time_dt);
 	// 	light.pos = quat_rotate(q, light.pos);
 	// }
 
 
 }
+
+

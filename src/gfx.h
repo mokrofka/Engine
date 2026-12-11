@@ -1,213 +1,213 @@
 #pragma once
 #include "base/base.h"
 
-MakeId(Gfx_Image);
-MakeId(Gfx_Sampler);
-MakeId(Gfx_Shader);
-MakeId(Gfx_Pipeline);
-MakeId(Gfx_View);
+MakeId(GFX_Image);
+MakeId(GFX_Sampler);
+MakeId(GFX_Shader);
+MakeId(GFX_Pipeline);
+MakeId(GFX_View);
 
 enum {
-	Gfx_FramesInFlight   			= 2,
-	Gfx_MaxImagesInFlight   = 4,
-	Gfx_MaxColorAttachments = 4,
-	Gfx_MaxShaders          = 16,
-	Gfx_MaxPipelines        = 16,
-	Gfx_MaxViews            = 128,
-	Gfx_MaxImages           = 128,
-	Gfx_MaxSamplers         = 8,
-	Gfx_MaxCubeViews     			= 8,
-	Gfx_MaxStorageBuffers   = 16,
-	Gfx_MaxBindings         = 64,
-	Gfx_DefaultSampleCount  = 4,
-	Gfx_StageBufferSize     = MB(40),
-	Gfx_CpuMemSize          = MB(50),
-	Gfx_GpuMemSize          = MB(200),
-	Gfx_GpuAddressOff							= GB(1),
-	Gfx_MaxTimeStamps 						= KB(1),
-	Gfx_ProfHistoryCount = ProfHistoryCount - Gfx_FramesInFlight,
+	GFX_FramesInFlight   			= 2,
+	GFX_MaxImagesInFlight   = 4,
+	GFX_MaxColorAttachments = 4,
+	GFX_MaxShaders          = 16,
+	GFX_MaxPipelines        = 16,
+	GFX_MaxViews            = 128,
+	GFX_MaxImages           = 128,
+	GFX_MaxSamplers         = 8,
+	GFX_MaxCubeViews     			= 8,
+	GFX_MaxStorageBuffers   = 16,
+	GFX_MaxBindings         = 64,
+	GFX_DefaultSampleCount  = 4,
+	GFX_StageBufferSize     = MB(40),
+	GFX_CpuMemSize          = MB(50),
+	GFX_GpuMemSize          = MB(200),
+	GFX_GpuAddressOff							= GB(1),
+	GFX_MaxTimeStamps 						= KB(1),
+	GFX_Prof_HistoryCount = Prof_HistoryCount - GFX_FramesInFlight,
 };
 
 //    - unsigned normalized
 // S  - signed normalized
 // UI - unsigned integer
 // SI - signed integer
-enum Gfx_Format {
-	Gfx_Format_Default,
-	Gfx_Format_R8_UI,
-	Gfx_Format_R8,
-	Gfx_Format_BGRA8,
-	Gfx_Format_BGRA8_SRGB,
-	Gfx_Format_RGBA8,
-	Gfx_Format_RGBA8_SRGB,
-	// Gfx_Format_Depth,
-	Gfx_Format_DepthStencil,
+enum GFX_Format {
+	GFX_Format_Default,
+	GFX_Format_R8_UI,
+	GFX_Format_R8,
+	GFX_Format_BGRA8,
+	GFX_Format_BGRA8_SRGB,
+	GFX_Format_RGBA8,
+	GFX_Format_RGBA8_SRGB,
+	// GFX_Format_Depth,
+	GFX_Format_DepthStencil,
 };
 
-enum Gfx_PrimitiveType {
-	Gfx_PrimitiveType_Default,
-	Gfx_PrimitiveType_Point,
-	Gfx_PrimitiveType_Line,
-	Gfx_PrimitiveType_Triangle,
-	Gfx_PrimitiveType_TriangleStrip,
+enum GFX_PrimitiveType {
+	GFX_PrimitiveType_Default,
+	GFX_PrimitiveType_Point,
+	GFX_PrimitiveType_Line,
+	GFX_PrimitiveType_Triangle,
+	GFX_PrimitiveType_TriangleStrip,
 };
 
-enum Gfx_Filter {
-	Gfx_Filter_Default,
-	Gfx_Filter_Nearest,
-	Gfx_Filter_Linear,
+enum GFX_Filter {
+	GFX_Filter_Default,
+	GFX_Filter_Nearest,
+	GFX_Filter_Linear,
 };
 
-enum Gfx_Wrap {
-	Gfx_Wrap_Default,
-	Gfx_Wrap_Repeat,
-	Gfx_Wrap_CalmpToEdge,
-	Gfx_Wrap_CalmpToBorder,
-	Gfx_Wrap_MirroredRepeat,
+enum GFX_Wrap {
+	GFX_Wrap_Default,
+	GFX_Wrap_Repeat,
+	GFX_Wrap_CalmpToEdge,
+	GFX_Wrap_CalmpToBorder,
+	GFX_Wrap_MirroredRepeat,
 };
 
-enum Gfx_BorderColor {
-	Gfx_BorderColor_Default,
-	Gfx_BorderColor_TransparentBlack,
-	Gfx_BorderColor_OpaqueBlack,
-	Gfx_BorderColor_OpaqueWhite,
+enum GFX_BorderColor {
+	GFX_BorderColor_Default,
+	GFX_BorderColor_TransparentBlack,
+	GFX_BorderColor_OpaqueBlack,
+	GFX_BorderColor_OpaqueWhite,
 };
 
-enum Gfx_CullMode {
-	Gfx_CullMode_Default,
-	Gfx_CullMode_None,
-	Gfx_CullMode_Front,
-	Gfx_CullMode_Back,
+enum GFX_CullMode {
+	GFX_CullMode_Default,
+	GFX_CullMode_None,
+	GFX_CullMode_Front,
+	GFX_CullMode_Back,
 };
 
-enum Gfx_FaceWinding {
-	Gfx_FaceWinding_Default,
-	Gfx_FaceWinding_CCW,
-	Gfx_FaceWinding_CW,
+enum GFX_FaceWinding {
+	GFX_FaceWinding_Default,
+	GFX_FaceWinding_CCW,
+	GFX_FaceWinding_CW,
 };
 
-enum Gfx_CompareOp {
-	Gfx_CompareOp_Default,
-	Gfx_CompareOp_Never,
-	Gfx_CompareOp_Always,
-	Gfx_CompareOp_Less,
-	Gfx_CompareOp_LessEqual,
-	Gfx_CompareOp_Greater,
-	Gfx_CompareOp_GreaterEqual,
-	Gfx_CompareOp_Equal,
-	Gfx_CompareOp_NotEqual,
+enum GFX_CompareOp {
+	GFX_CompareOp_Default,
+	GFX_CompareOp_Never,
+	GFX_CompareOp_Always,
+	GFX_CompareOp_Less,
+	GFX_CompareOp_LessEqual,
+	GFX_CompareOp_Greater,
+	GFX_CompareOp_GreaterEqual,
+	GFX_CompareOp_Equal,
+	GFX_CompareOp_NotEqual,
 };
 
-enum Gfx_StencilOp {
-	Gfx_StencilOp_Default,
-	Gfx_StencilOp_Keep,
-	Gfx_StencilOp_Zero,
-	Gfx_StencilOp_Replace,
-	Gfx_StencilOp_IncrClamp,
-	Gfx_StencilOp_DecrClamp,
-	Gfx_StencilOp_Invert,
-	Gfx_StencilOp_IncrWrap,
-	Gfx_StencilOp_DecrWrap,
+enum GFX_StencilOp {
+	GFX_StencilOp_Default,
+	GFX_StencilOp_Keep,
+	GFX_StencilOp_Zero,
+	GFX_StencilOp_Replace,
+	GFX_StencilOp_IncrClamp,
+	GFX_StencilOp_DecrClamp,
+	GFX_StencilOp_Invert,
+	GFX_StencilOp_IncrWrap,
+	GFX_StencilOp_DecrWrap,
 };
 
-enum Gfx_BlendFactor {
-	Gfx_BlendFactor_Default,
-	Gfx_BlendFactor_Zero,
-	Gfx_BlendFactor_One,
-	Gfx_BlendFactor_SrcColor,
-	Gfx_BlendFactor_OneMinusSrcColor,
-	Gfx_BlendFactor_SrcAlpha,
-	Gfx_BlendFactor_OneMinusSrcAlpha,
-	Gfx_BlendFactor_DstAlpha,
-	Gfx_BlendFactor_OneMinusDstAlpha,
-	Gfx_BlendFactor_SrcAlphaSaturated,
-	Gfx_BlendFactor_BlendColor,
-	Gfx_BlendFactor_OneMinusBlendColor,
-	Gfx_BlendFactor_BlendAlpha,
-	Gfx_BlendFactor_OneMinusBlendAlpha,
-	Gfx_BlendFactor_Src1Color,
-	Gfx_BlendFactor_OneMinusSrc1Color,
-	Gfx_BlendFactor_Src1Alpha,
-	Gfx_BlendFactor_OneMinusSrc1Alpha,
+enum GFX_BlendFactor {
+	GFX_BlendFactor_Default,
+	GFX_BlendFactor_Zero,
+	GFX_BlendFactor_One,
+	GFX_BlendFactor_SrcColor,
+	GFX_BlendFactor_OneMinusSrcColor,
+	GFX_BlendFactor_SrcAlpha,
+	GFX_BlendFactor_OneMinusSrcAlpha,
+	GFX_BlendFactor_DstAlpha,
+	GFX_BlendFactor_OneMinusDstAlpha,
+	GFX_BlendFactor_SrcAlphaSaturated,
+	GFX_BlendFactor_BlendColor,
+	GFX_BlendFactor_OneMinusBlendColor,
+	GFX_BlendFactor_BlendAlpha,
+	GFX_BlendFactor_OneMinusBlendAlpha,
+	GFX_BlendFactor_Src1Color,
+	GFX_BlendFactor_OneMinusSrc1Color,
+	GFX_BlendFactor_Src1Alpha,
+	GFX_BlendFactor_OneMinusSrc1Alpha,
 };
 
-enum Gfx_BlendOp {
-	Gfx_BlendOp_Default,
-	Gfx_BlendOp_Add,
-	Gfx_BlendOp_Subtract,
-	Gfx_BlendOp_ReverseSubtract,
-	Gfx_BlendOp_Min,
-	Gfx_BlendOp_Max,
+enum GFX_BlendOp {
+	GFX_BlendOp_Default,
+	GFX_BlendOp_Add,
+	GFX_BlendOp_Subtract,
+	GFX_BlendOp_ReverseSubtract,
+	GFX_BlendOp_Min,
+	GFX_BlendOp_Max,
 };
 
-enum Gfx_ColorMask {
-	Gfx_ColorMask_Default = 0,
-	Gfx_ColorMask_None   = 0x10,
-	Gfx_ColorMask_R      = 0x1,
-	Gfx_ColorMask_G      = 0x2,
-	Gfx_ColorMask_RG     = 0x3,
-	Gfx_ColorMask_B      = 0x4,
-	Gfx_ColorMask_RB     = 0x5,
-	Gfx_ColorMask_GB     = 0x6,
-	Gfx_ColorMask_RGB    = 0x7,
-	Gfx_ColorMask_A      = 0x8,
-	Gfx_ColorMask_RA     = 0x9,
-	Gfx_ColorMask_GA     = 0xA,
-	Gfx_ColorMask_RGA    = 0xB,
-	Gfx_ColorMask_BA     = 0xC,
-	Gfx_ColorMask_RBA    = 0xD,
-	Gfx_ColorMask_GBA    = 0xE,
-	Gfx_ColorMask_RGBA   = 0xF,
+enum GFX_ColorMask {
+	GFX_ColorMask_Default = 0,
+	GFX_ColorMask_None   = 0x10,
+	GFX_ColorMask_R      = 0x1,
+	GFX_ColorMask_G      = 0x2,
+	GFX_ColorMask_RG     = 0x3,
+	GFX_ColorMask_B      = 0x4,
+	GFX_ColorMask_RB     = 0x5,
+	GFX_ColorMask_GB     = 0x6,
+	GFX_ColorMask_RGB    = 0x7,
+	GFX_ColorMask_A      = 0x8,
+	GFX_ColorMask_RA     = 0x9,
+	GFX_ColorMask_GA     = 0xA,
+	GFX_ColorMask_RGA    = 0xB,
+	GFX_ColorMask_BA     = 0xC,
+	GFX_ColorMask_RBA    = 0xD,
+	GFX_ColorMask_GBA    = 0xE,
+	GFX_ColorMask_RGBA   = 0xF,
 };
 
-enum Gfx_LoadOp {
-	Gfx_LoadOp_Default,
-	Gfx_LoadOp_Clear,
-	Gfx_LoadOp_Load,
-	Gfx_LoadOp_DontCare,
+enum GFX_LoadOp {
+	GFX_LoadOp_Default,
+	GFX_LoadOp_Clear,
+	GFX_LoadOp_Load,
+	GFX_LoadOp_DontCare,
 };
 
-enum Gfx_StoreOp {
-	Gfx_StoreOp_Default,
-	Gfx_StoreOp_Store,
-	Gfx_StoreOp_DontCare,
+enum GFX_StoreOp {
+	GFX_StoreOp_Default,
+	GFX_StoreOp_Store,
+	GFX_StoreOp_DontCare,
 };
 
-struct Gfx_Pass {
-	Gfx_View color;
-	Gfx_View resolve;
-	Gfx_View depth_stencil;
-	Gfx_LoadOp color_load;
-	Gfx_StoreOp color_store;
-	Gfx_LoadOp depth_load;
-	Gfx_StoreOp depth_store;
-	Gfx_LoadOp stencil_load;
-	Gfx_StoreOp stencil_store;
+struct GFX_Pass {
+	GFX_View color;
+	GFX_View resolve;
+	GFX_View depth_stencil;
+	GFX_LoadOp color_load;
+	GFX_StoreOp color_store;
+	GFX_LoadOp depth_load;
+	GFX_StoreOp depth_store;
+	GFX_LoadOp stencil_load;
+	GFX_StoreOp stencil_store;
 	V4 color_clear;
 	f32 depth_clear;
 	u8 stencil_clear;
 };
 
-enum Gfx_ImageType {
-	Gfx_ImageType_Default,
-	Gfx_ImageType_2D,
-	Gfx_ImageType_Cube,
-	Gfx_ImageType_3D,
-	Gfx_ImageType_Array,
+enum GFX_ImageType {
+	GFX_ImageType_Default,
+	GFX_ImageType_2D,
+	GFX_ImageType_Cube,
+	GFX_ImageType_3D,
+	GFX_ImageType_Array,
 };
 
-struct Gfx_ImageDesc {
-	Gfx_ImageType type;
+struct GFX_ImageDesc {
+	GFX_ImageType type;
 	u32 width;
 	u32 height;
 	u32 slices_count;
 	b32 mipmaps;
-	Gfx_Format format;
+	GFX_Format format;
 	u32 samples;
 };
 
-struct Gfx_ViewDesc {
-	Gfx_Image image;
+struct GFX_ViewDesc {
+	GFX_Image image;
 	u32 mip_level;
 	u32 mip_level_count;
 	u32 slice;
@@ -215,33 +215,33 @@ struct Gfx_ViewDesc {
 	b32 stencil;
 };
 
-struct Gfx_SamplerDesc {
-	Gfx_Filter min_filter;
-	Gfx_Filter mag_filter;
-	Gfx_Filter mipmap_filter;
-	Gfx_Wrap wrap_u;
-	Gfx_Wrap wrap_v;
-	Gfx_Wrap wrap_w;
+struct GFX_SamplerDesc {
+	GFX_Filter min_filter;
+	GFX_Filter mag_filter;
+	GFX_Filter mipmap_filter;
+	GFX_Wrap wrap_u;
+	GFX_Wrap wrap_v;
+	GFX_Wrap wrap_w;
 	f32 min_lod;
 	f32 max_lod;
-	Gfx_BorderColor border_color;
-	Gfx_CompareOp compare;
+	GFX_BorderColor border_color;
+	GFX_CompareOp compare;
 	u32 max_anisotropy;
 };
 
-struct Gfx_PipelineDesc {
+struct GFX_PipelineDesc {
 	b32 compute;
-	Gfx_Shader shader;
-	Gfx_Format pixel_format;
-	Gfx_Format depth_pixel_format;
+	GFX_Shader shader;
+	GFX_Format pixel_format;
+	GFX_Format depth_pixel_format;
 	V4 blend_color;
 	b32 only_vert;
 	b32 only_depth;
 };
 
-struct Gfx_DepthState {
-	Gfx_Format pixel_format;
-	Gfx_CompareOp compare;
+struct GFX_DepthState {
+	GFX_Format pixel_format;
+	GFX_CompareOp compare;
 	b32 write_enabled;
 	b32 test_disable;
 	f32 bias;
@@ -249,27 +249,27 @@ struct Gfx_DepthState {
 	f32 bias_clamp;
 };
 
-struct Gfx_BlendState {
+struct GFX_BlendState {
 	b32 enabled;
-	Gfx_BlendFactor src_factor_rgb;
-	Gfx_BlendFactor dst_factor_rgb;
-	Gfx_BlendOp op_rgb;
-	Gfx_BlendFactor src_factor_alpha;
-	Gfx_BlendFactor dst_factor_alpha;
-	Gfx_BlendOp op_alpha;
-	Gfx_ColorMask write_mask;
+	GFX_BlendFactor src_factor_rgb;
+	GFX_BlendFactor dst_factor_rgb;
+	GFX_BlendOp op_rgb;
+	GFX_BlendFactor src_factor_alpha;
+	GFX_BlendFactor dst_factor_alpha;
+	GFX_BlendOp op_alpha;
+	GFX_ColorMask write_mask;
 };
 
-struct Gfx_PipelineState {
-	Gfx_DepthState depth;
-	Gfx_BlendState blend;
-	Gfx_PrimitiveType primitive_type;
-	Gfx_CullMode cull_mode;
-	Gfx_FaceWinding face_winding;
+struct GFX_PipelineState {
+	GFX_DepthState depth;
+	GFX_BlendState blend;
+	GFX_PrimitiveType primitive_type;
+	GFX_CullMode cull_mode;
+	GFX_FaceWinding face_winding;
 	u32 sample_count;
 };
 
-struct Gfx_Mesh {
+struct GFX_Mesh {
 	u32 base_vert;
 	u32 vert_count;
 	u32 base_index;
@@ -277,20 +277,20 @@ struct Gfx_Mesh {
 	Rng3 aabb;
 };
 
-enum Gfx_BindType {
-	Gfx_BindType_Default,
-	Gfx_BindType_Storage,
-	Gfx_BindType_Image,
-	Gfx_BindType_Sampler,
+enum GFX_BindType {
+	GFX_BindType_Default,
+	GFX_BindType_Storage,
+	GFX_BindType_Image,
+	GFX_BindType_Sampler,
 };
 
-struct Gfx_DescriptorDesc {
-	Gfx_BindType type;
+struct GFX_DescriptorDesc {
+	GFX_BindType type;
 	u32 binding;
 	u32 count;
 };
 
-struct Gfx_BufferDesc {
+struct GFX_BufferDesc {
 	u32 binding;
 	u64 size;
 	b32 gpu;
@@ -298,15 +298,15 @@ struct Gfx_BufferDesc {
 	b32 no_double;
 };
 
-enum Gfx_StageType {
-	Gfx_StageType_Texture = 1,
-	Gfx_StageType_Buffer,
-	Gfx_StageType_VertIndex,
+enum GFX_StageType {
+	GFX_StageType_Texture = 1,
+	GFX_StageType_Buffer,
+	GFX_StageType_VertIndex,
 };
 
-struct Gfx_Stage {
-	Gfx_StageType type;
-	Gfx_Image img;
+struct GFX_Stage {
+	GFX_StageType type;
+	GFX_Image img;
 	u64 buf;
 	u64 index_buf;
 	u64 stage_off;
@@ -315,19 +315,19 @@ struct Gfx_Stage {
 	u64 index_size;
 };
 
-struct Gfx_DrawCtx {
+struct GFX_DrawCtx {
 	u32 idx;
 };
 
-struct Gfx_DoubleBuffer {
+struct GFX_DoubleBuffer {
 	void** p;
 	u64 size;
 };
 
-struct Gfx_UploadOp {
+struct GFX_UploadOp {
 	u64 dst;
-	Gfx_Image img;
-	Slice<Slice<u8>> src;
+	GFX_Image img;
+	Slice<Bytes> src;
 	u64 stage_off;
 	u64 size;
 };
@@ -340,7 +340,7 @@ struct Gfx_UploadOp {
 	#define VK_CHECK(expr)                 \
 		{                                     \
 			if(expr != VK_SUCCESS) {           \
-				Error("%s", vk_result_str(expr)); \
+				log_error("%s", vk_result_str(expr)); \
 				InvalidPath;                      \
 			}                                   \
 		}
@@ -403,19 +403,19 @@ struct VK_Image {
 	VkImage h;
 	VkDeviceMemory memory;
 	u64 mem_size;
-	Gfx_ImageType type;
+	GFX_ImageType type;
 	u32 width;
 	u32 height;
 	u32 count;
 	u32 mip_count;
-	Gfx_Format format;
+	GFX_Format format;
 	u32 sample_count;
 	VK_Sync sync;
 };
 
 struct VK_View {
 	VkImageView h;
-	Gfx_Image img;
+	GFX_Image img;
 	u32 mip_level;
 	u32 slice;
 	u32 mip_level_count;
@@ -424,16 +424,16 @@ struct VK_View {
 
 struct VK_Sampler {
 	VkSampler h;
-	Gfx_Filter min_filter;
-	Gfx_Filter mag_filter;
-	Gfx_Filter mipmap_filter;
-	Gfx_Wrap wrap_u;
-	Gfx_Wrap wrap_v;
-	Gfx_Wrap wrap_w;
+	GFX_Filter min_filter;
+	GFX_Filter mag_filter;
+	GFX_Filter mipmap_filter;
+	GFX_Wrap wrap_u;
+	GFX_Wrap wrap_v;
+	GFX_Wrap wrap_w;
 	f32 min_lod;
 	f32 max_lod;
-	Gfx_BorderColor border_color;
-	Gfx_CompareOp compare;
+	GFX_BorderColor border_color;
+	GFX_CompareOp compare;
 	u32 max_anisotropy;
 };
 
@@ -443,10 +443,10 @@ struct VK_Shader {
 
 struct VK_Pipeline {
 	VkPipeline h;
-	Gfx_Shader shader;
+	GFX_Shader shader;
 	b32 compute;
-	Gfx_Format pixel_format;
-	Gfx_Format depth_pixel_format;
+	GFX_Format pixel_format;
+	GFX_Format depth_pixel_format;
 	V4 blend_color;
 	b32 only_vert;
 	b32 only_depth;
@@ -479,39 +479,39 @@ struct VK_Device {
 struct VK_Swapchain {
 	VkSwapchainKHR h;
 	VkSurfaceFormatKHR surface_format;  
-	Gfx_Format format;
+	GFX_Format format;
 	VkPresentModeKHR present_mode;
-	VkImage images[Gfx_MaxImagesInFlight];
-	VkImageView views[Gfx_MaxImagesInFlight];
+	VkImage images[GFX_MaxImagesInFlight];
+	VkImageView views[GFX_MaxImagesInFlight];
 	VK_Image depth_attachment;
 	VkSwapchainKHR h_old;
-	VkImageView old_view[Gfx_MaxImagesInFlight];
+	VkImageView old_view[GFX_MaxImagesInFlight];
 };
 
 VkBool32 vk_debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT message_severity, VkDebugUtilsMessageTypeFlagsEXT message_types, const VkDebugUtilsMessengerCallbackDataEXT* callback_data, void* user_data);
 void vk_surface_create();
 String vk_result_str(VkResult result);
-VkImageCreateFlags vk_image_create_flags(Gfx_ImageType t);
-VkImageType vk_image_type(Gfx_ImageType t);
-VkImageUsageFlags vk_image_usage(Gfx_Format fmt);
-VkFormat vk_format(Gfx_Format fmt);
-VkImageAspectFlagBits vk_aspect(Gfx_Format fmt);
+VkImageCreateFlags vk_image_create_flags(GFX_ImageType t);
+VkImageType vk_image_type(GFX_ImageType t);
+VkImageUsageFlags vk_image_usage(GFX_Format fmt);
+VkFormat vk_format(GFX_Format fmt);
+VkImageAspectFlagBits vk_aspect(GFX_Format fmt);
 
-VkPrimitiveTopology vk_primitive_topology(Gfx_PrimitiveType t);
-VkCullModeFlags vk_cullmode(Gfx_CullMode cm);
-VkFrontFace vk_frontface(Gfx_FaceWinding fw);
-VkCompareOp vk_compare_op(Gfx_CompareOp op);
-VkStencilOp vk_stencil_op(Gfx_StencilOp op);
-VkBlendOp vk_blend_op(Gfx_BlendOp op);
-VkBlendFactor vk_blend_factor(Gfx_BlendFactor f);
-VkColorComponentFlags vk_color_write_mask(Gfx_ColorMask m);
-VkAttachmentLoadOp vk_load_op(Gfx_LoadOp a);
-VkAttachmentStoreOp vk_store_op(Gfx_StoreOp a);
-VkImageViewType vk_image_view_type(Gfx_ImageType t);
-VkFilter vk_sampler_minmag_filter(Gfx_Filter f);
-VkSamplerMipmapMode vk_sampler_mipmap_mode(Gfx_Filter f);
-VkSamplerAddressMode vk_sampler_address_mode(Gfx_Wrap f);
-VkBorderColor vk_sampler_border_color(Gfx_BorderColor c);
+VkPrimitiveTopology vk_primitive_topology(GFX_PrimitiveType t);
+VkCullModeFlags vk_cullmode(GFX_CullMode cm);
+VkFrontFace vk_frontface(GFX_FaceWinding fw);
+VkCompareOp vk_compare_op(GFX_CompareOp op);
+VkStencilOp vk_stencil_op(GFX_StencilOp op);
+VkBlendOp vk_blend_op(GFX_BlendOp op);
+VkBlendFactor vk_blend_factor(GFX_BlendFactor f);
+VkColorComponentFlags vk_color_write_mask(GFX_ColorMask m);
+VkAttachmentLoadOp vk_load_op(GFX_LoadOp a);
+VkAttachmentStoreOp vk_store_op(GFX_StoreOp a);
+VkImageViewType vk_image_view_type(GFX_ImageType t);
+VkFilter vk_sampler_minmag_filter(GFX_Filter f);
+VkSamplerMipmapMode vk_sampler_mipmap_mode(GFX_Filter f);
+VkSamplerAddressMode vk_sampler_address_mode(GFX_Wrap f);
+VkBorderColor vk_sampler_border_color(GFX_BorderColor c);
 
 b32 vk_sync_needed(VK_Sync prev, VK_Sync next);
 VkImageMemoryBarrier2 vk_sync_make_image_barrier(VkImage image, VkImageSubresourceRange range, VK_Sync prev, VK_Sync next);
@@ -536,7 +536,7 @@ void vk_end_cmd(VkCommandBuffer cmd);
 void vk_submit_cmd(VkCommandBuffer cmd);
 
 VkShaderModule vk_make_shader(Slice<u8> code);
-VkPipeline vk_make_pipeline(Gfx_PipelineDesc desc);
+VkPipeline vk_make_pipeline(GFX_PipelineDesc desc);
 void vk_loader_load_core();
 void vk_loader_load_instance();
 void vk_loader_load_device();
@@ -550,18 +550,18 @@ void vk_make_mipmaps(VkCommandBuffer cmd, VK_Image& image);
 
 ////////////////////////////////////////////////////////////////////////
 // @Gfx
-struct Gfx_PipelineStats {
+struct GFX_PipelineStats {
 	u64 vert_invocations;
 	u64 frag_invocations;
 };
 
-struct Gfx_ProfEvent {
+struct GFX_ProfEvent {
 	String name;
 	u32 depth : 8;
 	u32 col : 24;
 };
 
-struct Gfx_State {
+struct GFX_State {
 	Arena arena;
 	VkAllocationCallbacks allocator_;
 	VkAllocationCallbacks* allocator;
@@ -571,26 +571,26 @@ struct Gfx_State {
 	VK_Device device;
 	VK_Swapchain swapchain;
 
-	VkQueryPool query_pools[Gfx_FramesInFlight];
-	VkQueryPool stats_query_pools[Gfx_FramesInFlight];
+	VkQueryPool query_pools[GFX_FramesInFlight];
+	VkQueryPool stats_query_pools[GFX_FramesInFlight];
 	u32 stack_depth;
 	u32 stack_idx[32];
-	u32 inflight_query_count[Gfx_FramesInFlight];
-	Array<Gfx_ProfEvent, 32> inflight_events[Gfx_FramesInFlight];
+	u32 inflight_query_count[GFX_FramesInFlight];
+	Array<GFX_ProfEvent, 32> inflight_events[GFX_FramesInFlight];
 	f32 ns_per_tick;
 	struct {
 		u64 gpu_cal;
 		u64 tsc_cal;
-	} inflight_cal[Gfx_FramesInFlight];
+	} inflight_cal[GFX_FramesInFlight];
 	// ProfTrack track;
 
-	VkSemaphore image_available_semaphores[Gfx_MaxImagesInFlight];
-	VkSemaphore render_complete_semaphores[Gfx_MaxImagesInFlight];
-	VkSemaphore compute_complete_semaphores[Gfx_MaxImagesInFlight];
-	VkFence in_flight_fences[Gfx_FramesInFlight];
+	VkSemaphore image_available_semaphores[GFX_MaxImagesInFlight];
+	VkSemaphore render_complete_semaphores[GFX_MaxImagesInFlight];
+	VkSemaphore compute_complete_semaphores[GFX_MaxImagesInFlight];
+	VkFence in_flight_fences[GFX_FramesInFlight];
 
-	VkCommandBuffer render_cmds[Gfx_FramesInFlight];
-	VkCommandBuffer upload_cmds[Gfx_FramesInFlight];
+	VkCommandBuffer render_cmds[GFX_FramesInFlight];
+	VkCommandBuffer upload_cmds[GFX_FramesInFlight];
 
 	VkDescriptorPool descriptor_pool;
 	VkDescriptorSetLayout descriptor_set_layout;
@@ -601,11 +601,11 @@ struct Gfx_State {
 	u64 target_images_mem_usage;
 
 	struct {
-		VkDescriptorBindingFlags binding_flags[Gfx_MaxBindings];
-		VkDescriptorSetLayoutBinding bindings[Gfx_MaxBindings];
+		VkDescriptorBindingFlags binding_flags[GFX_MaxBindings];
+		VkDescriptorSetLayoutBinding bindings[GFX_MaxBindings];
 		u32 binds_count;
-		VkDescriptorBufferInfo buffers[Gfx_MaxBindings];
-		VkWriteDescriptorSet writes[Gfx_MaxBindings];
+		VkDescriptorBufferInfo buffers[GFX_MaxBindings];
+		VkWriteDescriptorSet writes[GFX_MaxBindings];
 		u32 writes_count;
 	} descriptor_writer;
 
@@ -628,27 +628,27 @@ struct Gfx_State {
 	u32 cur_image;
 	u32 cur_frame;
 
-	PoolGen<VK_Shader, Gfx_MaxShaders, Gfx_Shader> shaders;
-	PoolGen<VK_Pipeline, Gfx_MaxPipelines, Gfx_Pipeline> pipelines;
-	PoolGen<VK_Image, Gfx_MaxImages, Gfx_Image> images;
-	PoolGen<VK_View, Gfx_MaxViews, Gfx_View> views;
-	PoolGen<VK_View, Gfx_MaxCubeViews, Gfx_View> cubemap_views;
-	PoolGen<VK_Sampler, Gfx_MaxSamplers, Gfx_Sampler> samplers;
+	PoolGen<VK_Shader, GFX_MaxShaders, GFX_Shader> shaders;
+	PoolGen<VK_Pipeline, GFX_MaxPipelines, GFX_Pipeline> pipelines;
+	PoolGen<VK_Image, GFX_MaxImages, GFX_Image> images;
+	PoolGen<VK_View, GFX_MaxViews, GFX_View> views;
+	PoolGen<VK_View, GFX_MaxCubeViews, GFX_View> cubemap_views;
+	PoolGen<VK_Sampler, GFX_MaxSamplers, GFX_Sampler> samplers;
 
 	RingBuffer stage_ring;
 	VkSemaphore stage_semaphore;
 	u64 stage_next_value;
 	Mutex stage_mutex;
-	Queue<Gfx_UploadOp, 256> stage_ops;
+	Queue<GFX_UploadOp, 256> stage_ops;
 	Futex stage_epoch;
 	struct StageBatch {
 		VkCommandBuffer cmd;
 		u64 val;
 		u64 ring_end;
 	};
-	Queue<StageBatch, Gfx_FramesInFlight> inflight;
+	Queue<StageBatch, GFX_FramesInFlight> inflight;
 
-	Gfx_Pass prev_pass;
+	GFX_Pass prev_pass;
 	b32 is_first_pass;
 
 	///////////////////////////////////
@@ -798,57 +798,57 @@ struct Gfx_State {
 #undef X
 };
 
-u32 gfx_format_bytesize(Gfx_Format fmt);
+u32 gfx_format_bytesize(GFX_Format fmt);
 
-Gfx_Shader gfx_make_shader(Slice<u8> shd);
-Gfx_Pipeline gfx_make_pipeline(Gfx_PipelineDesc desc);
-Gfx_Image gfx_make_image(Gfx_ImageDesc desc);
-Gfx_View gfx_make_view(Gfx_ViewDesc desc);
-Gfx_Sampler gfx_make_sampler(Gfx_SamplerDesc desc);
+GFX_Shader gfx_make_shader(Slice<u8> shd);
+GFX_Pipeline gfx_make_pipeline(GFX_PipelineDesc desc);
+GFX_Image gfx_make_image(GFX_ImageDesc desc);
+GFX_View gfx_make_view(GFX_ViewDesc desc);
+GFX_Sampler gfx_make_sampler(GFX_SamplerDesc desc);
 u64 gfx_make_buffer(u64 size, b32 gpu, u64 align = 16);
 
-Gfx_PipelineDesc gfx_query_pipeline_desc(Gfx_Pipeline pip);
-Gfx_ImageDesc gfx_query_image_desc(Gfx_Image img);
+GFX_PipelineDesc gfx_query_pipeline_desc(GFX_Pipeline pip);
+GFX_ImageDesc gfx_query_image_desc(GFX_Image img);
 
-void gfx_update_shader(Gfx_Shader shd, Slice<u8> code);
-void gfx_update_pipeline(Gfx_Pipeline pip, Gfx_PipelineDesc desc);
-u64 gfx_upload(Slice<Gfx_UploadOp> ops);
+void gfx_update_shader(GFX_Shader shd, Slice<u8> code);
+void gfx_update_pipeline(GFX_Pipeline pip, GFX_PipelineDesc desc);
+u64 gfx_upload(Slice<GFX_UploadOp> ops);
 void gfx_stage_pump();
 void gfx_wait(u64 ticket);
 u64 gfx_completed();
 
-void gfx_destroy_image(Gfx_Image img);
-void gfx_destroy_view(Gfx_View view);
-void gfx_destroy_shader(Gfx_Shader shd);
-void gfx_destroy_pipeline(Gfx_Pipeline pip);
+void gfx_destroy_image(GFX_Image img);
+void gfx_destroy_view(GFX_View view);
+void gfx_destroy_shader(GFX_Shader shd);
+void gfx_destroy_pipeline(GFX_Pipeline pip);
 
 void gfx_apply_viewport(Rng2 rect, b32 y_origin_at_bottom = false);
 void gfx_apply_scissor(Rng2 rect);
-void gfx_apply_primitive_type(Gfx_PrimitiveType t);
-void gfx_apply_cull_mode(Gfx_CullMode cm);
-void gfx_apply_face_winding(Gfx_FaceWinding fw);
+void gfx_apply_primitive_type(GFX_PrimitiveType t);
+void gfx_apply_cull_mode(GFX_CullMode cm);
+void gfx_apply_face_winding(GFX_FaceWinding fw);
 void gfx_apply_depth_test(b32 disable);
 void gfx_apply_depth_write(b32 enable);
-void gfx_apply_depth_compare(Gfx_CompareOp op);
+void gfx_apply_depth_compare(GFX_CompareOp op);
 void gfx_apply_color_blend_enable(b32 enable);
-void gfx_apply_color_blend_equation(Gfx_BlendState bs);
-void gfx_apply_color_blend_mask(Gfx_BlendState bs);
+void gfx_apply_color_blend_equation(GFX_BlendState bs);
+void gfx_apply_color_blend_mask(GFX_BlendState bs);
 void gfx_apply_sample(u32 sample_count);
 void gfx_apply_sample_mask(u32 sample_count, u32 mask);
 void gfx_apply_alpha_to_coverage(b32 enable);
 
-void gfx_push_ctx(Gfx_DrawCtx constants);
+void gfx_push_ctx(GFX_DrawCtx constants);
 void gfx_draw(u32 base_vert, u32 vert_count, u32 instance_count = 1, u32 base_instance = 0);
 void gfx_draw_indirect(Region region, u64 buf, u32 offset, u32 stride);
-void gfx_draw_mesh(Gfx_Mesh mesh);
+void gfx_draw_mesh(GFX_Mesh mesh);
 
-void gfx_begin_pass(Gfx_Pass pass);
+void gfx_begin_pass(GFX_Pass pass);
 void gfx_end_pass();
 
-void gfx_bind_pipeline(Gfx_Pipeline pip);
-void gfx_make_bind(Gfx_DescriptorDesc desc);
+void gfx_bind_pipeline(GFX_Pipeline pip);
+void gfx_make_bind(GFX_DescriptorDesc desc);
 void gfx_bind_buffer(u64 buf, u64 size, u32 binding);
-void gfx_make_binding_buffers(Slice<Gfx_BufferDesc> descs);
+void gfx_make_binding_buffers(Slice<GFX_BufferDesc> descs);
 void gfx_flush_descriptors();
 void gfx_idle();
 

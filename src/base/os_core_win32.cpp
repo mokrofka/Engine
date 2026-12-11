@@ -1,6 +1,5 @@
 #include "base.h"
 
-#if OS_WINDOWS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <windowsx.h>
@@ -131,7 +130,7 @@ void os_console_write(String message, u32 color) {
   HANDLE console_handle = GetStdHandle(STD_OUTPUT_HANDLE);
 
   u32 levels[] = {8, 1, 2, 6, 4};
-  // Trace, Debug, Info, Warn, Error
+  // Trace, Debug, log_info, Warn, Error
   SetConsoleTextAttribute(console_handle, levels[color]);
   OutputDebugStringA((char*)message.str);
   LPDWORD number_written = 0;
@@ -184,7 +183,7 @@ String    os_get_current_filepath()     { return st.binary_filepath; }
 
 //////////////////////////////////////////////////////////////////////////
 // Memory
-#define PAGE_SIZE 4096
+#define OS_PAGE_SIZE 4096
 u8*   os_reserve(u64 size)                  { return (u8*)VirtualAlloc(0, size, MEM_RESERVE, PAGE_READWRITE); }
 void  os_commit(void* ptr, u64 size)        { VirtualAlloc(ptr, size, MEM_COMMIT, PAGE_READWRITE); }
 void  os_decommit(void* ptr, u64 size)      { VirtualFree(ptr, size, MEM_DECOMMIT); }
@@ -592,4 +591,3 @@ LRESULT CALLBACK win32_process_message(HWND hwnd, u32 msg, WPARAM w_param, LPARA
   return DefWindowProcA(hwnd, msg, w_param, l_param);
 }
 
-#endif

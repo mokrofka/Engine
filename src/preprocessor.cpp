@@ -14,14 +14,14 @@ i32 main(i32 count, char** args) {
 		"types.h",
 	};
 	Array<String, ArrayCount(files)> buffers = {};
-	LoopArray(i, files) {
-		buffers[i] = os_file_path_read_all_str(scratch, push_strf(scratch, "%s/../src/%s", os_cur_directory(), files[i]));
+	Loop(i, ArrayCount(files)) {
+		buffers[i] = os_file_path_read_all_str(scratch, strf(scratch, "%s/../src/%s", os_cur_directory(), files[i]));
 	}
 	var string = dstr_make(scratch);
 	var enum_meta_type_string = dstr_make(scratch);
 	dstr_push(enum_meta_type_string, "enum {\n");
 	b32 first_enum_meta_type = true;
-	LoopArray(i, files) {
+	Loop(i, ArrayCount(files)) {
 		Slice tokens = tokens_from_str(scratch, buffers[i]);
 		Parser p = parser_make(tokens);
 		while(p.cur < p.tokens.count) {
@@ -30,7 +30,7 @@ i32 main(i32 count, char** args) {
 				if(str_match(tok.str, "Introspect")) {
 					tok_expect_name(p, "struct");
 					Token struct_name = tok_expect(p, TokenType_Identifier);
-					dstr_push(string, push_strf(scratch, "MemberDefinition members_of_%s[] = {\n", struct_name.str));
+					dstr_pushf(string, "MemberDefinition members_of_%s[] = {\n", struct_name.str);
 					tok_expect(p, TokenType_OpenBrace);
 					while(!tok_match(p, TokenType_CloseBrace)) {
 						Token field_type = tok_expect(p, TokenType_Identifier);
@@ -40,19 +40,19 @@ i32 main(i32 count, char** args) {
 							tok_expect(p, TokenType_CloseBracket);
 						}
 						tok_expect(p, TokenType_Semicolon);
-						String s = push_strf(scratch, "\t{MetaType_%s, \"%s\", OffsetOf(%s,%s)},\n", field_type.str, field_name.str, struct_name.str, field_name.str);
+						String s = strf(scratch, "\t{MetaType_%s, \"%s\", OffsetOf(%s,%s)},\n", field_type.str, field_name.str, struct_name.str, field_name.str);
 						dstr_push(string, s);
 
 						// Enum meta type
-						String meta_type = push_strf(scratch, "MetaType_%s", field_type.str);
+						String meta_type = strf(scratch, "MetaType_%s", field_type.str);
 						u64 h = hash(meta_type);
 						if(!map_exists(saved, h)) {
-							meta_type = push_strf(scratch, "\t%s", meta_type);
+							meta_type = strf(scratch, "\t%s", meta_type);
 							if(first_enum_meta_type) {
-								meta_type = push_strf(scratch, "%s = %u", meta_type, MetaType_COUNT);
+								meta_type = strf(scratch, "%s = %u", meta_type, MetaType_COUNT);
 								first_enum_meta_type = false;
 							}
-							meta_type = push_strf(scratch, "%s,\n", meta_type);
+							meta_type = strf(scratch, "%s,\n", meta_type);
 							map_set(saved, h, {});
 							dstr_push(enum_meta_type_string, meta_type);
 						}
@@ -64,7 +64,7 @@ i32 main(i32 count, char** args) {
 	}
 	dstr_push(enum_meta_type_string, "};\n");
 	dstr_push(enum_meta_type_string, string);
-	os_file_path_write_all(push_strf(scratch, "%s/../src/generated.h", os_cur_directory()), dstr_slice(enum_meta_type_string));
+	os_file_path_write_all(strf(scratch, "%s/../src/generated.h", os_cur_directory()), dstr_slice(enum_meta_type_string));
 	os_exit(0);
 }
 

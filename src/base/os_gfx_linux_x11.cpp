@@ -1,7 +1,5 @@
 #include "base.h"
 
-#if OS_LINUX && GFX_X11
-
 #include <xcb/xcb.h>
 #include <X11/keysym.h>
 #include <xcb/xcb_keysyms.h> // to handle keys
@@ -51,8 +49,8 @@ struct X11State {
 		f32 y;
 		b8 buttons[MouseButton_COUNT];
 	};
-	BitArray<256> cur_keys;
-	BitArray<256> prev_keys;
+	u64 cur_keys[(256+63)/64];
+	u64 prev_keys[(256+63)/64];
 	MouseState cur_mouse;
 	MouseState prev_mouse;
 	V2 wheel;
@@ -170,7 +168,7 @@ Key lnx_x11_keycode_translate(u32 keysym) {
 }
 
 u8 os_key_to_character(Key key, OS_Modifiers modifiers) {
-	b32 shift = flag_has(modifiers, OS_Modifier_Shift);
+	b32 shift = has_flag(modifiers, OS_Modifier_Shift);
 	#define LETTER(K, c)           case Key_##K: return shift ? (c - 'a' + 'A') : c;
 	#define PAIR(K, normal, shift_) case Key_##K: return shift ? shift_ : normal;
 	switch(key) {
@@ -223,7 +221,7 @@ unit_local void lnx_x11_handle_selection_request(xcb_selection_request_event_t* 
 			xcb_change_property(g.connection, XCB_PROP_MODE_REPLACE, req->requestor, prop, XCB_ATOM_ATOM, 32, ArrayCount(supported), supported);
 			notify.property = prop;
 		} else if(req->target == g.clipboard.utf8_atom) {
-			xcb_change_property(g.connection, XCB_PROP_MODE_REPLACE, req->requestor, prop, req->target, 8, g.clipboard.str_to_write.size, g.clipboard.str_to_write.str);
+			xcb_change_property(g.connection, XCB_PROP_MODE_REPLACE, req->requestor, prop, req->target, 8, g.clipboard.str_to_write.pos, g.clipboard.str_to_write.str);
 			notify.property = prop;
 		}
 	}
@@ -235,9 +233,9 @@ unit_local b32 lnx_x11_update_modifiers() {
 	var& g = gfx_st;
 	var& k = g.cur_keys;
 	OS_Modifiers m = 0;
-	if(bit_array_get(k, Key_LShift)|| bit_array_get(k, Key_RShift))   m |= OS_Modifier_Shift;
-	if(bit_array_get(k, Key_LAlt)  || bit_array_get(k, Key_RAlt))     m |= OS_Modifier_Alt;
-	if(bit_array_get(k, Key_LCtrl) || bit_array_get(k, Key_RControl)) m |= OS_Modifier_Ctrl;
+	if(bitset_get(k, Key_LShift)|| bitset_get(k, Key_RShift))   m |= OS_Modifier_Shift;
+	if(bitset_get(k, Key_LAlt)  || bitset_get(k, Key_RAlt))     m |= OS_Modifier_Alt;
+	if(bitset_get(k, Key_LCtrl) || bitset_get(k, Key_RControl)) m |= OS_Modifier_Ctrl;
 	b32 changed = m != g.modifiers;
 	g.modifiers = m;
 	return changed;
@@ -258,8 +256,8 @@ unit_local void lnx_x11_handle_key(xcb_keycode_t keycode, b32 pressed) {
 			}
 		}
 	}
-	if(pressed && bit_array_get(g.cur_keys, key)) return;
-	bit_array_set(g.cur_keys, key, pressed);
+	if(pressed && bitset_get(g.cur_keys, key)) return;
+	bitset_assign(g.cur_keys, key, pressed);
 	if(lnx_x11_update_modifiers()) {
 		array_push(g.input_events, {
 			.type = OS_EventType_Modifier,
@@ -395,8 +393,8 @@ void os_gfx_init() {
 
 void os_pump_messages() {
 	var& g = gfx_st;
-	MemCopyStruct(&gfx_st.prev_keys, &gfx_st.cur_keys);
-	MemCopyStruct(&gfx_st.prev_mouse, &gfx_st.cur_mouse);
+	mem_copy_struct(&gfx_st.prev_keys, &gfx_st.cur_keys);
+	mem_copy_struct(&gfx_st.prev_mouse, &gfx_st.cur_mouse);
 	array_clear(g.input_events);
 	g.wheel = {};
 	g.mouse_x_delta = 0;
@@ -418,7 +416,7 @@ void os_pump_messages() {
 				i32 dy = values[2];
 				g.mouse_x_delta = dx;
 				g.mouse_y_delta = dy;
-				// Info("%i %i", dx, dy);
+				// log_info("%i %i", dx, dy);
 			}
 		}
 		switch(event->response_type & ~0x80) {
@@ -579,15 +577,15 @@ void os_mouse_set_pos(V2i pos) {
 ////////////////////////////////////////////////////////////////////////
 // Input
 Slice<OS_InputEvent> os_get_input_events() { return slice(gfx_st.input_events); }
-u64* os_get_keys() { return gfx_st.cur_keys.words; }
+u64* os_get_keys() { return gfx_st.cur_keys; }
 OS_Modifiers os_key_modifiers() { return gfx_st.modifiers; }
 f32 os_key_repeat_delay() { return gfx_st.key_repeat_delay_s; }
 f32 os_key_repeat_interval() { return gfx_st.key_repeat_interval_s; }
 
-b32 os_key_down(Key key)                         { return bit_array_get(gfx_st.cur_keys, key) == true; }
-b32 os_key_up(Key key)                           { return bit_array_get(gfx_st.cur_keys, key) == false; }
-b32 os_key_was_down(Key key)                     { return bit_array_get(gfx_st.prev_keys, key) == true; }
-b32 os_key_was_up(Key key)                       { return bit_array_get(gfx_st.prev_keys, key) == false; }
+b32 os_key_down(Key key)                         { return bitset_get(gfx_st.cur_keys, key) == true; }
+b32 os_key_up(Key key)                           { return bitset_get(gfx_st.cur_keys, key) == false; }
+b32 os_key_was_down(Key key)                     { return bitset_get(gfx_st.prev_keys, key) == true; }
+b32 os_key_was_up(Key key)                       { return bitset_get(gfx_st.prev_keys, key) == false; }
 b32 os_key_pressed(Key key)                      { return os_key_down(key) && os_key_was_up(key); }
 b32 os_key_released(Key key)                     { return os_key_up(key) && os_key_was_down(key); }
 
@@ -611,4 +609,3 @@ void imgui_platform_set_clipboard_text(struct ImGuiContext* ctx, const char* tex
 	os_clipboard_text_set(text);
 }
 
-#endif

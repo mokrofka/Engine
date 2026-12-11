@@ -1,6 +1,9 @@
+#if !BUILD_HOTRELOAD
+#include "com.cpp"
+#endif
 #include "base/base.cpp"
 
-shared_function void update(HotReloadData* data);
+extern "C" void update(HotReloadData* data);
 
 i32 main(i32 count, char* args[]) {
 	tctx_init();
@@ -9,7 +12,7 @@ i32 main(i32 count, char* args[]) {
 	HotReloadData state = {};
 	void (*com)(HotReloadData* data) = {};
 	OS_Handle lib = {};
-#if HOTRELOAD_BUILD
+#if BUILD_HOTRELOAD
 	state.lib_path = str_cat(scratch, os_cur_directory(), "/libgame.so");
 	lib = os_lib_open(state.lib_path);
 	Assign(com, os_lib_get_proc(lib, "update"));
@@ -24,5 +27,9 @@ i32 main(i32 count, char* args[]) {
 		Assign(com, os_lib_get_proc(lib, "update"));
 	}
 }
+
+
+
+
 
 

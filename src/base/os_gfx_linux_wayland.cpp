@@ -1,12 +1,8 @@
 #include "base.h"
 
-#if OS_LINUX && GFX_WAYLAND
-
-#undef unit_local_var
 #include <wayland-client.h>
-#include "wayland_extensions/xdg-shell-client-protocol.h"
-#include "wayland_extensions/xdg-shell-protocol.c"
-#define unit_local_var static
+#include "../../vendor/wayland_extensions/xdg-shell-client-protocol.h"
+#include "../../vendor/wayland_extensions/xdg-shell-protocol.c"
 
 #include <linux/input-event-codes.h>
 
@@ -283,8 +279,8 @@ void os_get_gfx_api_handlers(void* out) {
 }
 
 void os_input_update() {
-	MemCopyStruct(&wl_st.input.keyboard_previous, &wl_st.input.keyboard_current);
-	MemCopyStruct(&wl_st.input.mouse_previous, &wl_st.input.mouse_current);
+	mem_copy_struct(&wl_st.input.keyboard_previous, &wl_st.input.keyboard_current);
+	mem_copy_struct(&wl_st.input.mouse_previous, &wl_st.input.mouse_current);
 }
 
 b32 os_is_key_down(Key key)       { return wl_st.input.keyboard_current.keys[key] == true; }
@@ -294,4 +290,3 @@ b32 os_was_key_up(Key key)        { return wl_st.input.keyboard_previous.keys[ke
 b32 os_is_key_pressed(Key key)    { return os_is_key_down(key) && os_was_key_up(key); }
 b32 os_is_key_released(Key key)   { return os_is_key_up(key) && os_was_key_down(key); }
 
-#endif
