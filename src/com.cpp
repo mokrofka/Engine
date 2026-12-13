@@ -35,7 +35,7 @@ void destroy_attachment(Attachment& a) {
 	}
 }
 RenderTarget make_render_target(RenderTargetDesc desc) {
-	DefSet(desc.samples, GFX_DefaultSampleCount);
+	DefSet(desc.samples, GFX_DEFAULT_SAMPLE_COUNT);
 	RenderTarget res = {.desc = desc};
 	if(desc.color) {
 		res.color = make_attachment(res.desc.size, st->gfx.swapchain.format, desc.samples, false);
@@ -387,11 +387,11 @@ void reload_shader(String name) {
 	Scratch scratch;
 	var& g = *st;
 	log_info("reload '%s' shader", name);
-	ShaderModuleWithPipelines module; AssertOk(map_get(g.shader_to_module, hash(name), &module));
+	ShaderModuleWithPipelines* module = map_get_ptr(g.shader_to_module, hash(name)); Assert(module);
 	Slice code = os_file_path_read_all(scratch, strf(scratch, "%s/%s.spv", st->shader_compiled_dir, name));
-	gfx_update_shader(module.shd, code);
-	Loop(i, module.pipelines.count) {
-		GFX_Pipeline pip = module.pipelines[i];
+	gfx_update_shader(&module->shd, code);
+	Loop(i, module->pipelines.count) {
+		GFX_Pipeline pip = module->pipelines[i];
 		gfx_update_pipeline(pip, gfx_query_pipeline_desc(pip));
 	}
 }
@@ -512,7 +512,7 @@ void default_pip_state(GFX_PipelineState* s) {
 	DefSet(s->blend.write_mask, GFX_ColorMask_RGBA);
 	DefSet(s->blend.op_rgb, GFX_BlendOp_Add);
 	DefSet(s->blend.op_alpha, GFX_BlendOp_Add);
-	DefSet(s->sample_count, GFX_DefaultSampleCount);
+	DefSet(s->sample_count, GFX_DEFAULT_SAMPLE_COUNT);
 }
 
 void apply_pip_state_raw(GFX_PipelineState s) {
@@ -591,11 +591,11 @@ void r_init() {
 	// Descriptors
 	{
 		ProfScope("descriptors");
-		gfx_make_bind({.type = GFX_BindType_Image, .binding = Bindings::Textures, .count = GFX_MaxImages});
-		gfx_make_bind({.type = GFX_BindType_Sampler, .binding = Bindings::Samplers, .count = GFX_MaxSamplers});
-		gfx_make_bind({.type = GFX_BindType_Image, .binding = Bindings::CubeTextures, .count = GFX_MaxCubeViews});
-		g.gpu_vertices.size = MB(128);
-		g.gpu_indices.size = MB(64);
+		gfx_make_bind({.type = GFX_BindType_Image, .binding = Bindings::Textures, .count = GFX_MAX_IMAGES});
+		gfx_make_bind({.type = GFX_BindType_Sampler, .binding = Bindings::Samplers, .count = GFX_MAX_SAMPLERS});
+		gfx_make_bind({.type = GFX_BindType_Image, .binding = Bindings::CubeTextures, .count = GFX_MAX_CUBE_VIEWS});
+		g.gpu_vertices.size = 128*MB;
+		g.gpu_indices.size = 64*MB;
 		GFX_BufferDesc buffers[] = {
 			{
 				.binding = Bindings::Vertices,
@@ -613,7 +613,7 @@ void r_init() {
 			},
 			{
 				.binding = Bindings::CpuVertices,
-				.size = MB(1),
+				.size = 1*MB,
 				.out_buf = &g.cpu_vertices,
 			},
 			{
@@ -623,12 +623,12 @@ void r_init() {
 			},
 			{
 				.binding = Bindings::Materials,
-				.size = sizeof(GpuMaterial) * MaxMaterials,
+				.size = sizeof(GpuMaterial) * MAX_MATERIALS,
 				.out_buf = &g.cpu_materials,
 			},
 			{
 				.binding = Bindings::DrawCtx,
-				.size = sizeof(GpuDrawCall) * MaxThings,
+				.size = sizeof(GpuDrawCall) * MAX_THINGS,
 				.out_buf = &g.cpu_drawcalls,
 			},
 			// {
@@ -638,17 +638,17 @@ void r_init() {
 			// },
 			{
 				.binding = Bindings::UI_RectBinding,
-				.size = sizeof(UI_Rect) * MaxUIRects,
+				.size = sizeof(UI_Rect) * MAX_UI_RECTS,
 				.out_buf = &g.cpu_ui_rects,
 			},
 			{
 				.binding = Bindings::SkinMatrices,
-				.size = sizeof(M4x4) * MaxSkinMatrices,
+				.size = sizeof(M4x4) * MAX_SKIN_MATRICES,
 				.out_buf = &g.cpu_skin_matrices,
 			},
 			{
 				.binding = Bindings::Lights,
-				.size = sizeof(GpuLight) * MaxLights,
+				.size = sizeof(GpuLight) * MAX_LIGHTS,
 				.out_buf = &g.cpu_lights,
 			},
 		};
@@ -851,7 +851,7 @@ void r_end() {
 		cpu_state.cubemap = texture_descriptor_idx(g.cur_cubemap);
 		mem_copy_array(cpu_skin_matrices, g.skin_matrices.data, g.bones.count);
 		u32 it = 0;
-		Loop(i, MaxLights) {
+		Loop(i, MAX_LIGHTS) {
 			var light = g.lights.pool.data[i];
 			if(!light.active) continue;
 			cpu_lights[it++] = {
@@ -881,8 +881,8 @@ void r_end() {
 		begin_render_pass({&g.world_rt, .depth_store = GFX_StoreOp_Store, .only_depth = true});
 		// begin_render_pass({&g.world_rt});
 		{
-			gfx_apply_viewport(rng2_make(V2(), os_win_sizef() * g.scale), true);
-			gfx_apply_scissor(rng2_make(V2(), os_win_sizef()));
+			gfx_apply_viewport(rng2_make(V2(), v2(os_win_size()) * g.scale), true);
+			gfx_apply_scissor(rng2_make(V2(), v2(os_win_size())));
 			bind_pipeline(g.z_pass_pip);
 			// bind_pipeline(g.uber_pip);
 			Loop(i, g.pip_states.count) {
@@ -967,7 +967,7 @@ void r_end() {
 			gfx_draw_mesh(mesh);
 
 			// UI drawing
-			gfx_apply_viewport(rng2_make(V2(), os_win_sizef() * g.scale));
+			gfx_apply_viewport(rng2_make(V2(), v2(os_win_size()) * g.scale));
 			if(g.draw_rects.count) {
 				Loop(i, g.draw_rects.count) {
 					var rect = g.draw_rects[i];
@@ -1009,12 +1009,12 @@ void r_end() {
 	GfxBeginBlock("swapchain");
 	gfx_begin_pass({});
 	{
-		gfx_apply_viewport(rng2_make(V2(), os_win_sizef()));
+		gfx_apply_viewport(rng2_make(V2(), v2(os_win_size())));
 		bind_pipeline(g.uber_pip);
 		apply_pip_state({.sample_count = 1});
 		cpu_drawcalls[drawcall_count] = {
 			.type = ShaderType::Screen,
-			.cur_resolve_idx = GFX_DefaultSampleCount > 1 ?	g.world_rt.resolve.view.idx : g.world_rt.color.view.idx,
+			.cur_resolve_idx = GFX_DEFAULT_SAMPLE_COUNT > 1 ?	g.world_rt.resolve.view.idx : g.world_rt.color.view.idx,
 		};
 		gfx_push_ctx({drawcall_count++});
 		gfx_draw(0, 3);
@@ -1024,10 +1024,10 @@ void r_end() {
 		// };
 		// vk_push_constants({drawcall_count++});
 		// gfx_draw(0, 3);
-		ImGui::Render();
-		ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), st->gfx.render_cmds[st->gfx.cur_frame]);
-		ImGui::UpdatePlatformWindows();
-		ImGui::RenderPlatformWindowsDefault();
+		im::Render();
+		ImGui_ImplVulkan_RenderDrawData(im::GetDrawData(), st->gfx.render_cmds[st->gfx.cur_frame]);
+		im::UpdatePlatformWindows();
+		im::RenderPlatformWindowsDefault();
 	}
 	gfx_end_pass();
 	GfxEndBlock();
@@ -1193,7 +1193,7 @@ void draw_texture(Rng2 dst, Rng2 src, TextureId tex, u32 color, f32 corner_radiu
 		.tex_size = tex_size,
 		.texture = texture_descriptor_idx(tex),
 	};
-	for(var& x : vert.colors) x = ColorWhite;
+	for(var& x : vert.colors) x = WHITE;
 	array_push(g.draw_rects, vert);
 }
 
@@ -1210,7 +1210,7 @@ void draw_texture(Rng2 rect, TextureId tex) {
 		.tex_size = tex_size,
 		.texture = texture_descriptor_idx(tex),
 	};
-	for(var& x : vert.colors) x = ColorWhite;
+	for(var& x : vert.colors) x = WHITE;
 	array_push(g.draw_rects, vert);
 }
 
@@ -1356,9 +1356,9 @@ u32 imgui_mouse_button_translate(MouseButton button) {
 }
 
 void imgui_impl_new_frame() {
-	var& io = ImGui::GetIO();
+	var& io = im::GetIO();
 	io.DeltaTime = time_dt;
-	io.DisplaySize = os_win_sizef();
+	io.DisplaySize = v2(os_win_size());
 	var events = os_get_input_events();
 	for(var event : events) switch(event.type) {
 		case OS_EventType_Text: {
@@ -1383,19 +1383,19 @@ void imgui_impl_new_frame() {
 			io.AddKeyEvent(ImGuiMod_Ctrl, has_flag(event.modifier, OS_Modifier_Ctrl));
 		}break;
 	}
-	ImGui::NewFrame();
+	im::NewFrame();
 }
 
 void imgui_init() {
 	ProfFunc;
-	ImGui::CreateContext();
-	var& io = ImGui::GetIO();
+	im::CreateContext();
+	var& io = im::GetIO();
 	io.ConfigFlags = ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_DockingEnable;
 	io.KeyRepeatDelay = os_key_repeat_delay();
 	io.KeyRepeatRate = os_key_repeat_interval();
-	var& style = ImGui::GetStyle();
+	var& style = im::GetStyle();
 	style.FontScaleDpi = 1.3;
-	var& platform_io = ImGui::GetPlatformIO();
+	var& platform_io = im::GetPlatformIO();
 	platform_io.Platform_GetClipboardTextFn = imgui_platform_get_clipboard_text;
 	platform_io.Platform_SetClipboardTextFn = imgui_platform_set_clipboard_text;
 	VkDescriptorPoolSize pool_sizes[] = {
@@ -1410,7 +1410,7 @@ void imgui_init() {
 		.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
 	};
 	VkDescriptorPool descriptor_pool;
-	VK_CHECK(st->gfx.CreateDescriptorPool(vkdevice, &pool_info, null, &descriptor_pool));
+	VK_CHECK(st->gfx.CreateDescriptorPool(vkdevice, &pool_info, nil, &descriptor_pool));
 	VkFormat format = VK_FORMAT_B8G8R8A8_UNORM;
 	ImGui_ImplVulkan_InitInfo init_info = {
 		.Instance = st->gfx.instance,
@@ -1419,7 +1419,7 @@ void imgui_init() {
 		.QueueFamily = st->gfx.device.graphics_queue_family_idx,
 		.Queue = st->gfx.device.graphics_queue,
 		.DescriptorPool = descriptor_pool,
-		.MinImageCount = GFX_FramesInFlight,
+		.MinImageCount = GFX_FRAMES_IN_FLIGHT,
 		.ImageCount = st->gfx.images_in_flight,
 		.PipelineInfoMain = {
 			.MSAASamples = VK_SAMPLE_COUNT_1_BIT,
@@ -1433,7 +1433,7 @@ void imgui_init() {
 	};
 	ImGui_ImplVulkan_LoadFunctions(VK_API_VERSION_1_4, [](const char* function_name, void* user_data) {
 		return (PFN_vkVoidFunction)os_lib_get_proc(st->gfx.lib, function_name);
-	}, null);
+	}, nil);
 	ImGui_ImplVulkan_Init(&init_info);
 }
 
@@ -1444,7 +1444,7 @@ void imgui_image(TextureId id, V2 pos) {
 		var vkview = pool_get(g.gfx.views, g.textures[id.idx].view);
 		texture.imgui_id = (ImTextureID)ImGui_ImplVulkan_AddTexture(vkview.h, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 	}
-	ImGui::Image(texture.imgui_id, pos);
+	im::Image(texture.imgui_id, pos);
 }
 
 void imgui_draw_rect(ImDrawList* draw, Rng2 rect, u32 col, f32 rounding, ImDrawFlags flags, f32 thickness) {
@@ -1458,7 +1458,7 @@ void imgui_draw_rect_filled_multi_color(ImDrawList* draw, Rng2 rect, u32 col_upr
 }
 b32 imgui_color_edit(String label, u32* col, ImGuiColorEditFlags flags) {
 	V4 rgba = rgba_from_u32(*col);
-	b32 res = ImGui::ColorEdit4((const char*)label.str, rgba.v, flags);
+	b32 res = im::ColorEdit4((const char*)label.str, rgba.v, flags);
 	*col = u32_from_rgba(rgba);
 	return res;
 }
@@ -1579,11 +1579,11 @@ void test_arena_alloc() {
 	Array<u32, TEST_SAMPLES> sizes = {};
 	Array<u32, TEST_SAMPLES> values = {};
 	Loop(i, TEST_SAMPLES) {
-		u32 size = rand_u32(8, KB(1));
+		u32 size = rand_u32_rng(8, 1*KB);
 		u64 align = rand_choice(slice(test_alignments));
 		arr[i] = push_buffer(arena, size, align);
 		sizes[i] = size;
-		values[i] = rand_u32(0, 255);
+		values[i] = rand_u32_rng(0, 255);
 		mem_set(arr[i], values[i], size);
 	}
 	Loop(i, TEST_SAMPLES) {
@@ -1608,7 +1608,7 @@ void test_pow2_alloc() {
 	Array<AllocCtx, TEST_SAMPLES> arr = {};
 
 	Loop(i, TEST_SAMPLES) {
-		u64 size = rand_u32(8, KB(1));
+		u64 size = rand_u32_rng(8, 1*KB);
 		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, {mem_alloc(alloc, size, align), size});
 		mem_zero(arr[i].data, size);
@@ -1622,7 +1622,7 @@ void test_pow2_alloc() {
 
 	array_clear(arr);
 	Loop(i, TEST_SAMPLES) {
-		u64 size = rand_u32(8, KB(1));
+		u64 size = rand_u32_rng(8, 1*KB);
 		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, {mem_alloc(alloc, size, align), size});
 		mem_zero(arr[i].data, size);
@@ -1637,12 +1637,12 @@ void test_pow2_alloc() {
 
 void test_tlsf_oob_alloc() {
 	Scratch scratch;
-	var nodes = push_slice(scratch, TlsfOOBNode, KB(1));
-	var alloc = tlsf_oob_make(MB(1), nodes);
+	var nodes = push_slice(scratch, TlsfOOBNode, 1*KB);
+	var alloc = tlsf_oob_make(1*MB, nodes);
 	Array<TlsfOOBHandle, TEST_SAMPLES> arr = {};
 
 	Loop(i, TEST_SAMPLES) {
-		u64 size = rand_u32(8, KB(1));
+		u64 size = rand_u32_rng(8, 1*KB);
 		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, tlsf_oob_alloc(alloc, size, align));
 	}
@@ -1655,7 +1655,7 @@ void test_tlsf_oob_alloc() {
 
 	array_clear(arr);
 	Loop(i, TEST_SAMPLES) {
-		u64 size = rand_u32(8, KB(1));
+		u64 size = rand_u32_rng(8, 1*KB);
 		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, tlsf_oob_alloc(alloc, size, align));
 	}
@@ -1678,7 +1678,7 @@ void test_tlsf_alloc() {
 	Array<AllocCtx, TEST_SAMPLES> arr = {};
 
 	Loop(i, TEST_SAMPLES) {
-		u64 size = rand_u32(8, KB(1));
+		u64 size = rand_u32_rng(8, 1*KB);
 		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, {mem_alloc(alloc, size, align), size});
 		mem_zero(arr[i].data, size);
@@ -1692,7 +1692,7 @@ void test_tlsf_alloc() {
 
 	array_clear(arr);
 	Loop(i, TEST_SAMPLES) {
-		u64 size = rand_u32(8, KB(1));
+		u64 size = rand_u32_rng(8, 1*KB);
 		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, {mem_alloc(alloc, size, align), size});
 		mem_zero(arr[i].data, size);
@@ -1716,8 +1716,8 @@ void test_object_pool() {
 	Array<OpaqueId, TEST_SAMPLES> handlers = {};
 
 	Loop(i, TEST_SAMPLES) {
-		values[i].a = rand_u32(0, TEST_SAMPLES);
-		values[i].b = rand_u32(0, TEST_SAMPLES);
+		values[i].a = rand_u32_rng(0, TEST_SAMPLES);
+		values[i].b = rand_u32_rng(0, TEST_SAMPLES);
 	};
 	Loop(i, TEST_SAMPLES) {
 		handlers[i] = pool_push(pool, values[i]);
@@ -1734,8 +1734,8 @@ void test_object_pool() {
 
 	array_clear(indices);
 	Loop(i, TEST_SAMPLES) {
-		values[i].a = rand_u32(0, TEST_SAMPLES);
-		values[i].b = rand_u32(0, TEST_SAMPLES);
+		values[i].a = rand_u32_rng(0, TEST_SAMPLES);
+		values[i].b = rand_u32_rng(0, TEST_SAMPLES);
 	};
 	Loop(i, TEST_SAMPLES) {
 		handlers[i] = pool_push(pool, values[i]);
@@ -1916,7 +1916,7 @@ void test_sort() {
 		print("\n");
 	}
 
-	u32 counts[] = {32, 64, 128, 512, KB(1), KB(10), KB(100), MB(1)};
+	u32 counts[] = {32, 64, 128, 512, 1*KB, 10*KB, 100*KB, 1*MB};
 	Slice<u32> arrs[ArrayCount(counts)];
 	Loop(i, ArrayCount(counts)) {
 		arrs[i] = push_slice(scratch, u32, counts[i]);
@@ -2075,10 +2075,10 @@ void dev_update() {
 	Scratch scratch;
 	var& g = *st;
 
-	var& io = ImGui::GetIO();
+	var& io = im::GetIO();
 	if(io.WantCaptureKeyboard) {
 		g.game_input = false;
-		if(os_key_down(Key_Ctrl) && os_key_pressed(Key_L)) ImGui::SetWindowFocus(null);
+		if(os_key_down(Key_Ctrl) && os_key_pressed(Key_L)) im::SetWindowFocus(nil);
 	} else g.game_input = true;
 	if(os_key_pressed(Key_F1)) g.show_main_bar = !g.show_main_bar;
 	
@@ -2094,19 +2094,19 @@ void dev_update() {
 		{
 			// RouteGlobal: works regardless of which window has focus (ImGui 1.90.x+)
 			Loop(i, g.windows.count) {
-				if(g.windows[i].chord && ImGui::Shortcut(g.windows[i].chord, ImGuiInputFlags_RouteGlobal)) {
+				if(g.windows[i].chord && im::Shortcut(g.windows[i].chord, ImGuiInputFlags_RouteGlobal)) {
 					window_toggle(g.windows[i]);
 				}
 			}
-			if(ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_P, ImGuiInputFlags_RouteGlobal)) {
+			if(im::Shortcut(ImGuiMod_Ctrl | ImGuiKey_P, ImGuiInputFlags_RouteGlobal)) {
 				g.open_palette = true;
 			}
-			if(ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_I, ImGuiInputFlags_RouteGlobal)) {
+			if(im::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_I, ImGuiInputFlags_RouteGlobal)) {
 				Loop(i, g.windows.count) {
 					g.windows[i].open = true;
 				}
 			}
-			if(ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_O, ImGuiInputFlags_RouteGlobal)) {
+			if(im::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_O, ImGuiInputFlags_RouteGlobal)) {
 				Loop(i, g.windows.count) {
 					g.windows[i].open = false;
 				}
@@ -2116,23 +2116,23 @@ void dev_update() {
 		///////////////////////////////////
 		// Main menu bar
 		if(g.show_main_bar) {
-			ImGuiBeginMainMenuBar() {
+			ImBeginMainMenuBar() {
 				Loop(i, g.windows.count) {
 					var& w = g.windows[i];
-					// if(ImGui::MenuItem(str_to_c(w.name))) window_toggle(w);
-					if(ImGui::MenuItem(w.name)) window_toggle(w);
-					if(ImGui::IsItemHovered()) ImGui::SetItemTooltip("%s", ImGui::GetKeyChordName(w.chord));
+					// if(im::MenuItem(str_to_c(w.name))) window_toggle(w);
+					if(im::MenuItem(w.name)) window_toggle(w);
+					if(im::IsItemHovered()) im::SetItemTooltip("%s", im::GetKeyChordName(w.chord));
 				}
-				if(ImGui::MenuItem("Show all")) {
+				if(im::MenuItem("Show all")) {
 					for(var& w : g.windows) w.open = true;
 				}
-				if(ImGui::MenuItem("Hide all", "Ctrl+Shift+H")) {
+				if(im::MenuItem("Hide all", "Ctrl+Shift+H")) {
 					for(var& w : g.windows) w.open = false;
 				}
-				if(ImGui::MenuItem("Dear Demo")) {
+				if(im::MenuItem("Dear Demo")) {
 					g.show_dear_demo = !g.show_dear_demo;
 				}
-				ImGui::Text("game input %s", g.game_input ? "on" : "off");
+				im::Text("game input %s", g.game_input ? "on" : "off");
 			}
 		}
 
@@ -2140,42 +2140,42 @@ void dev_update() {
 		// Palette
 		{
 			if(g.open_palette) {
-				ImGui::OpenPopup("##palette");
+				im::OpenPopup("##palette");
 				g.open_palette = false;
 			}
-			ImGuiViewport* vp = ImGui::GetMainViewport();
-			ImGui::SetNextWindowPos({vp->GetCenter().x, vp->Pos.y + vp->Size.y * 0.15f}, 0, {0.5f, 0.0f});
-			ImGui::SetNextWindowSize({460, 0});
-			ImGuiBeginPopup("##palette", ImGuiWindowFlags_NoMove) {
+			ImGuiViewport* vp = im::GetMainViewport();
+			im::SetNextWindowPos({vp->GetCenter().x, vp->Pos.y + vp->Size.y * 0.15f}, 0, {0.5f, 0.0f});
+			im::SetNextWindowSize({460, 0});
+			ImBeginPopup("##palette", ImGuiWindowFlags_NoMove) {
 				local_persist char query[64];
-				if(ImGui::IsWindowAppearing()) {
+				if(im::IsWindowAppearing()) {
 					query[0] = 0;
-					ImGui::SetKeyboardFocusHere();
+					im::SetKeyboardFocusHere();
 				}
-				ImGui::InputTextWithHint("##q", "Type a window name...", query, sizeof(query));
+				im::InputTextWithHint("##q", "Type a window name...", query, sizeof(query));
 				var entries = alloca_slice(SortEntry, g.windows.count);
-				Loop(i, g.windows.count) entries[i] = {u32(i), fuzzy_score(query, g.windows[i].name)};
-				sort_radix_msd(entries);
+				Loop(i, g.windows.count) entries[i] = {u32(i), ~fuzzy_score(query, g.windows[i].name)};
+				sort_radix(entries);
 				i32 chosen = -1;
 				Loop(i, g.windows.count) {
 					var& w = g.windows[entries[i].idx];
-					if(ImGui::Button(w.name)) chosen = entries[i].idx;
+					if(im::Button(w.name)) chosen = entries[i].idx;
 					if(w.open) {
-						ImGui::SameLine();
-						ImGui::TextDisabled("(open)");
+						im::SameLine();
+						im::TextDisabled("(open)");
 					}
 					if(w.chord) {
-						const char* chord_name = ImGui::GetKeyChordName(w.chord);
-						ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(chord_name).x + ImGui::GetCursorPosX());
-						ImGui::TextDisabled("%s", chord_name);
+						const char* chord_name = im::GetKeyChordName(w.chord);
+						im::SameLine(im::GetContentRegionAvail().x - im::CalcTextSize(chord_name).x + im::GetCursorPosX());
+						im::TextDisabled("%s", chord_name);
 					}
 				}
-				if(ImGui::IsKeyPressed(ImGuiKey_Enter)) chosen = entries[0].idx;
-				if(ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+				if(im::IsKeyPressed(ImGuiKey_Enter)) chosen = entries[0].idx;
+				if(im::IsKeyPressed(ImGuiKey_Escape)) im::CloseCurrentPopup();
 				if(chosen >= 0) {
 					g.windows[chosen].open = true;
 					g.windows[chosen].focus_next = true;
-					ImGui::CloseCurrentPopup();
+					im::CloseCurrentPopup();
 				}
 			}
 		}
@@ -2190,87 +2190,88 @@ void dev_update() {
 					continue;
 				}
 				if(w.focus_next) {
-					ImGui::SetNextWindowFocus();
+					im::SetNextWindowFocus();
 					w.focus_next = false;
 				}
 				ImGuiWindowFlags flags = 0;
 				if(w.fullscreen) {
-					var vp = ImGui::GetMainViewport();
-					ImGui::SetNextWindowPos(vp->Pos);
-					ImGui::SetNextWindowSize(vp->Size);
+					var vp = im::GetMainViewport();
+					im::SetNextWindowPos(vp->Pos);
+					im::SetNextWindowSize(vp->Size);
 					flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings;
 				}
 				if(w.toggle_fullscreen) {
 					w.toggle_fullscreen = false;
 					if(w.fullscreen) {
 						w.fullscreen = false;
-						ImGui::SetNextWindowPos(w.pos);
-						ImGui::SetNextWindowSize(w.size);
+						im::SetNextWindowPos(w.pos);
+						im::SetNextWindowSize(w.size);
 						flags = 0;
 					} else {
 						w.fullscreen = true;
 					}
 				}
-				ImGuiBegin(w.name, (bool*)&w.open, w.flags) {
+				im::SetNextWindowBgAlpha(0.8f);
+				ImBegin(w.name, (bool*)&w.open, flags) {
 					if(!w.fullscreen) {
-						w.pos = ImGui::GetWindowPos();
-						w.size = ImGui::GetWindowSize();
+						w.pos = im::GetWindowPos();
+						w.size = im::GetWindowSize();
 					}
-					if(ImGui::IsWindowFocused() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_0)) w.open = false;
-					if(ImGui::IsWindowFocused() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_9)) w.toggle_fullscreen = true;
+					if(im::IsWindowFocused() && im::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_0)) w.open = false;
+					if(im::IsWindowFocused() && im::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_9)) w.toggle_fullscreen = true;
 					switch(w.op) {
 						case WindowOp_Game: {
-							if(ImGui::Button("save state")) {
+							if(im::Button("save state")) {
 								save_game_state();
 							}
-							if(ImGui::Button("load state")) {
+							if(im::Button("load state")) {
 								load_game_state();
 							}
-							ImGui::DragFloat3("cam pos", g.cam.pos.v);
-							ImGui::Text("cam rot x:%f y:%f z:%f yaw: %f pitch: %f", g.cam.dir.x, g.cam.dir.y, g.cam.dir.z, g.cam.yaw, g.cam.pitch);
-							ImGui::DragFloat("cam vel fric", &g.cam.vel_friction, 0.1, 0, 100);
+							im::DragFloat3("cam pos", g.cam.pos.v);
+							im::Text("cam rot x:%f y:%f z:%f yaw: %f pitch: %f", g.cam.dir.x, g.cam.dir.y, g.cam.dir.z, g.cam.yaw, g.cam.pitch);
+							im::DragFloat("cam vel fric", &g.cam.vel_friction, 0.1, 0, 100);
 
 							imgui_image(g.textures_ids[Texture_Dummy], v2(100));
 							
 							var& l = pool_get(g.lights, g.light);
 							imgui_color_edit("light col", &l.color);
 							local_persist V4 c;
-							ImGui::ColorEdit3("local col", c.v);
+							im::ColorEdit3("local col", c.v);
 
-							ImGui::DragFloat3("light pos", l.pos.v, 0.1);
-							ImGui::DragFloat("light range", &l.rad);
-							ImGui::Text("lights count %u", g.lights_count);
-							ImGui::DragInt("add lights count", &g.add_lights_count);
-							ImGui::DragFloat("min rad light", &light_rad_min);
-							ImGui::DragFloat("max rad light", &light_rad_max);
-							if(ImGui::Button("make lights")) {
+							im::DragFloat3("light pos", l.pos.v, 0.1);
+							im::DragFloat("light range", &l.rad);
+							im::Text("lights count %u", g.lights_count);
+							im::DragInt("add lights count", &g.add_lights_count);
+							im::DragFloat("min rad light", &light_rad_min);
+							im::DragFloat("max rad light", &light_rad_max);
+							if(im::Button("make lights")) {
 								make_lights(g.add_lights_count, V2{light_rad_min, light_rad_max});
 							}
-							if(ImGui::Button("clear lights")) {
+							if(im::Button("clear lights")) {
 								pool_clear(g.lights);
 								g.lights_count = 0;
-								mem_zero_array(g.lights.pool.data, MaxLights-1);
+								mem_zero_array(g.lights.pool.data, MAX_LIGHTS-1);
 							}
-							ImGui::DragFloat("ambient", &g.ambient, 0.01, 0, 1);
+							im::DragFloat("ambient", &g.ambient, 0.01, 0, 1);
 						}break;
 						case WindowOp_Profiler: {
 							var& prof = prof_st;
 							u64 tsc_sum = 0;
 							u64 tsc_min = U64_MAX;
 							u64 tsc_max = 0;
-							Loop(i, Prof_HistoryCount) {
+							Loop(i, PROF_HISTORY_COUNT) {
 								var frame_tsc = prof.frames_tsc[i];
 								u64 elapsed = rng1u64_dim(frame_tsc);
 								tsc_sum += elapsed;
 								tsc_max = Max(tsc_max, elapsed);
 								tsc_min = Min(tsc_min, elapsed);
 							}
-							f32 avg_time = ms_from_tsc(tsc_sum / Prof_HistoryCount);
+							f32 avg_time = ms_from_tsc(tsc_sum / PROF_HISTORY_COUNT);
 							f32 min_time = ms_from_tsc(tsc_min);
 							f32 max_time = ms_from_tsc(tsc_max);
-							ImGui::Text("%.1f fps %.1fms min %.1f, max %.1f, CPU %.1fGhz", 1000/avg_time, avg_time, min_time, max_time, f64(cpu_frequency) / Billion(1));
-							ImGui::SameLine();
-							if(ImGui::Button(prof.paused ? "unpause" : "pause")) {
+							im::Text("%.1f fps %.1fms min %.1f, max %.1f, CPU %.1fGhz", 1000/avg_time, avg_time, min_time, max_time, f64(cpu_frequency) / Billion);
+							im::SameLine();
+							if(im::Button(prof.paused ? "unpause" : "pause")) {
 								prof.pause_toggle = true;
 							}
 							
@@ -2281,26 +2282,26 @@ void dev_update() {
 							local_persist f32 timeline_scale = 5;
 							local_persist V2 timeline_off;
 
-							u32 history_count = Min(prof.cur_frame, Prof_HistoryCount);
+							u32 history_count = Min(prof.cur_frame, PROF_HISTORY_COUNT);
 							u32 history_start = prof.cur_frame - history_count;
-							u32 first_tsc_idx = history_start % Prof_HistoryCount;
-							f32 frames_ms[Prof_HistoryCount] = {};
+							u32 first_tsc_idx = history_start % PROF_HISTORY_COUNT;
+							f32 frames_ms[PROF_HISTORY_COUNT] = {};
 
 							Loop(i, history_count) {
 								var frame_tsc = prof.frames_tsc[i];
 								frames_ms[i] = ms_from_tsc(rng1u64_dim(frame_tsc));
 							}
-							ImGui::PlotHistogram("##plot", frames_ms, history_count, first_tsc_idx, 0, 12, 20, {ImGui::GetContentRegionAvail().x,30});
+							im::PlotHistogram("##plot", frames_ms, history_count, first_tsc_idx, 0, 12, 20, {im::GetContentRegionAvail().x,30});
 
-							Rng2 timeline_rect = rng2_make(ImGui::GetCursorScreenPos(), ImGui::GetContentRegionAvail());
+							Rng2 timeline_rect = rng2_make(im::GetCursorScreenPos(), im::GetContentRegionAvail());
 
 							V2 cursor = timeline_rect.min + timeline_off;
 							V2 size_actual = rng2_dim(timeline_rect);
 							f64 timeline_width = size_actual.x * timeline_scale;
-							f64 ms_to_ticks = f64(cpu_frequency) / Thousand(1);
+							f64 ms_to_ticks = f64(cpu_frequency) / Thousand;
 							f64 ticks_to_pixels = timeline_width / (ms_to_ticks * timeline_max_time);
 							var first_tsc = prof.frames_tsc[first_tsc_idx];
-							var draw = ImGui::GetWindowDrawList();
+							var draw = im::GetWindowDrawList();
 							
 							f32 bar_height = 20;
 							imgui_draw_rect_filled(draw, {timeline_rect.min, rng2_top_right(timeline_rect) + V2{0,bar_height}}, u32_from_rgba({0,0,0,0.1f}));
@@ -2322,7 +2323,7 @@ void dev_update() {
 							cursor.y += bar_height;
 
 							b32 first_time = true;
-							ImGuiPushClipRect(timeline_rect) Loop(k, ArrayCount(prof.tracks)) {
+							ImPushClipRect(timeline_rect) Loop(k, ArrayCount(prof.tracks)) {
 								String name = {};
 								switch(k) {
 									default: name = strf(scratch, "Worker %i", k-Prof_TrackWorkers); break;
@@ -2335,7 +2336,7 @@ void dev_update() {
 								var& track = prof.tracks[k];
 								u32 track_depth = 0;
 								Loop(i, history_count) {
-									u32 frame_idx = (history_start + i) % Prof_HistoryCount;
+									u32 frame_idx = (history_start + i) % PROF_HISTORY_COUNT;
 									var range = track.events_ranges[frame_idx];
 									var frame_tsc = prof.frames_tsc[frame_idx];
 									Rng2 rect = rng2_shift({V2{f32((frame_tsc.min - first_tsc.min) * ticks_to_pixels), timeline_rect.min.y}, V2{f32((frame_tsc.max - first_tsc.min) * ticks_to_pixels), timeline_rect.max.y}}, V2{cursor.x});
@@ -2344,7 +2345,7 @@ void dev_update() {
 										imgui_draw_rect_filled(draw, rect, u32_from_rgba(v4(0.3)));
 									}
 									LoopRange(j, range) {
-										var event = track.events.data[j % Prof_EventCount];
+										var event = track.events.data[j % PROF_EVENT_COUNT];
 										track_depth = Max(track_depth, event.depth+1);
 										f32 start = (event.start_tsc - first_tsc.min) * ticks_to_pixels;
 										f32 end = (event.end_tsc - first_tsc.min) * ticks_to_pixels;
@@ -2362,15 +2363,15 @@ void dev_update() {
 											f64 ms = ms_from_tsc(event.end_tsc - event.start_tsc);
 											if(rng2_width(rect) > 20.0f) {
 												String bar_text = event.name;
-												V2 text_size = ImGui::CalcTextSize(bar_text);
+												V2 text_size = im::CalcTextSize(bar_text);
 												V2 text_pos = rect.min;
 												if(text_size.x * 2 < rng2_width(rect)) {
 													bar_text = strf(scratch, "%s (%.2f ms)", event.name, ms);
-													text_size = ImGui::CalcTextSize(bar_text);
+													text_size = im::CalcTextSize(bar_text);
 													text_pos = rng2_align_dim_at_center(rect, text_size).min;
 												}
 												rect = rng2_pad(rect, {-2,0});
-												ImGuiPushClipRect(rect) draw->AddText(text_pos, fg_text_col, bar_text);
+												ImPushClipRect(rect) draw->AddText(text_pos, fg_text_col, bar_text);
 											}
 										}
 									}
@@ -2379,20 +2380,20 @@ void dev_update() {
 								cursor.y += bar_height * track_depth;
 							}
 
-							if(ImGui::IsWindowHovered()) {
+							if(im::IsWindowHovered()) {
 								f32 zoom_dt = 0;
-								if(ImGui::IsKeyDown(ImGuiKey_LeftCtrl)) {
-									zoom_dt += ImGui::GetIO().MouseWheel / 5;
+								if(im::IsKeyDown(ImGuiKey_LeftCtrl)) {
+									zoom_dt += im::GetIO().MouseWheel / 5;
 								}
 								if(zoom_dt != 0) {
 									f32 log_scale = Loge(timeline_scale) + zoom_dt;
 									f32 new_scale = Clamp(Exp(log_scale), 0.02, 10000);
 									f32 scale_factor = new_scale / timeline_scale;
 									timeline_scale = new_scale;
-									V2 mouse_pos = ImGui::GetMousePos() - timeline_rect.min;
+									V2 mouse_pos = im::GetMousePos() - timeline_rect.min;
 									timeline_off.x = mouse_pos.x - (mouse_pos.x - timeline_off.x) * scale_factor;
 								} else {
-									timeline_off += V2{ImGui::GetIO().MouseWheelH, ImGui::GetIO().MouseWheel} * 10;
+									timeline_off += V2{im::GetIO().MouseWheelH, im::GetIO().MouseWheel} * 10;
 								}
 							}
 						}break;
@@ -2400,13 +2401,13 @@ void dev_update() {
 
 						}break;
 					}
-					w.focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
+					w.focused = im::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
 				}
 			}
 		}
 	}
 	
-	if(g.show_dear_demo) ImGui::ShowDemoWindow((bool*)&g.show_dear_demo);
+	if(g.show_dear_demo) im::ShowDemoWindow((bool*)&g.show_dear_demo);
 }
 
 MeshDesc load_obj(Allocator arena, String name) {
@@ -2962,12 +2963,12 @@ JsVal js_parse(JsParser& p) {
 				}
 				var val = js_parse(p);
 				// switch(val->type) {
-				//   case JsType_Null: log_info("null"); break;
-				//   case JsType_Bool: log_info("bool: %u", val->boolean); break;
+				//   case JsType_Null:log_info("nil"); break;
+				//   case JsType_Bool:log_info("bool: %u", val->boolean); break;
 				//   case JsType_Number: log_info("num: %f", val->number); break;
 				//   case JsType_Str: log_info("str: %s", val->str); break;
 				//   case JsType_Array: log_info("array"); break;
-				//   case JsType_Obj:  log_info("obj"); break;
+				//   case JsType_Obj: log_info("obj"); break;
 				// }
 				array_push(arr, val);
 				js_skip_ws(p);
@@ -2996,7 +2997,7 @@ JsVal js_parse(JsParser& p) {
 				p.cursor++;
 				var val = js_parse(p);
 				// switch(val->type) {
-				//   case JsType_Null: log_info("null"); break;
+				//   case JsType_Null: log_info("nil"); break;
 				//   case JsType_Bool: log_info("bool: %u", val->boolean); break;
 				//   case JsType_Number: log_info("num: %f", val->number); break;
 				//   case JsType_Str: log_info("str: %s", val->str); break;
@@ -3301,7 +3302,7 @@ ThingDesc default_thing_desc() {
 	ThingDesc res = {
 		.scale = v3(1),
 		.rot = QUAT_IDENTITY,
-		.color = ColorWhite,
+		.color = WHITE,
 		.mesh_id = g.meshes_ids[Mesh_Cube],
 		.mat_id = g.materials_ids[Material_Orange],
 	};
@@ -3477,9 +3478,9 @@ struct Observation {
 	u32 next_observer, prev_observer;
 };
 
-Pool<Observation, KB(1)> observations;
-Map<u32, KB(1)> first_observed;
-Map<u32, KB(1)> first_observer;
+Pool<Observation, 1*KB> observations;
+Map<u32, 1*KB> first_observed;
+Map<u32, 1*KB> first_observer;
 
 Slice<ThingId> find_observed(Allocator arena, ThingId observer) {
 	var res = array_make<ThingId>(arena);
@@ -3628,7 +3629,7 @@ void init() {
 			u64 s = os_now_ns();
 			shaders_compile(scratch);
 			shaders_compile_join();
-			log_info("took: %fms", f64(os_now_ns()-s) / Million(1));
+			log_info("took: %fms", f64(os_now_ns()-s) / Million);
 			os_exit(0);
 		}
 	}
@@ -3651,7 +3652,7 @@ void init() {
 
 extern "C" void update(HotReloadData* data) {
 	Scratch scratch;
-if(data->ctx == null) {
+if(data->ctx == nil) {
 		Arena arena = arena_make(.name = "common arena");
 		data->ctx = st = push_struct_zero(arena, GlobalState);
 		st->arena = arena;
@@ -3674,13 +3675,13 @@ if(data->ctx == null) {
 		if(st->hotreload) {
 			goto hotreload;
 		}
-		u64 target_fps = Billion(1) / g.fps;
+		u64 target_fps = Billion / g.fps;
 		prof_begin_frame();
 		{
 			ProfScope("frame");
 			os_pump_messages();
 			u64 now_ns = os_now_ns();
-			time_dt = f64(now_ns - prev_ns) / Billion(1);
+			time_dt = f64(now_ns - prev_ns) / Billion;
 			time_now += time_dt;
 			prev_ns = now_ns;
 			imgui_impl_new_frame();
@@ -3692,7 +3693,7 @@ if(data->ctx == null) {
 			if(frame_duration < target_fps) {
 				u64 sleep_time = target_fps - frame_duration;
 				ProfScope("main sleep");
-				os_sleep_ms(sleep_time / Million(1));
+				os_sleep_ms(sleep_time / Million);
 			}
 		}
 		prof_end_frame();
@@ -3787,7 +3788,7 @@ void save_game_state() {
 	{
 		dstr_push(data, "Things {\n");
 		u32 idx = 0;
-		LoopOff(i, 1, MaxThings) {
+		LoopOff(i, 1, MAX_THINGS) {
 			var& e = g.things.pool.data[i];
 			if(!e.active) continue;
 			e.serialized_idx = idx;
@@ -3842,7 +3843,7 @@ void save_game_state() {
 void load_game_state() {
 	var& g = *st;
 	Scratch scratch;
-	LoopOff(i, 1, MaxThings) {
+	LoopOff(i, 1, MAX_THINGS) {
 		if(!g.things.pool.data[i].active) continue;
 		destroy_thing(pool_get_handle(g.things, i));
 	}
@@ -3923,9 +3924,9 @@ void make_lights(u32 count, V2 rng) {
 	Loop(i, count) {
 		Light light = {
 			.pos = v3_rand(V3{-1300, 0, -600}, V3{1200, 800, 500}),
-			.intensity = rand_f32(0.3f, 1),
+			.intensity = rand_f32_rng(0.3f, 1),
 			.color = u32_from_rgb(v3_rand(V3{}, v3(1))),
-			.rad = rand_f32(rng.x, rng.y),
+			.rad = rand_f32_rng(rng.x, rng.y),
 			.active = true,
 		};
 		pool_push(g.lights, light);
@@ -4110,7 +4111,7 @@ void update_game() {
 		ProfScope("push jobs");
 		Loop(i, 4) {
 			// thread_push({.fn = [](void* ctx) {os_sleep_ms(rand_u32()%6);}, .priority = TaskPriority_Low});
-			thread_push(0, TaskPriority_High, [=]() { ProfScope("sleep work");os_sleep_ms(rand_u32(4, 8)); });
+			thread_push(0, TaskPriority_High, [=]() { ProfScope("sleep work");os_sleep_ms(rand_u32_rng(4, 8)); });
 		}
 		// WaitGroup id0 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
 		// WaitGroup id1 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
@@ -4158,14 +4159,14 @@ void update_game() {
 		select_obj();
 	}
 	
-	Loop(i, MaxThings) {
+	Loop(i, MAX_THINGS) {
 		var& t = g.things.pool.data[i];
 		if(!t.active) continue;
 		t.pos += t.vel * time_dt;
 		draw_thing(pool_get_handle(g.things, i));
 	}
 	for(u32 i = 0; i < g.persistent_lines.count; i += 2) {
-		draw_line(g.persistent_lines[i], g.persistent_lines[i+1], ColorWhite);
+		draw_line(g.persistent_lines[i], g.persistent_lines[i+1], WHITE);
 	}
 	
 	///////////////////////////////////
@@ -4245,9 +4246,9 @@ void update_game() {
 	{
 		f32 line_len = 5;
 		V3 pos = {0, 0.1f, 0};
-		draw_line(pos, line_len * V3_RIGHT, ColorRed);
-		draw_line(pos, line_len * V3_UP, ColorGreen);
-		draw_line(pos, line_len * V3_FORWARD, ColorBlue);
+		draw_line(pos, line_len * V3_RIGHT, RED);
+		draw_line(pos, line_len * V3_UP, GREEN);
+		draw_line(pos, line_len * V3_FORWARD, BLUE);
 	}
 
 	// Axis aligned at edge of screen
@@ -4282,7 +4283,7 @@ void update_game() {
 	// pool_get(g.lights, g.light).pos = g.cam.pos;
 	// draw_mesh_trs(Mesh_Cube, g.shader, GREEN, pool_get(g.lights, g.light).pos, QUAT_IDENTITY, V3(0.2));
 	draw_mesh_trs(Mesh_Cube, g.shader, GREEN, pool_get(g.lights, g.light).pos, QUAT_IDENTITY, v3(1));
-	LoopOff(i, 1, MaxLights) {
+	LoopOff(i, 1, MAX_LIGHTS) {
 		var& light = g.lights.pool.data[i];
 		if(!light.active) continue;
 		// light.rad = 1000;
@@ -4290,7 +4291,11 @@ void update_game() {
 		draw_mesh_trs(Mesh_Cube, g.shader, light.color, light.pos, QUAT_IDENTITY, v3(1));
 	}
 
-	// Loop(i, MaxLights) {
+	V4 pos = v4(1);
+	pos = m4x4_translate(V3{Cos(time_now)+1,0,Sin(time_now)}) * pos;
+	draw_mesh(Mesh_Cube, Material_Orange, pos.xyz);
+
+	// Loop(i, MAX_LIGHTS) {
 	// 	var& light = g.lights.pool.data[i];
 	// 	if(!light.active) continue;
 	// 	V4 q = quat_axis_angle(V3_UP, time_dt);

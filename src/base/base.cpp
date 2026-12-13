@@ -20,7 +20,7 @@ global_var thread_local TCTX tctx;
 unit_local_var thread_local u64 _seed = HASH_DEFAULT_SEED;
 unit_local_var u32 _next_thread_id;
 
-u64 u64_pow10[] = {
+const u64 u64_pow10[] = {
 	1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000,
 	1000000000ull, 10000000000ull, 100000000000ull, 1000000000000ull,
 	10000000000000ull, 100000000000000ull, 1000000000000000ull,
@@ -28,7 +28,7 @@ u64 u64_pow10[] = {
 	10000000000000000000ull
 };
 
-f64 f64_pow10[] = {
+const f64 f64_pow10[] = {
 	1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
 	1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
 };
@@ -59,8 +59,6 @@ u64 align_pad_up(u64 x, u64 a)         { return -x & (a - 1); }
 u64 align_pad_down(u64 x, u64 a)       { return x & (a - 1); }
 b32 is_aligned(u64 x, u64 a)           { return ((a - 1) & x) == 0; }
 b32 is_pow2(u64 x)                     { return ((x - 1) & x) == 0; }
-u64 ptr_diff(void* to, void* from)     { return (u8*)to - (u8*)from; }
-b32 ptr_match(void* a, void* b)        { return (u8*)a == (u8*)b; }
 
 u64 clz64(u64 v)                   { return __builtin_clzll(v); }
 u32 clz32(u32 v)																	  { return __builtin_clz(v); }
@@ -104,11 +102,11 @@ void cpu_find_frequency() {
 	u64 cpu_start = cpu_now();
 	u64 start_ns = os_now_ns();
 	u64 ns_elapsed = 0;
-	while(ns_elapsed < Million(1)) {
+	while(ns_elapsed < Million) {
 		ns_elapsed = os_now_ns() - start_ns;
 	}
 	u64 cpu_elapsed = cpu_now() - cpu_start;
-	cpu_frequency = Billion(1) * cpu_elapsed / ns_elapsed;
+	cpu_frequency = Billion * cpu_elapsed / ns_elapsed;
 }
 
 f64 ms_from_tsc(u64 tsc) { return f64(tsc)/cpu_frequency*1000; }
@@ -588,6 +586,23 @@ V4 hsva_from_rgba(V4 rgba) {
 	return v4(hsv, rgba.w);
 }
 
+u8 rotate_left8(u8 x, i32 k) {
+	u32 s = u32(k) & 7;
+	return x << s | x >> (8-s);
+}
+u16 rotate_left16(u16 x, i32 k) {
+	u32 s = u32(k) & 15;
+	return x << s | x >> (16-s);
+}
+u32 rotate_left32(u32 x, i32 k) {
+	u32 s = u32(k) & 31;
+	return x << s | x >> (32-s);
+}
+u64 rotate_left64(u64 x, i32 k) {
+	u32 s = u32(k) & 63;
+	return x << s | x >> (64-s);
+}
+
 ////////////////////////////////////////////////////////////////////////
 // Hash
 u64 mix64(u64 x) {
@@ -692,18 +707,19 @@ u64 wyrand(u64* seed) {
 u64 wy2u0k(u64 r, u64 k) { return (u128(r) * k) >> 64; }
 
 u64 rand_u64()																														{ return wyrand(&_seed); }
-u64 rand_u64(u64 max) 																						{ return wy2u0k(rand_u64(), max); }
+u64 rand_u64_max(u64 max) 																		{ return wy2u0k(rand_u64(), max); }
 u32 rand_u32()                              { return rand_u64(); }
-u32 rand_u32(u32 max)                       { return rand_u64(max); }
-u32 rand_u32(u32 min, u32 max)              { return rand_u32(max - min) + min; }
+u32 rand_u32_max(u32 max)                   { return rand_u64_max(max); }
+u32 rand_u32_rng(u32 min, u32 max)          { return rand_u32_max(max - min) + min; }
 i32 rand_i32()                              { return rand_u32(); }
-i32 rand_i32(i32 min, i32 max)              { return rand_u32(min, max); }
+i32 rand_i32_max(i32 max)																			{ return rand_u32_max(max); }
+i32 rand_i32_rng(i32 min, i32 max)          { return rand_u32_rng(min, max); }
 f32 rand_f32() 																										   { return (rand_u64() >> 40) * 0x1.0p-24f; }
 f32 rand_f32_11()                           { return rand_f32() * 2.0f - 1.0f; }
-f32 rand_f32(f32 max)																							{ return rand_f32() * max; }
-f32 rand_f32(f32 min, f32 max)          				{ return rand_f32() * (max - min) + min ; }
-f32 rand_f32_centered(f32 base, f32 radius) { return rand_f32(base-radius, base+radius); }
-f32 rand_f32_signed(f32 magnitude)          { return rand_f32(-magnitude, magnitude); }
+f32 rand_f32_max(f32 max)																			{ return rand_f32() * max; }
+f32 rand_f32_rng(f32 min, f32 max)          { return rand_f32() * (max - min) + min ; }
+f32 rand_f32_around(f32 base, f32 radius)   { return rand_f32_rng(base-radius, base+radius); }
+f32 rand_f32_signed(f32 magnitude)          { return rand_f32_rng(-magnitude, magnitude); }
 b32 rand_b32()                              { return rand_u64() & 1; }
 void rand_seed(u64 seed)                				{ _seed = seed; }
 V2 rand_in_disk() {
@@ -720,10 +736,10 @@ V3 rand_in_sphere() {
 	return {r * c, r * s, z};
 }
 
-V2 v2_rand(V2 a, V2 b) { return {rand_f32(a.x, b.x), rand_f32(a.y, b.y)}; }
+V2 v2_rand(V2 a, V2 b) { return {rand_f32_rng(a.x, b.x), rand_f32_rng(a.y, b.y)}; }
 V2 v2_rand()         		{ return {rand_f32(), rand_f32()}; }
 V2 v2_rand_11() 							{ return {rand_f32_11(), rand_f32_11()}; }
-V3 v3_rand(V3 a, V3 b) { return {rand_f32(a.x, b.x), rand_f32(a.y, b.y), rand_f32(a.z, b.z)}; }
+V3 v3_rand(V3 a, V3 b) { return {rand_f32_rng(a.x, b.x), rand_f32_rng(a.y, b.y), rand_f32_rng(a.z, b.z)}; }
 V3 v3_rand()											{ return {rand_f32(), rand_f32(), rand_f32()}; }
 V3 v3_rand_11()								{ return {rand_f32_11(), rand_f32_11(), rand_f32_11()}; }
 
@@ -1843,23 +1859,22 @@ M4x4 operator*(M4x4 a, M4x4 b) {
 	}
 	return res;
 }
-M4x4& operator*=(M4x4& a, M4x4 b) { return a = b * a; }
 
-V4 operator*(M4x4 mat, V4 v) {
+V4 operator*(M4x4 m, V4 v) {
 	V4 res = {
-		mat.v[0][0]*v.x + mat.v[1][0]*v.y + mat.v[2][0]*v.z + mat.v[3][0]*v.w,
-		mat.v[0][1]*v.x + mat.v[1][1]*v.y + mat.v[2][1]*v.z + mat.v[3][1]*v.w,
-		mat.v[0][2]*v.x + mat.v[1][2]*v.y + mat.v[2][2]*v.z + mat.v[3][2]*v.w,
-		mat.v[0][3]*v.x + mat.v[1][3]*v.y + mat.v[2][3]*v.z + mat.v[3][3]*v.w,
+		m.v[0][0]*v.x + m.v[1][0]*v.y + m.v[2][0]*v.z + m.v[3][0]*v.w,
+		m.v[0][1]*v.x + m.v[1][1]*v.y + m.v[2][1]*v.z + m.v[3][1]*v.w,
+		m.v[0][2]*v.x + m.v[1][2]*v.y + m.v[2][2]*v.z + m.v[3][2]*v.w,
+		m.v[0][3]*v.x + m.v[1][3]*v.y + m.v[2][3]*v.z + m.v[3][3]*v.w,
 	};
 	return res;
 }
 
-V3 operator*(M4x4 mat, V3 v) {
+V3 operator*(M4x4 m, V3 v) {
 	V3 res = {
-		mat.v[0][0]*v.x + mat.v[1][0]*v.y + mat.v[2][0]*v.z + mat.v[3][0],
-		mat.v[0][1]*v.x + mat.v[1][1]*v.y + mat.v[2][1]*v.z + mat.v[3][1],
-		mat.v[0][2]*v.x + mat.v[1][2]*v.y + mat.v[2][2]*v.z + mat.v[3][2],
+		m.v[0][0]*v.x + m.v[1][0]*v.y + m.v[2][0]*v.z + m.v[3][0],
+		m.v[0][1]*v.x + m.v[1][1]*v.y + m.v[2][1]*v.z + m.v[3][1],
+		m.v[0][2]*v.x + m.v[1][2]*v.y + m.v[2][2]*v.z + m.v[3][2],
 	};
 	return res;
 }
@@ -3272,19 +3287,19 @@ void dstr_reserve(DString& a, u64 extra) {
 	u64 need = a.pos + extra;
 	if(need < a.cap) return;
 	u64 new_cap = Max3(need, a.cap*2, DEFAULT_CAPACITY);
-	a.str = a.str ? mem_realloc_array(a.alloc, a.str, a.cap, new_cap) : mem_alloc(a.alloc, new_cap, 1);
+	a.str = mem_realloc_array(a.alloc, a.str, a.cap, new_cap);
 	a.cap = new_cap;
 }
 u8* dstr_alloc(DString& a, u64 size) {
 	dstr_reserve(a, size);
-	u8* res = a.str + size;
-	a.str += size;
+	u8* res = a.str + a.pos;
+	a.pos += size;
 	return res;
 }
 void dstr_push(DString& a, String s) { mem_copy(dstr_alloc(a, s.size), s.str, s.size); }
 void dstr_pushf(DString& a, String fmt, ...) {
 	u32 avail = a.cap - a.pos;
-	u8* dst = a.str ? a.str + a.pos : null;
+	u8* dst = a.str ? a.str + a.pos : nil;
 	VaList argc;
 	va_start(argc, fmt); 
 	u32 n = str_fmt(dst, avail, fmt, argc);
@@ -3732,7 +3747,7 @@ String strfv(Allocator arena, String fmt, VaList args) {
 		return {buf, n};
 	}
 #endif
-	u8 stack[KB(1)];
+	u8 stack[KB];
 	VaList tmp;
 	va_copy(tmp, args); 
 	u32 n = str_fmt(stack, sizeof(stack), fmt, tmp);
@@ -3963,39 +3978,13 @@ void sort_radix(Slice<SortEntry> arr) {
 	SortEntry* dst = push_array(scratch, SortEntry, arr.count);
 	for(u32 shift = 0; shift < 32; shift += 8) {
 		u32 counts[256] = {};
-		// 1) histogram
 		Loop(i, arr.count) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			counts[byte]++;
 		}
-		// 2) prefix sum (positions)
+		if(arr.count && counts[(src[0].sort_key >> shift) & 0xff] == arr.count) continue;
 		u32 sum = 0;
-		Loop(i, ArrayCount(counts)) {
-			u32 c = counts[i];
-			counts[i] = sum;
-			sum += c;
-		}
-		// 3) distribute (stable)
-		Loop(i, arr.count) {
-			u32 byte = (src[i].sort_key >> shift) & 0xFF;
-			dst[counts[byte]++] = src[i];
-		}
-		swap(src, dst);
-	}
-}
-
-void sort_radix_msd(Slice<SortEntry> arr) {
-	Scratch scratch;
-	SortEntry* src = arr.data;
-	SortEntry* dst = push_array(scratch, SortEntry, arr.count);
-	for(u32 shift = 0; shift < 32; shift += 8) {
-		u32 counts[256] = {};
-		Loop(i, arr.count) {
-			u32 byte = (src[i].sort_key >> shift) & 0xFF;
-			counts[byte]++;
-		}
-		u32 sum = 0;
-		LoopReverse(i, ArrayCount(counts)) {
+		Loop(i, 256) {
 			u32 c = counts[i];
 			counts[i] = sum;
 			sum += c;
@@ -4006,6 +3995,7 @@ void sort_radix_msd(Slice<SortEntry> arr) {
 		}
 		swap(src, dst);
 	}
+	if(src != arr.data) mem_copy(arr.data, src, arr.count * sizeof(SortEntry));
 }
 
 void sort_radix64(Slice<SortEntry64> arr) {
@@ -4018,8 +4008,9 @@ void sort_radix64(Slice<SortEntry64> arr) {
 			u32 byte = (src[i].sort_key >> shift) & 0xFF;
 			counts[byte]++;
 		}
+		if(arr.count && counts[(src[0].sort_key >> shift) & 0xff] == arr.count) continue;
 		u32 sum = 0;
-		Loop(i, ArrayCount(counts)) {
+		Loop(i, 256) {
 			u32 c = counts[i];
 			counts[i] = sum;
 			sum += c;
@@ -4030,30 +4021,7 @@ void sort_radix64(Slice<SortEntry64> arr) {
 		}
 		swap(src, dst);
 	}
-}
-
-void sort_radix64_msd(Slice<SortEntry64> arr) {
-	Scratch scratch;
-	SortEntry64* src = arr.data;
-	SortEntry64* dst = push_array(scratch, SortEntry64, arr.count);
-	for(u32 shift = 0; shift < 64; shift += 8) {
-		u32 counts[256] = {};
-		Loop(i, arr.count) {
-			u32 byte = (src[i].sort_key >> shift) & 0xFF;
-			counts[byte]++;
-		}
-		u32 sum = 0;
-		LoopReverse(i, ArrayCount(counts)) {
-			u32 c = counts[i];
-			counts[i] = sum;
-			sum += c;
-		}
-		Loop(i, arr.count) {
-			u32 byte = (src[i].sort_key >> shift) & 0xFF;
-			dst[counts[byte]++] = src[i];
-		}
-		swap(src, dst);
-	}
+	if(src != arr.data) mem_copy(arr.data, src, arr.count * sizeof(SortEntry64));
 }
 
 void tctx_init() {
@@ -4062,6 +4030,7 @@ void tctx_init() {
 	tctx.id = atomic_inc(&_next_thread_id);
 }
 
+// Temp tctx_get_scratch() { return temp_begin(&tctx.arenas[0]); }
 Temp tctx_get_scratch() { return temp_begin(&tctx.arenas[0]); }
 
 Temp tctx_get_scratch_conflict(Allocator conflict) {
@@ -4108,7 +4077,7 @@ _ProfScope::~_ProfScope() {
 	if(thread_idx == 0) {
 		u64 tsc_end = cpu_now();
 		g.main_stack_depth--;
-		g.tracks[Prof_TrackMainThread].events.data[g.main_stack_idx[g.main_stack_depth] % Prof_EventCount].end_tsc = tsc_end;
+		g.tracks[Prof_TrackMainThread].events.data[g.main_stack_idx[g.main_stack_depth] % PROF_EVENT_COUNT].end_tsc = tsc_end;
 	} else {
 		var event = array_pop(g.workers_stack[thread_idx-1]);
 		event.end_tsc = cpu_now();
@@ -4128,7 +4097,7 @@ void prof_begin_frame() {
 	LoopOff(i, Prof_TrackMainThread, ArrayCount(g.tracks)) {
 		var& track = g.tracks[i];
 		if(i > Prof_TrackMainThread) os_mutex_lock(g.workers_lock[i-Prof_TrackWorkers]);
-		track.cur_write = track.events_ranges[(g.cur_frame - 1) % Prof_HistoryCount].max;
+		track.cur_write = track.events_ranges[(g.cur_frame - 1) % PROF_HISTORY_COUNT].max;
 		if(i > Prof_TrackMainThread) os_mutex_unlock(g.workers_lock[i-Prof_TrackWorkers]);
 	}
 }
@@ -4136,12 +4105,12 @@ void prof_begin_frame() {
 void prof_end_frame() {
 	var& g = prof_st;
 	if(g.paused) return;
-	u32 idx = g.cur_frame % Prof_HistoryCount;
+	u32 idx = g.cur_frame % PROF_HISTORY_COUNT;
 	LoopOff(i, Prof_TrackMainThread, ArrayCount(g.tracks)) {
 		var& track = g.tracks[i];
 		if(i > Prof_TrackMainThread) os_mutex_lock(g.workers_lock[i-Prof_TrackWorkers]);
 		track.events_ranges[idx] = {track.cur_write, track.events.write};
-		queue_release(track.events, rng1u_dim(track.events_ranges[(g.cur_frame - Prof_HistoryCount) % Prof_HistoryCount]));
+		queue_release(track.events, rng1u_dim(track.events_ranges[(g.cur_frame - PROF_HISTORY_COUNT) % PROF_HISTORY_COUNT]));
 		if(i > Prof_TrackMainThread) os_mutex_unlock(g.workers_lock[i-Prof_TrackWorkers]);
 	}
 	g.frames_tsc[idx] = {g.tsc_start, cpu_now()};
@@ -4150,7 +4119,7 @@ void prof_end_frame() {
 
 unit_local void thread_wg_done(WaitGroup* wg) {
 	if(atomic_dec(&wg->pending) == 1 && atomic_load(&wg->has_waiter)) {
-		os_futex_wake(wg->pending, I32_MAX);
+		os_futex_wake(&wg->pending, I32_MAX);
 	}
 }
 
@@ -4173,7 +4142,7 @@ unit_local void thread_wake(u32 n) {
 	var& g = thread_st;
 	atomic_inc(&g.wake_seq);
 	u32 sleepers = atomic_load(&g.sleepers);
-	if(sleepers) os_futex_wake(g.wake_seq, sleepers < n ? sleepers : n);
+	if(sleepers) os_futex_wake(&g.wake_seq, sleepers < n ? sleepers : n);
 }
 
 void thread_submit(WaitGroup* wg, Task t, TaskPriority prio) {
@@ -4205,7 +4174,7 @@ void thread_wait(WaitGroup* wg) {
 		}
 		atomic_store(&wg->has_waiter, 1);
 		p = atomic_load(&wg->pending);
-		if(p) os_futex_wait(wg->pending, p);
+		if(p) os_futex_wait(&wg->pending, p);
 	}
 }
 
@@ -4226,7 +4195,7 @@ void thread_worker(void* ctx) {
 		if(thread_try_pop(&t)) { thread_run(t); continue; }
 		// ProfScope("sleep");
 		atomic_inc(&g.sleepers);
-		os_futex_wait(g.wake_seq, seq);
+		os_futex_wait(&g.wake_seq, seq);
 		atomic_dec(&g.sleepers);
 	}
 }
@@ -4252,7 +4221,7 @@ void thread_parallel_for(u32 count, u32 chunk, void* ctx, ParallelForFn fn, Task
 	ParallelForState s = {fn, ctx, 0, count, chunk};
 	WaitGroup wg = {};
 	u32 chunks  = div_ceil(count, chunk);
-	u32 helpers = chunks - 1 < Thread_WorkerCount ? chunks - 1 : Thread_WorkerCount;
+	u32 helpers = chunks - 1 < THREAD_WORKER_COUNT ? chunks - 1 : THREAD_WORKER_COUNT;
 	ParallelForState* sp = &s;
 	Loop(i, helpers) thread_push(&wg, prio, [sp]() { thread_pfor_run(sp); });
 	thread_pfor_run(&s);
@@ -4262,8 +4231,8 @@ void thread_parallel_for(u32 count, u32 chunk, void* ctx, ParallelForFn fn, Task
 void thread_pool_init() {
 	ProfFunc;
 	var& g = thread_st;
-	for(var& q : g.queues) q = queue_mpmc_make<Task, Thread_MaxTasks>();
-	Loop(i, Thread_WorkerCount) g.threads[i] = os_thread_make(thread_worker, null);
+	for(var& q : g.queues) q = queue_mpmc_make<Task, THREAD_MAX_TASKS>();
+	Loop(i, THREAD_WORKER_COUNT) g.threads[i] = os_thread_make(thread_worker, nil);
 }
 
 #ifndef VULKAN_CORE_H_
@@ -4313,4 +4282,3 @@ VkBool32 vk_debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT message_severi
 	}
 	return false;
 }
-

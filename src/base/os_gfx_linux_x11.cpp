@@ -63,13 +63,15 @@ struct X11State {
 	OS_Modifiers modifiers;
 	OS_InputEvent last_key_event;
 	f32 key_repeat_delay_time;
+#define IMGUI_TMP_BUF_SIZE 512
+	u8 imgui_tmp_clipbuf[IMGUI_TMP_BUF_SIZE];
 };
 
 unit_local_var X11State gfx_st;
 
 Key lnx_x11_keycode_translate(u32 keysym) {
 	switch(keysym) {
-		default: return Key_Null;
+		default: return Key_None;
 		
 		// Control keys
 		case XK_BackSpace:    return Key_Backspace;
@@ -199,7 +201,7 @@ u8 os_key_to_character(Key key, OS_Modifiers modifiers) {
 
 unit_local xcb_atom_t lnx_x11_intern_atom(String name) {
 	xcb_intern_atom_cookie_t cookie = xcb_intern_atom(gfx_st.connection, false, name.size, (const char*)name.str);
-	xcb_intern_atom_reply_t* reply = xcb_intern_atom_reply(gfx_st.connection, cookie, null);
+	xcb_intern_atom_reply_t* reply = xcb_intern_atom_reply(gfx_st.connection, cookie, nil);
 	return reply->atom;
 }
 
@@ -245,7 +247,7 @@ unit_local void lnx_x11_handle_key(xcb_keycode_t keycode, b32 pressed) {
 	var& g = gfx_st;
 	xcb_keysym_t sym = xcb_key_symbols_get_keysym(g.key_symbols, keycode, 0);
 	Key key = lnx_x11_keycode_translate(sym);
-	if(key == Key_Null) return;
+	if(key == Key_None) return;
 	if(g.last_key_event.is_pressed) {
 		if(time_now - g.key_repeat_delay_time > g.key_repeat_delay_s) {
 			if(time_now_tick(g.key_repeat_interval_s)) {
@@ -313,7 +315,7 @@ void os_gfx_init() {
 	g.arena = arena_make(.name = "os gfx arena");
 
 	i32 screen_number;
-	g.connection = xcb_connect(null, &screen_number);
+	g.connection = xcb_connect(nil, &screen_number);
 	xcb_connection_has_error(g.connection);
 	const xcb_setup_t* setup = xcb_get_setup(g.connection);
 	xcb_screen_iterator_t iter = xcb_setup_roots_iterator(setup);
@@ -384,7 +386,7 @@ void os_gfx_init() {
 
 	// Query key repeat frequency
 	xcb_xkb_get_controls_cookie_t cookie = xcb_xkb_get_controls(g.connection, XCB_XKB_ID_USE_CORE_KBD);
-	xcb_xkb_get_controls_reply_t* reply = xcb_xkb_get_controls_reply(g.connection, cookie, null);
+	xcb_xkb_get_controls_reply_t* reply = xcb_xkb_get_controls_reply(g.connection, cookie, nil);
 	g.key_repeat_delay_s = f32(reply->repeatDelay) / 1000;
 	g.key_repeat_interval_s = f32(reply->repeatInterval) / 1000;
 
@@ -456,7 +458,6 @@ void os_pump_messages() {
 b32 os_window_should_close() { return gfx_st.should_close; }
 void os_window_close()       { gfx_st.should_close = true; }
 V2u os_win_size()            { return {gfx_st.win_width, gfx_st.win_height}; }
-V2  os_win_sizef()											{ return v2(os_win_size()); }
 u32 os_win_width()           { return gfx_st.win_width; }
 u32 os_win_height()          { return gfx_st.win_height; }
 V2u os_screen_size()         { return {gfx_st.screen_width, gfx_st.screen_height}; }
@@ -493,7 +494,7 @@ String os_clipboard_text_get() {
 				break;
 			}
 			xcb_get_property_cookie_t cookie = xcb_get_property(g.connection, 0, g.window, notify->property, XCB_GET_PROPERTY_TYPE_ANY, 0, 4096);
-			xcb_get_property_reply_t* reply = xcb_get_property_reply(g.connection, cookie, null);
+			xcb_get_property_reply_t* reply = xcb_get_property_reply(g.connection, cookie, nil);
 			if(reply) {
 				u8* data = (u8*)xcb_get_property_value(reply);
 				u32 len = xcb_get_property_value_length(reply);
@@ -600,12 +601,13 @@ V2  os_mouse_wheel()                            				{ return gfx_st.wheel; }
 V2  os_mouse_dt()                            							{ return {f32(gfx_st.mouse_x_delta), f32(gfx_st.mouse_y_delta)}; }
 
 const char* imgui_platform_get_clipboard_text(struct ImGuiContext* ctx) {
-	Scratch scratch;
-	String str = str_copy(scratch, os_clipboard_text_get());
-	return (const char*)str.str;
+	var& g = gfx_st;
+	String res = os_clipboard_text_get();
+	Assert(res.size-1 < IMGUI_TMP_BUF_SIZE);
+	mem_copy(g.imgui_tmp_clipbuf, res.str, res.size);
+	g.imgui_tmp_clipbuf[res.size] = 0;
+	return (const char*)g.imgui_tmp_clipbuf;
 }
 
-void imgui_platform_set_clipboard_text(struct ImGuiContext* ctx, const char* text) {
-	os_clipboard_text_set(text);
-}
+void imgui_platform_set_clipboard_text(struct ImGuiContext* ctx, const char* text) { os_clipboard_text_set(text); }
 

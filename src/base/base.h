@@ -63,7 +63,7 @@
 	#define asan_unpoison_mem_region(addr, size) ((void)(addr), (void)(size))
 #endif
 
-#define null 0
+#define nil 0
 #define var auto
 #define unit_local 				static
 #define unit_local_var static
@@ -111,13 +111,13 @@ b32 is_finite(f64 x);
 f32 copy_sign(f32 x, f32 s);
 f64 copy_sign(f64 x, f64 s);
 
-#define KB(x) ((x) << 10)
-#define MB(x) ((x) << 20)
-#define GB(x) ((x) << 30)
-#define TB(x) ((x) << 40)
-#define Thousand(x) ((x) * 1000)
-#define Million(x)  ((x) * 1000000)
-#define Billion(x)  ((x) * 1000000000)
+#define KB (1ull << 10)
+#define MB (1ull << 20)
+#define GB (1ull << 30)
+#define TB (1ull << 40)
+#define Thousand 1000ull
+#define Million  1000000ull
+#define Billion  1000000000ull
 
 #define OffsetOf(T,m)        (u64)(&((T*)0)->m)
 #define ContainerOf(ptr,T,m) (T*)(((u8*)(ptr) - OffsetOf(T,m)))
@@ -157,8 +157,11 @@ u64 align_pad_up(u64 x, u64 a);
 u64 align_pad_down(u64 x, u64 a);
 b32 is_aligned(u64 x, u64 a);
 b32 is_pow2(u64 x);
-u64 ptr_diff(void* to, void* from);
-b32 ptr_match(void* a, void* b);
+
+struct Mat12 { f32 v[1][2]; };
+struct Mat21 { f32 v[2][1]; };
+struct Mat23 { f32 v[2][3]; };
+struct Mat32 { f32 v[3][2]; };
 
 #define bit_width(x) (64 - __builtin_clzll(x))
 u64 clz64(u64 v);
@@ -357,7 +360,7 @@ template <typename F> _Defer<F> operator+(_DeferDummy, F f) { return {f}; }
 
 #define pdll_list_push_back_ex(first, last, n, next, prev)    \
 	((n)->prev = (last),                                \
-	 (n)->next = null,                                  \
+	 (n)->next = nil,                                  \
 	 ((last) ? ((last)->next = (n)) : ((first) = (n))), \
 	 (last) = (n))
 #define pdll_list_remove_ex(first, last, n, next, prev) \
@@ -378,11 +381,11 @@ template <typename F> _Defer<F> operator+(_DeferDummy, F f) { return {f}; }
 #define psll_stack_pop(first)           psll_stack_pop_ex(first, next)
 
 #define psll_queue_push_ex(first, last, n, next)         \
-	((n)->next = null,                                  \
+	((n)->next = nil,                                  \
 		((last) ? ((last)->next = (n)) : ((first) = (n))), \
 		(last) = (n))
 #define psll_queue_pop_ex(first, last, next)          \
-	(((first) == (last)) ? ((first) = (last) = null) \
+	(((first) == (last)) ? ((first) = (last) = nil) \
 																						: ((first) = (first)->next))
 #define psll_queue_push(first, last, n) psll_queue_push_ex(first, last, n, next)
 #define psll_queue_pop(first, lsat, n)  psll_queue_pop_ex(first, last, next)
@@ -494,7 +497,7 @@ void mem_copy(void* d, Bytes s);
 ////////////////////////////////////////////////////////////////////////
 // RandyGaul stackless coroutine
 #define COROUTINE_MAX_DEPTH 8
-#define COROUTINE_CASE_OFFSET Million(1)
+#define COROUTINE_CASE_OFFSET Million
 #define COROUTINE_STACK_SIZE 512
 struct Coroutine {
 	f32 wait_elapsed;
@@ -697,12 +700,10 @@ union V3f16 {struct{f16 x,y,z;}; f16 v[3];};
 union V4 {struct{f32 x,y,z,w;}; V3 xyz; f32 v[4];};
 union V4u8 {struct{u8 x,y,z,w;}; u8 v[4];};
 union V4u {struct{u32 x,y,z,w;}; u32 v[4];};
-
-// m4x3 m3x2 //TODO: inconsistent
 struct M2x2 {f32 v[2][2];};
 struct M3x2 {f32 v[3][2];};
 struct M3x3 {f32 v[3][3];};
-struct M4x3 {f32 v[3][4];};
+struct M4x3 {f32 v[4][3];};
 struct M4x4 {f32 v[4][4];};
 
 struct Rng1u {u32 min,max;};
@@ -813,35 +814,41 @@ V3 hsv_from_rgb(V3 rgb);
 V4 rgba_from_hsva(V4 hsva);
 V4 hsva_from_rgba(V4 rgba);
 
+u8 rotate_left8(u8 x, i32 k);
+u16 rotate_left16(u16 x, i32 k);
+u32 rotate_left32(u32 x, i32 k);
+u64 rotate_left64(u64 x, i32 k);
+
 ////////////////////////////////////////////////////////////////////////
 // Hash
 #define HASH_DEFAULT_SEED 0x9e3779b97f4a7c15ull
+u64 hash_bytes(Bytes data, u64 seed = HASH_DEFAULT_SEED);
 u64 hash(u64 x);
 u64 hash(u64 a, u64 b);
 u64 hash(u64 a, u64 b, u64 c);
 u64 hash(u64 a, u64 b, u64 c, u64 d);
 u64 hash(String x, u64 seed = HASH_DEFAULT_SEED);
-u64 hash_bytes(Bytes data, u64 seed = HASH_DEFAULT_SEED);
 
 ////////////////////////////////////////////////////////////////////////
 // Random
 no_debug u64 rand_u64();
 no_debug u32 rand_u32();
-no_debug u32 rand_u32(u32 max);
-no_debug u32 rand_u32(u32 min, u32 max);
+no_debug u32 rand_u32_max(u32 max);
+no_debug u32 rand_u32_rng(u32 min, u32 max);
 no_debug i32 rand_i32();
-no_debug i32 rand_i32(i32 min, i32 max);
+no_debug i32 rand_i32_max(i32 max);
+no_debug i32 rand_i32_rng(i32 min, i32 max);
 no_debug f32 rand_f32();
 no_debug f32 rand_f32_11();
-no_debug f32 rand_f32(f32 max);
-no_debug f32 rand_f32(f32 min, f32 max);
-no_debug f32 rand_f32_centered(f32 base, f32 radius);
+no_debug f32 rand_f32_max(f32 max);
+no_debug f32 rand_f32_rng(f32 min, f32 max);
+no_debug f32 rand_f32_around(f32 base, f32 radius);
 no_debug f32 rand_f32_signed(f32 magnitude);
 no_debug b32 rand_b32();
 void rand_seed(u64 seed);
 template<typename T> void rand_shuffle(Slice<T> data) {
 	Loop(i, data.count) {
-		u32 j = rand_u32(i, data.count);
+		u32 j = rand_u32_max(data.count);
 		swap(data[i], data[j]);
 	}
 }
@@ -907,7 +914,7 @@ V3 v3_bezier3(V3 p0, V3 p1, V3 p2, V3 p3, f32 t);
 
 V2 ndc_to_screen(V2 ndc);
 V2 screen_to_ndc(V2 p);
-b32 world_to_screen(M4x4 proj_view, V3 p, V2* out, f32* out_depth = null);
+b32 world_to_screen(M4x4 proj_view, V3 p, V2* out, f32* out_depth = nil);
 V3 screen_to_world(M4x4 inv_view_proj, V2 p, f32 ndc_z);
 Ray screen_to_ray(M4x4 inv_view_proj, V3 pos, V2 p);
 b32 ray_plane(Ray r, V3 plane_p, V3 plane_n, V3* out_hit);
@@ -1159,8 +1166,7 @@ V3 m4x4_view_right(M4x4 matrix);
 V3 m4x4_view_left(M4x4 matrix);
 
 M4x4 operator*(M4x4 a, M4x4 b);
-M4x4& operator*=(M4x4& a, M4x4 b);
-V4 operator*(M4x4 mat, V4 v);
+V4 operator*(M4x4 m, V4 v);
 V3 operator*(M4x4 mat, V3 v);
 
 M4x4 m4x4_translate(V3 pos);
@@ -1391,8 +1397,8 @@ b32 time_now_tick(f32 period);
 ////////////////////////////////////////////////////////////////////////
 // @Mem
 #define DEFAULT_ALIGNMENT 	  8
-#define DEFAULT_RESERVE_SIZE MB(64)
-#define DEFAULT_COMMIT_SIZE  KB(4)
+#define DEFAULT_RESERVE_SIZE (64*MB)
+#define DEFAULT_COMMIT_SIZE  (4*KB)
 #define ALLOC_HEADER_GUARD   0xA110C8
 #define DEALLOC_HEADER_GUARD 0xDE1E7E
 
@@ -1608,7 +1614,7 @@ struct Scratch {
 	no_debug operator Allocator() { return {.type = AllocatorType_Arena, .ctx = temp.arena}; }
 };
 
-struct TCTX {
+struct alignas(64) TCTX {
 	Arena arenas[2];
 	u32 id;
 };
@@ -2066,7 +2072,6 @@ template<typename T, i32 N> struct Queue {
 	u32 write;
 	T data[N];
 };
-
 template<typename T, i32 N> u32 queue_count(Queue<T, N>& q) { return q.write - q.read; }
 template<typename T, i32 N> b32 queue_empty(Queue<T, N>& q) { return q.write == q.read; }
 template<typename T, i32 N> b32 queue_clear(Queue<T, N>& q) { return q.read = q.write; }
@@ -2114,7 +2119,6 @@ template<typename T, i32 N> struct QueueSPSC {
 	u32 cached_read;
 	T data[N];
 };
-
 template<typename T, i32 N> u32 queue_count(QueueSPSC<T, N>& q) { return atomic_load_explicit(&q.write, ATOMIC_ACQUIRE) - atomic_load_explicit(&q.read, ATOMIC_ACQUIRE); }
 template<typename T, i32 N> u32 queue_empty(QueueSPSC<T, N>& q) { return queue_count(q) == 0; }
 template<typename T, i32 N> void queue_clear(QueueSPSC<T, N>& q) {
@@ -2190,7 +2194,6 @@ template<typename T, i32 N> struct QueueMPMC {
 	alignas(64) u64 write;
 	Slot data[N];
 };
-
 template<typename T, i32 N> QueueMPMC<T, N> queue_mpmc_make() {
 	QueueMPMC<T, N> res = {};
 	Loop(i, N) res.data[i].seq = i;
@@ -2243,7 +2246,6 @@ template<i32 N> struct IdPool {
 	static constexpr i32 cap = N;
 	u32 ids[N];
 };
-
 template<i32 N> void id_pool_init(IdPool<N>& p)            { Loop(i, p.cap) p.ids[i] = i; }
 template<i32 N> u32 id_pool_push(IdPool<N>& p)             { Assert(p.count <= p.cap); return p.ids[p.count++]; }
 template<i32 N> void id_pool_remove(IdPool<N>& p, u32 id)  { p.ids[--p.count] = id; }
@@ -2255,7 +2257,6 @@ struct DIdPool {
 	u32* ids;
 	Allocator alloc;
 };
-
 DIdPool id_pool_make(Allocator alloc);
 u32 id_pool_push(DIdPool& p);
 void id_pool_remove(DIdPool& p, u32 id);
@@ -2306,7 +2307,7 @@ template<typename T, i32 N> T* map_get_ptr(Map<T, N>& m, u64 hash) {
 		if(m.hashes[idx] == HASH_UNUSED) break;
 		idx = (idx + 1) % N;
 	}
-	return null;
+	return nil;
 }
 template<typename T, i32 N> void map_remove(Map<T, N>& m, u64 hash) {
 	HASH_Assert(hash);
@@ -2342,7 +2343,6 @@ template<typename V> struct DMap {
 	V* data;
 	u64* hashes;
 };
-
 template<typename V> DMap<V> map_make(Allocator alloc) {
 	DMap<V> res = {
 		.alloc = alloc,
@@ -2416,8 +2416,6 @@ template<typename T> void map_clear(DMap<T>& m) {
 	mem_zero_array(m.hashes, m.cap);
 }
 
-///////////////////////////////////
-// Insert
 template<typename T, typename Cmp> void sort_insert(Slice<T> slice, Cmp cmp) {
 	for(i32 i = 1; i < slice.count; i++) {
 		T key = slice[i];
@@ -2430,8 +2428,6 @@ template<typename T, typename Cmp> void sort_insert(Slice<T> slice, Cmp cmp) {
 	}
 }
 
-///////////////////////////////////
-// Quick
 template<typename T, typename Cmp> i32 _lomuto_partition(T* arr, i32 low, i32 high, Cmp cmp) {
 	T pivot = arr[high];
 	i32 i = low;
@@ -2453,8 +2449,6 @@ template<typename T, typename Cmp> void _quick_sort(Slice<T> arr, i32 low, i32 h
 }
 template<typename T, typename Cmp> void sort_quick(Slice<T> arr, Cmp cmp) { _quick_sort(arr, 0, arr.count-1, cmp); }
 
-///////////////////////////////////
-// Merge
 template<typename T, typename Cmp> void _merge(T* arr, T* tmp, u32 left, u32 mid, u32 right, Cmp cmp) {
 	u32 i = left;
 	u32 j = mid + 1;
@@ -2499,17 +2493,11 @@ struct SortEntry {
 	u32 sort_key;
 };
 struct SortEntry64 {
-	union {
-		u32 idx;
-		void* p;
-	};
+	u64 idx;
 	u64 sort_key;
 };
-
 void sort_radix(Slice<SortEntry> arr);
-void sort_radix_msd(Slice<SortEntry> arr);
 void sort_radix64(Slice<SortEntry64> arr);
-void sort_radix64_msd(Slice<SortEntry64> arr);
 
 ////////////////////////////////////////////////////////////////////////
 // @OS core
@@ -2529,8 +2517,6 @@ typedef u32 OS_FileIterFlags;
 enum {
 	OS_FileIterFlag_SkipFolders     = 1<<0,
 	OS_FileIterFlag_SkipFiles       = 1<<1,
-	OS_FileIterFlag_SkipHiddenFiles = 1<<2,
-	OS_FileIterFlag_Done            = 1<<31,
 };
 
 struct OS_FileIter {
@@ -2647,7 +2633,6 @@ Slice<OS_FileInfo> os_file_iter_directory(Allocator arena, String path, OS_FileI
 ///////////////////////////////////
 // Processes
 OS_Handle os_process_make(Slice<String> arr);
-OS_Handle os_process_make(StringList list);
 i32       os_process_join(OS_Handle handle);
 
 ///////////////////////////////////
@@ -2658,8 +2643,8 @@ void os_thread_detach(Thread handle);
 
 ///////////////////////////////////
 // Sync primitives
-void os_futex_wait(Futex& futex, u32 expect_val);
-void os_futex_wake(Futex& futex, u32 num_waiters);
+void os_futex_wait(Futex* futex, u32 expect_val);
+void os_futex_wake(Futex* futex, u32 num_waiters);
 
 void os_mutex_lock(Mutex& mutex);
 b32  os_mutex_try_lock(Mutex& mutex); // returns 1 on success
@@ -2696,7 +2681,7 @@ template<typename T> void array_grow(VArray<T>& a, u32 min_cap) {
 		os_commit((u8*)a.data + old_pos, pos - old_pos);
 		a.cap = pos / sizeof(T);
 	} else {
-		a.data = (T*)os_reserve(MB(64));
+		a.data = (T*)os_reserve(64*MB);
 		u64 cmt = align_up(min_cap * sizeof(T), OS_PAGE_SIZE);
 		os_commit(a.data, cmt);
 		a.cap = cmt / sizeof(T);
@@ -2728,7 +2713,7 @@ template<typename T> T array_back(VArray<T>& a) { Assert(a.count); return a.data
 // @OS Gfx
 enum Key {
 	// Control keys
-	Key_Null,
+	Key_None,
 	Key_Backspace = 1,
 	Key_Enter,
 	Key_Tab,
@@ -2881,7 +2866,6 @@ void   os_pump_messages();
 b32    os_window_should_close();
 void   os_window_close();
 V2u    os_win_size();
-V2     os_win_sizef();
 u32    os_win_width();
 u32    os_win_height();
 V2u    os_screen_size();
@@ -2934,9 +2918,9 @@ void imgui_platform_set_clipboard_text(struct ImGuiContext* ctx, const char* tex
 ////////////////////////////////////////////////////////////////////////
 // @Thread
 
-const u32 Thread_MaxTasks     = 1024;
-const u32 Thread_WorkerCount  = 4;
-const u32 Thread_TaskDataSize = 128;
+#define THREAD_MAX_TASKS     1024
+#define THREAD_WORKER_COUNT  4
+#define THREAD_TASK_CTX_SIZE 128
 
 enum TaskPriority {TaskPriority_High, TaskPriority_Low, TaskPriority_COUNT};
 
@@ -2951,7 +2935,7 @@ struct WaitGroup {
 struct Task {
 	void (*fn)(void* data);
 	WaitGroup* wg;
-	u8 data[Thread_TaskDataSize];
+	u8 data[THREAD_TASK_CTX_SIZE];
 };
 
 template<typename F> struct TaskDesc {
@@ -2961,8 +2945,8 @@ template<typename F> struct TaskDesc {
 };
 
 struct ThreadPool {
-	Thread threads[Thread_WorkerCount];
-	QueueMPMC<Task, Thread_MaxTasks> queues[TaskPriority_COUNT];
+	Thread threads[THREAD_WORKER_COUNT];
+	QueueMPMC<Task, THREAD_MAX_TASKS> queues[TaskPriority_COUNT];
 	Futex     wake_seq;
 	u32       sleepers;
 	WaitGroup all;
@@ -2970,7 +2954,7 @@ struct ThreadPool {
 
 void thread_submit(WaitGroup* wg, Task t, TaskPriority prio);
 template<typename F> void thread_push(WaitGroup* wg, TaskPriority prio, F f) {
-	static_assert(sizeof(F) <= Thread_TaskDataSize);
+	static_assert(sizeof(F) <= THREAD_TASK_CTX_SIZE);
 	static_assert(alignof(F) <= alignof(void*));
 	Task t = {};
 	t.fn = [](void* d) { (*(F*)d)(); };
@@ -2985,8 +2969,8 @@ void thread_pool_init();
 
 ////////////////////////////////////////////////////////////////////////
 // @Profile
-#define Prof_HistoryCount 4
-#define Prof_EventCount 4096
+#define PROF_HISTORY_COUNT 4
+#define PROF_EVENT_COUNT 4096
 enum {
 	Prof_TrackGpu,
 	Prof_TrackMainThread,
@@ -3007,18 +2991,18 @@ struct _ProfScope {
 };
 
 struct ProfTrack {
-	Queue<ProfEvent, Prof_EventCount> events;
+	Queue<ProfEvent, PROF_EVENT_COUNT> events;
 	u32 cur_write;
-	Array<Rng1u, Prof_HistoryCount> events_ranges;
+	Array<Rng1u, PROF_HISTORY_COUNT> events_ranges;
 };
 
 struct ProfState {
 	u32 main_stack_depth;
 	Array<u32, 32> main_stack_idx;
-	ProfTrack tracks[Prof_TrackWorkers + Thread_WorkerCount];
-	Array<Rng1u64, Prof_HistoryCount> frames_tsc;
-	Array<ProfEvent, 32> workers_stack[Thread_WorkerCount];
-	Mutex workers_lock[Thread_WorkerCount];
+	ProfTrack tracks[Prof_TrackWorkers + THREAD_WORKER_COUNT];
+	Array<Rng1u64, PROF_HISTORY_COUNT> frames_tsc;
+	Array<ProfEvent, 32> workers_stack[THREAD_WORKER_COUNT];
+	Mutex workers_lock[THREAD_WORKER_COUNT];
 	u64 tsc_start;
 	b32 paused;
 	b32 pause_toggle;

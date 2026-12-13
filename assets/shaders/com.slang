@@ -45,8 +45,8 @@ V4 operator*(M4x4 mat, V4 vec) { return mul(mat, vec); }
 V3 operator*(M3x3 mat, V3 vec) { return mul(mat, vec); }
 M4x4 operator*(M4x4 a, M4x4 b) { return mul(a, b); }
 
-CONST u32 MaxMaterials = KB(1);
-CONST u32 MaxLights = KB(1);
+CONST u32 MAX_MATERIALS = KB;
+CONST u32 MAX_LIGHTS = KB;
 
 CONST f32 PI = 3.14159265358f;
 

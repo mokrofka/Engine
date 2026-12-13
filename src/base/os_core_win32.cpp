@@ -41,7 +41,7 @@ KAPI void os_init() {
   tctx_init();
   Scratch scratch;
 
-  HINSTANCE hinstance = GetModuleHandleA(null);
+  HINSTANCE hinstance = GetModuleHandleA(nil);
   LARGE_INTEGER frequency;
   QueryPerformanceFrequency(&frequency);
 
@@ -52,7 +52,7 @@ KAPI void os_init() {
   };
   RegisterClassA(&wc);
 
-  Arena* arena = mem_arena_alloc(KB(1));
+  Arena* arena = mem_arena_alloc(KB);
   u8* buf = push_buffer(scratch, 512);
   u32 size = GetModuleFileNameA(0, (char*)buf, 512);
   String name = push_str_copy(arena, String(buf, size));
@@ -78,10 +78,10 @@ void os_toggle_fullscreen() {
   HWND hwnd = (HWND)st.window.hwnd;
   if(fullscreen_switch) {
     GetWindowPlacement(hwnd, &window_position);
-    SetWindowPos(hwnd, null, 0, 0, st.screen_width,st.screen_height, NoFlags);
+    SetWindowPos(hwnd, nil, 0, 0, st.screen_width,st.screen_height, NoFlags);
   } else {
     RECT rect = window_position.rcNormalPosition;
-    SetWindowPos(hwnd, null, rect.left, rect.top, rect.right-rect.left, rect.bottom-rect.top, NoFlags);
+    SetWindowPos(hwnd, nil, rect.left, rect.top, rect.right-rect.left, rect.bottom-rect.top, NoFlags);
   }
 }
 
@@ -106,7 +106,7 @@ void os_window_create(WindowConfig config) {
     WS_POPUP,
     window_x, window_y, 
     window_width, window_height,
-    null, null, st.instance, null);
+    nil, nil, st.instance, nil);
 
   Assert(hwnd);
 
@@ -120,7 +120,7 @@ void os_window_create(WindowConfig config) {
 
 void os_pump_messages() {
   MSG message;
-  while(PeekMessageA(&message, null, 0, 0, PM_REMOVE)) {
+  while(PeekMessageA(&message, nil, 0, 0, PM_REMOVE)) {
     TranslateMessage(&message);
     DispatchMessageA(&message);
   }
@@ -140,7 +140,7 @@ void os_console_write(String message, u32 color) {
 void os_message_box(String message) { 
   Scratch scratch;
   String message_c = push_str_copy(scratch, message);
-  MessageBox(null, (char*)message_c.str, "My App", MB_OK); 
+  MessageBox(nil, (char*)message_c.str, "My App", MB_OK); 
 }
 
 f64 os_now_seconds() {
@@ -209,7 +209,7 @@ OS_Handle os_file_open(String path, OS_AccessFlags flags) {
   if(flags & OS_AccessFlag_Write)      {creation_disposition = CREATE_ALWAYS;}
   if(flags & OS_AccessFlag_Append)     {creation_disposition = OPEN_ALWAYS; access_flags |= FILE_APPEND_DATA; }
   
-  HANDLE file = CreateFileA((char*)path_c.str, access_flags, share_mode, null, creation_disposition, NoFlags, null);
+  HANDLE file = CreateFileA((char*)path_c.str, access_flags, share_mode, nil, creation_disposition, NoFlags, nil);
   if(file == INVALID_HANDLE_VALUE) {
     return {};
   }
@@ -229,10 +229,10 @@ OS_Handle os_directory_open(String path) {
       (char*)path_c.str,
       FILE_LIST_DIRECTORY,
       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-      null,
+      nil,
       OPEN_EXISTING,
       FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
-      null);
+      nil);
 
   if(handle == INVALID_HANDLE_VALUE) {
     Error("Failed to open directory handle. Error: %u\n", GetLastError());
@@ -252,7 +252,7 @@ void os_directory_watch(OS_Handle dir_handle, u32 id) {
       FILE_NOTIFY_CHANGE_LAST_WRITE,
       &bytes_returned,
       &overlapped[id],
-      null);
+      nil);
 
   if(!success) {
     Error("ReadDirectoryChangesW failed. Error: %u", GetLastError());
@@ -282,7 +282,7 @@ String os_directory_watch_pop_name(Arena* arena, OS_Handle dir, u32 id) {
       FILE_NOTIFY_CHANGE_LAST_WRITE,
       &bytes_returned,
       &overlapped[id],
-      null);
+      nil);
 
   // NOTE second ReadDirectoryChangesW - makes sure it's really rearmed since overlapped dinge several times returns true when only once rearmed
   // success = ReadDirectoryChangesW(
@@ -293,7 +293,7 @@ String os_directory_watch_pop_name(Arena* arena, OS_Handle dir, u32 id) {
   //     FILE_NOTIFY_CHANGE_LAST_WRITE,
   //     &bytes_returned,
   //     &overlapped[id],
-  //     null);
+  //     nil);
 
   return filename;
 }
@@ -312,7 +312,7 @@ u64 os_file_read(OS_Handle file, u64 size, u8* out_data) {
   HANDLE win32_handle = (HANDLE)file;
   DWORD bytes_read;
   if(file == 0) { return 0; }
-  ReadFile(win32_handle, out_data, size, &bytes_read, null);
+  ReadFile(win32_handle, out_data, size, &bytes_read, nil);
   if(bytes_read != size) { return 0; }
   return bytes_read;
 }
@@ -418,14 +418,14 @@ void os_process_create(String cmd) {
   si.cb = sizeof(si);
 
   BOOL success = CreateProcess(
-      null,             // No module name, use command line
+      nil,             // No module name, use command line
       (char*)cmd_c.str, // Command line
-      null,             // Process handle not inheritable
-      null,             // Thread handle not inheritable
+      nil,             // Process handle not inheritable
+      nil,             // Thread handle not inheritable
       FALSE,            // No handle inheritance
       0,                // No creation flags
-      null,             // Use parent's environment block
-      null,             // Use parent's starting directory
+      nil,             // Use parent's environment block
+      nil,             // Use parent's starting directory
       &si,              // Pointer to STARTUPINFO
       &pi);             // Pointer to PROCESS_INFORMATION
 

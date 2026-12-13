@@ -109,21 +109,21 @@ void os_exit(i32 exit_code) { _exit(exit_code); }
 u64 os_now_ns() {
 	timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return ts.tv_sec*Billion(1) + ts.tv_nsec;
+	return ts.tv_sec*Billion + ts.tv_nsec;
 }
 
 void os_sleep_ms(u64 ms) { 
 	timespec ts;
-	ts.tv_sec = ms / Thousand(1);
-	ts.tv_nsec = (ms % Thousand(1)) * Million(1);
-	nanosleep(&ts, null);
+	ts.tv_sec = ms / Thousand;
+	ts.tv_nsec = (ms % Thousand) * Million;
+	nanosleep(&ts, nil);
 }
 
 void os_sleep_us(u64 us) {
 	timespec ts;
-	ts.tv_sec = us / Million(1);
-	ts.tv_nsec = (us % Million(1)) * Thousand(1);
-	nanosleep(&ts, null);
+	ts.tv_sec = us / Million;
+	ts.tv_nsec = (us % Million) * Thousand;
+	nanosleep(&ts, nil);
 }
 
 void os_console_write(String message, u32 color) {
@@ -152,7 +152,7 @@ String os_get_environment(String name) {
 
 //////////////////////////////////////////////////////////////////////////
 // Memory
-u8*  os_reserve(u64 size)                  { atomic_add(&os_st.mem_address_space_reserve, size); return (u8*)mmap(null, size, PROT_NONE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0); }
+u8*  os_reserve(u64 size)                  { atomic_add(&os_st.mem_address_space_reserve, size); return (u8*)mmap(nil, size, PROT_NONE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0); }
 b32  os_commit(void* ptr, u64 size)        { atomic_add(&os_st.mem_commited, size); return mprotect(ptr, size, PROT_READ | PROT_WRITE);}
 void os_decommit(void* ptr, u64 size)      { mprotect(ptr, size, PROT_NONE);}
 void os_release(void* ptr, u64 size)       { munmap(ptr, size);}
@@ -162,8 +162,8 @@ void os_release(void* ptr, u64 size)       { munmap(ptr, size);}
 FileProperties os_lnx_file_properties_from_stat(struct stat fd_stat) {
 	FileProperties props = {
 		.size = (u64)fd_stat.st_size,
-		.modified = (u64)fd_stat.st_mtim.tv_sec*Billion(1) + fd_stat.st_mtim.tv_nsec,
-		.created = (u64)fd_stat.st_ctim.tv_sec*Billion(1) + fd_stat.st_ctim.tv_nsec,
+		.modified = (u64)fd_stat.st_mtim.tv_sec*Billion + fd_stat.st_mtim.tv_nsec,
+		.created = (u64)fd_stat.st_ctim.tv_sec*Billion + fd_stat.st_ctim.tv_nsec,
 	};
 	if(fd_stat.st_mode & S_IFDIR) {
 		props.flags |= FilePropertyFlag_IsFolder;
@@ -262,7 +262,7 @@ b32 os_file_path_copy(String src, String dst) {
 		FileProperties props = os_file_properties(src_h);
 		int src_fd = src_h.v;
 		int dst_fd = dst_h.v;
-		sendfile(dst_fd, src_fd, null, props.size);
+		sendfile(dst_fd, src_fd, nil, props.size);
 		result = true;
 	}
 	os_file_close(src_h);
@@ -333,7 +333,7 @@ OS_Handle os_directory_open(String path) {
 	String path_c = str_copy(scratch, path);
 	DIR* dir = opendir((char*)path_c.str);
 	OS_Handle result = {};
-	if(dir != null) {
+	if(dir != nil) {
 		result.v = (u64)dir;
 	}
 	return result;
@@ -416,7 +416,7 @@ void os_watch_deattach(OS_Watch watch, OS_Handle attached) {
 }
 
 Slice<String> os_watch_check(Allocator arena, OS_Watch watch) {
-	Slice buf = push_buffer_slice(arena, KB(1));
+	Slice buf = push_buffer_slice(arena, KB);
 	u64 read_size = os_file_read(watch.handle, buf);
 	if(read_size == -1) {
 		return {};
@@ -501,26 +501,16 @@ OS_Handle os_process_make(Slice<String> arr) {
 	Scratch scratch;
 	OS_Handle handle = {};
 	char** argv = push_array(scratch, char*, arr.count + 1);
-	argv[arr.count] = null;
+	argv[arr.count] = nil;
 	Loop(i, arr.count) {
 		argv[i] = (char*)arr[i].str;
 	}
 	pid_t pid = 0;
-	int spawn_code = posix_spawnp(&pid, argv[0], null, null, argv, null);
+	int spawn_code = posix_spawnp(&pid, argv[0], nil, nil, argv, nil);
 	if(spawn_code == 0) {
 		handle.v = spawn_code;
 	}
 	return handle;
-}
-
-OS_Handle os_process_make(StringList list) {
-	Scratch scratch;
-	var arr = push_slice(scratch, String, list.node_count);
-	u32 i = 0;
-	LoopNode (it, list.first) {
-		arr[i++] = it->string;
-	}
-	return os_process_make(arr);
 }
 
 i32 os_process_join(OS_Handle handle) {
@@ -535,14 +525,14 @@ i32 os_process_join(OS_Handle handle) {
 void* os_thread_entry(void* ctx) {
 	OS_LNX_Entity* entity = (OS_LNX_Entity*)ctx;
 	entity->thread.func(entity->thread.ptr);
-	return null;
+	return nil;
 }
 
 Thread os_thread_make(ThreadEntryPointFn* func, void* ptr) {
 	OS_LNX_Entity* entity = os_lnx_entity_push(LNX_EntityType_Thread);
 	entity->thread.func = func;
 	entity->thread.ptr = ptr;
-	pthread_create(&entity->thread.handle, null, os_thread_entry, entity);
+	pthread_create(&entity->thread.handle, nil, os_thread_entry, entity);
 	Thread handle = {(u64)entity};
 	return handle;
 }
@@ -562,49 +552,49 @@ void os_thread_detach(Thread handle) {
 void futex_syscall(Futex* uaddr, u32 futex_op, u32 val, timespec* timeout, u32* uaddr2, u32 val3) {
 	syscall(SYS_futex, uaddr, futex_op, val, timeout, uaddr2, val3);
 }
-void os_futex_wait(Futex& futex, u32 expect_val) {
-	futex_syscall(&futex, FUTEX_WAIT_PRIVATE, expect_val, null, null, 0);
+void os_futex_wait(Futex* futex, u32 expect_val) {
+	futex_syscall(futex, FUTEX_WAIT_PRIVATE, expect_val, nil, nil, 0);
 }
-void os_futex_wake(Futex& futex, u32 num_waiters) {
-	futex_syscall(&futex, FUTEX_WAKE_PRIVATE, num_waiters, null, null, 0);
+void os_futex_wake(Futex* futex, u32 num_waiters) {
+	futex_syscall(futex, FUTEX_WAKE_PRIVATE, num_waiters, nil, nil, 0);
 }
 
-#define MutexUnlocked 0
-#define MutexLocked 1
-#define MutexWaiting 2
+#define MUTEX_UNLOCKED 0
+#define MUTEX_LOCKED 1
+#define MUTEX_WAITING 2
 void os_mutex_lock(Mutex& m) {
-	u32 c = MutexUnlocked;
-	if(atomic_cmp_swap(&m.futex, &c, MutexLocked)) return;
+	u32 c = MUTEX_UNLOCKED;
+	if(atomic_cmp_swap(&m.futex, &c, MUTEX_LOCKED)) return;
 	do {
-		if(c == MutexWaiting || atomic_cmp_swap_old(&m.futex, MutexLocked, MutexWaiting) != MutexUnlocked) {
-			os_futex_wait(m.futex, MutexWaiting);
+		if(c == MUTEX_WAITING || atomic_cmp_swap_old(&m.futex, MUTEX_LOCKED, MUTEX_WAITING) != MUTEX_UNLOCKED) {
+			os_futex_wait(&m.futex, MUTEX_WAITING);
 		}
-		c = MutexUnlocked;
-	} while(!atomic_cmp_swap(&m.futex, &c, MutexWaiting));
+		c = MUTEX_UNLOCKED;
+	} while(!atomic_cmp_swap(&m.futex, &c, MUTEX_WAITING));
 }
 b32 os_mutex_try_lock(Mutex& m) {
-	if(atomic_cmp_set(&m.futex, MutexUnlocked, MutexLocked)) return true;
+	if(atomic_cmp_set(&m.futex, MUTEX_UNLOCKED, MUTEX_LOCKED)) return true;
 	return false;
 }
 void os_mutex_unlock(Mutex& m) {
-	if(atomic_swap(&m.futex, MutexUnlocked) == MutexWaiting) {
-		os_futex_wake(m.futex, 1);
+	if(atomic_swap(&m.futex, MUTEX_UNLOCKED) == MUTEX_WAITING) {
+		os_futex_wake(&m.futex, 1);
 	}
 }
 
 void os_cond_wait(CondVar& c, Mutex& m) {
 	u32 state = atomic_load_explicit(&c.futex, ATOMIC_RELAXED);
 	os_mutex_unlock(m);
-	os_futex_wait(c.futex, state);
+	os_futex_wait(&c.futex, state);
 	os_mutex_lock(m);
 }
 void os_cond_wake_one(CondVar& c) {
 	atomic_inc_explicit(&c.futex, ATOMIC_RELEASE);
-	os_futex_wake(c.futex, 1);
+	os_futex_wake(&c.futex, 1);
 }
 void os_cond_wake_all(CondVar& c) {
 	atomic_inc_explicit(&c.futex, ATOMIC_RELEASE);
-	os_futex_wake(c.futex, I32_MAX);
+	os_futex_wake(&c.futex, I32_MAX);
 }
 
 void os_sem_wait(Semaphore& s) {
@@ -613,7 +603,7 @@ void os_sem_wait(Semaphore& s) {
 		while(v > 0) {
 			if(atomic_cmp_swap(&s.futex, &v, v - 1)) return;
 		}
-		os_futex_wait(s.futex, 0);
+		os_futex_wait(&s.futex, 0);
 	}
 }
 b32 os_sem_try_wait(Semaphore& s) {
@@ -625,7 +615,7 @@ b32 os_sem_try_wait(Semaphore& s) {
 }
 void os_sem_post(Semaphore& s) {
 	atomic_inc(&s.futex);
-	os_futex_wake(s.futex, 1);
+	os_futex_wake(&s.futex, 1);
 }
 
 ////////////////////////////////////////////////////////////////////////

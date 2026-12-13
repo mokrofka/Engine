@@ -5,8 +5,8 @@ import com;
 #define unit_local_var static
 #define CONST static const
 
-#define KB(n) ((n) << 10)
-#define MB(n) ((n) << 20)
+#define KB (1 << 10)
+#define MB (1 << 20)
 
 #define Loop(it, c) for(i32 it = 0; it < c; ++it)
 

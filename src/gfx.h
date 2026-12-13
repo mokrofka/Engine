@@ -3,30 +3,30 @@
 
 MakeId(GFX_Image);
 MakeId(GFX_Sampler);
-MakeId(GFX_Shader);
+// MakeId(GFX_Shader);
 MakeId(GFX_Pipeline);
 MakeId(GFX_View);
 
-enum {
-	GFX_FramesInFlight   			= 2,
-	GFX_MaxImagesInFlight   = 4,
-	GFX_MaxColorAttachments = 4,
-	GFX_MaxShaders          = 16,
-	GFX_MaxPipelines        = 16,
-	GFX_MaxViews            = 128,
-	GFX_MaxImages           = 128,
-	GFX_MaxSamplers         = 8,
-	GFX_MaxCubeViews     			= 8,
-	GFX_MaxStorageBuffers   = 16,
-	GFX_MaxBindings         = 64,
-	GFX_DefaultSampleCount  = 4,
-	GFX_StageBufferSize     = MB(40),
-	GFX_CpuMemSize          = MB(50),
-	GFX_GpuMemSize          = MB(200),
-	GFX_GpuAddressOff							= GB(1),
-	GFX_MaxTimeStamps 						= KB(1),
-	GFX_Prof_HistoryCount = Prof_HistoryCount - GFX_FramesInFlight,
-};
+struct GFX_Shader {u8 buf[8];};
+
+#define	GFX_FRAMES_IN_FLIGHT   		2
+#define	GFX_MAX_IMAGES_IN_FLIGHT 4
+#define	GFX_MAX_SHADERS          16
+#define	GFX_MAX_PIPELINES        16
+#define	GFX_MAX_VIEWS            128
+#define	GFX_MAX_IMAGES           128
+#define	GFX_MAX_SAMPLERS         8
+#define	GFX_MAX_CUBE_VIEWS     		8
+#define	GFX_MAX_STORAGE_BUFFERS  16
+#define	GFX_MAX_BINDINGS         64
+#define	GFX_DEFAULT_SAMPLE_COUNT 4
+#define	GFX_STAGE_BUFFER_SIZE    (40*MB)
+#define	GFX_CPU_MEM_SIZE         (50*MB)
+#define	GFX_GPU_MEM_SIZE         (200*MB)
+#define	GFX_GPU_ADDRESS_OFF						GB
+#define	GFX_MAX_TIME_STAMPS 					KB
+#define	GFX_PROF_HISTORY_COUNT (PROF_HISTORY_COUNT - GFX_FRAMES_IN_FLIGHT)
+
 
 //    - unsigned normalized
 // S  - signed normalized
@@ -349,10 +349,6 @@ struct GFX_UploadOp {
 #endif
 #define vkdevice st->gfx.device.logical_device
 
-#define VK_SyncMaxBatch 16
-#define VK_SyncShaderStages (VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT   | \
-                            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | \
-                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT)
 enum VK_Sync {
 	VK_Sync_Undefined,
 	VK_Sync_TransferSrc,
@@ -371,8 +367,8 @@ enum VK_Sync {
 
 struct VK_SyncBatch {
 	VkCommandBuffer cmd;
-	Array<VkImageMemoryBarrier2, VK_SyncMaxBatch> images;
-	Array<VkBufferMemoryBarrier2, VK_SyncMaxBatch> buffers;
+	Array<VkImageMemoryBarrier2, 16> images;
+	Array<VkBufferMemoryBarrier2, 16> buffers;
 };
 
 struct VK_SyncInfo {
@@ -437,10 +433,6 @@ struct VK_Sampler {
 	u32 max_anisotropy;
 };
 
-struct VK_Shader {
-	VkShaderModule h;
-};
-
 struct VK_Pipeline {
 	VkPipeline h;
 	GFX_Shader shader;
@@ -481,11 +473,11 @@ struct VK_Swapchain {
 	VkSurfaceFormatKHR surface_format;  
 	GFX_Format format;
 	VkPresentModeKHR present_mode;
-	VkImage images[GFX_MaxImagesInFlight];
-	VkImageView views[GFX_MaxImagesInFlight];
+	VkImage images[GFX_MAX_IMAGES_IN_FLIGHT];
+	VkImageView views[GFX_MAX_IMAGES_IN_FLIGHT];
 	VK_Image depth_attachment;
 	VkSwapchainKHR h_old;
-	VkImageView old_view[GFX_MaxImagesInFlight];
+	VkImageView old_view[GFX_MAX_IMAGES_IN_FLIGHT];
 };
 
 VkBool32 vk_debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT message_severity, VkDebugUtilsMessageTypeFlagsEXT message_types, const VkDebugUtilsMessengerCallbackDataEXT* callback_data, void* user_data);
@@ -535,7 +527,6 @@ void vk_begin_cmd(VkCommandBuffer cmd);
 void vk_end_cmd(VkCommandBuffer cmd);
 void vk_submit_cmd(VkCommandBuffer cmd);
 
-VkShaderModule vk_make_shader(Slice<u8> code);
 VkPipeline vk_make_pipeline(GFX_PipelineDesc desc);
 void vk_loader_load_core();
 void vk_loader_load_instance();
@@ -545,7 +536,7 @@ void vk_device_init();
 void vk_swapchain_create();
 void vk_copy_buffer_to_image(VkCommandBuffer cmd, VK_Image image, u64 src);
 void vk_copy_buffer(VkCommandBuffer cmd, u64 dst, u64 src, u64 size);
-void vk_submit(VK_Submit submit, VkFence fence = null);
+void vk_submit(VK_Submit submit, VkFence fence = 0);
 void vk_make_mipmaps(VkCommandBuffer cmd, VK_Image& image);
 
 ////////////////////////////////////////////////////////////////////////
@@ -571,41 +562,37 @@ struct GFX_State {
 	VK_Device device;
 	VK_Swapchain swapchain;
 
-	VkQueryPool query_pools[GFX_FramesInFlight];
-	VkQueryPool stats_query_pools[GFX_FramesInFlight];
+	VkQueryPool query_pools[GFX_FRAMES_IN_FLIGHT];
+	VkQueryPool stats_query_pools[GFX_FRAMES_IN_FLIGHT];
 	u32 stack_depth;
 	u32 stack_idx[32];
-	u32 inflight_query_count[GFX_FramesInFlight];
-	Array<GFX_ProfEvent, 32> inflight_events[GFX_FramesInFlight];
+	u32 inflight_query_count[GFX_FRAMES_IN_FLIGHT];
+	Array<GFX_ProfEvent, 32> inflight_events[GFX_FRAMES_IN_FLIGHT];
 	f32 ns_per_tick;
 	struct {
 		u64 gpu_cal;
 		u64 tsc_cal;
-	} inflight_cal[GFX_FramesInFlight];
-	// ProfTrack track;
+	} inflight_cal[GFX_FRAMES_IN_FLIGHT];
 
-	VkSemaphore image_available_semaphores[GFX_MaxImagesInFlight];
-	VkSemaphore render_complete_semaphores[GFX_MaxImagesInFlight];
-	VkSemaphore compute_complete_semaphores[GFX_MaxImagesInFlight];
-	VkFence in_flight_fences[GFX_FramesInFlight];
+	VkSemaphore image_available_semaphores[GFX_MAX_IMAGES_IN_FLIGHT];
+	VkSemaphore render_complete_semaphores[GFX_MAX_IMAGES_IN_FLIGHT];
+	VkSemaphore compute_complete_semaphores[GFX_MAX_IMAGES_IN_FLIGHT];
+	VkFence in_flight_fences[GFX_FRAMES_IN_FLIGHT];
 
-	VkCommandBuffer render_cmds[GFX_FramesInFlight];
-	VkCommandBuffer upload_cmds[GFX_FramesInFlight];
+	VkCommandBuffer render_cmds[GFX_FRAMES_IN_FLIGHT];
+	VkCommandBuffer upload_cmds[GFX_FRAMES_IN_FLIGHT];
 
 	VkDescriptorPool descriptor_pool;
 	VkDescriptorSetLayout descriptor_set_layout;
 	VkDescriptorSet descriptor_set;
 	VkPipelineLayout pipeline_layout;
 
-	u64 images_mem_usage;
-	u64 target_images_mem_usage;
-
 	struct {
-		VkDescriptorBindingFlags binding_flags[GFX_MaxBindings];
-		VkDescriptorSetLayoutBinding bindings[GFX_MaxBindings];
+		VkDescriptorBindingFlags binding_flags[GFX_MAX_BINDINGS];
+		VkDescriptorSetLayoutBinding bindings[GFX_MAX_BINDINGS];
 		u32 binds_count;
-		VkDescriptorBufferInfo buffers[GFX_MaxBindings];
-		VkWriteDescriptorSet writes[GFX_MaxBindings];
+		VkDescriptorBufferInfo buffers[GFX_MAX_BINDINGS];
+		VkWriteDescriptorSet writes[GFX_MAX_BINDINGS];
 		u32 writes_count;
 	} descriptor_writer;
 
@@ -628,12 +615,12 @@ struct GFX_State {
 	u32 cur_image;
 	u32 cur_frame;
 
-	PoolGen<VK_Shader, GFX_MaxShaders, GFX_Shader> shaders;
-	PoolGen<VK_Pipeline, GFX_MaxPipelines, GFX_Pipeline> pipelines;
-	PoolGen<VK_Image, GFX_MaxImages, GFX_Image> images;
-	PoolGen<VK_View, GFX_MaxViews, GFX_View> views;
-	PoolGen<VK_View, GFX_MaxCubeViews, GFX_View> cubemap_views;
-	PoolGen<VK_Sampler, GFX_MaxSamplers, GFX_Sampler> samplers;
+	// PoolGen<VK_Shader, GFX_MAX_SHADERS, GFX_Shader> shaders;
+	PoolGen<VK_Pipeline, GFX_MAX_PIPELINES, GFX_Pipeline> pipelines;
+	PoolGen<VK_Image, GFX_MAX_IMAGES, GFX_Image> images;
+	PoolGen<VK_View, GFX_MAX_VIEWS, GFX_View> views;
+	PoolGen<VK_View, GFX_MAX_CUBE_VIEWS, GFX_View> cubemap_views;
+	PoolGen<VK_Sampler, GFX_MAX_SAMPLERS, GFX_Sampler> samplers;
 
 	RingBuffer stage_ring;
 	VkSemaphore stage_semaphore;
@@ -646,7 +633,7 @@ struct GFX_State {
 		u64 val;
 		u64 ring_end;
 	};
-	Queue<StageBatch, GFX_FramesInFlight> inflight;
+	Queue<StageBatch, GFX_FRAMES_IN_FLIGHT> inflight;
 
 	GFX_Pass prev_pass;
 	b32 is_first_pass;
@@ -800,7 +787,7 @@ struct GFX_State {
 
 u32 gfx_format_bytesize(GFX_Format fmt);
 
-GFX_Shader gfx_make_shader(Slice<u8> shd);
+GFX_Shader gfx_make_shader(Bytes shd);
 GFX_Pipeline gfx_make_pipeline(GFX_PipelineDesc desc);
 GFX_Image gfx_make_image(GFX_ImageDesc desc);
 GFX_View gfx_make_view(GFX_ViewDesc desc);
@@ -810,7 +797,7 @@ u64 gfx_make_buffer(u64 size, b32 gpu, u64 align = 16);
 GFX_PipelineDesc gfx_query_pipeline_desc(GFX_Pipeline pip);
 GFX_ImageDesc gfx_query_image_desc(GFX_Image img);
 
-void gfx_update_shader(GFX_Shader shd, Slice<u8> code);
+void gfx_update_shader(GFX_Shader* shd, Bytes code);
 void gfx_update_pipeline(GFX_Pipeline pip, GFX_PipelineDesc desc);
 u64 gfx_upload(Slice<GFX_UploadOp> ops);
 void gfx_stage_pump();
@@ -819,7 +806,6 @@ u64 gfx_completed();
 
 void gfx_destroy_image(GFX_Image img);
 void gfx_destroy_view(GFX_View view);
-void gfx_destroy_shader(GFX_Shader shd);
 void gfx_destroy_pipeline(GFX_Pipeline pip);
 
 void gfx_apply_viewport(Rng2 rect, b32 y_origin_at_bottom = false);

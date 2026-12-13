@@ -14,8 +14,8 @@
 // imgui vk backend, handle not loaded & dummy
 // separate load/make cube/texture
 // remove allocator hierarchy
-// make game full control of vulkan
 // write custom blender exporter
+// make game full control of vulkan
 
 #include "shader_header.h"
 
@@ -31,21 +31,22 @@
 #include "../vendor/imgui/imgui_impl_vulkan.h"
 
 namespace ImGui {IMGUI_API const char*   GetKeyChordName(ImGuiKeyChord key_chord);}
+namespace im = ImGui;
 
-#define ImGuiBegin(str, ...) 						 DeferLoop(ImGui::Begin(str, ##__VA_ARGS__), ImGui::End())
-#define ImGuiBeginChild(str, ...) 		DeferLoop(ImGui::BeginChild(str, ##__VA_ARGS__), ImGui::EndChild())
-#define ImGuiBeginGroup()											DeferLoop(ImGui::BeginGroup(), ImGui::EndGroup())
-#define ImGuiBeginToolTip()									DeferLoopIf(ImGui::BeginTooltip(), ImGui::EndTooltip())
-#define ImGuiBeginTabBar(str)							DeferLoopIf(ImGui::BeginTabBar(str), ImGui::EndTabBar())
-#define ImGuiBeginTabItem(str, ...)	DeferLoopIf(ImGui::BeginTabItem(str, null, ##__VA_ARGS__), ImGui::EndTabItem())
-#define ImGuiBeginMainMenuBar()					DeferLoopIf(ImGui::BeginMainMenuBar(), ImGui::EndMainMenuBar())
-#define ImGuiBeginMenuBar(str)						DeferLoopIf(ImGui::BeginMenuBar(str), ImGui::EndMenuBar())
-#define ImGuiBeginMenu(str)									DeferLoopIf(ImGui::BeginMenu(str), ImGui::EndMenu())
-#define ImGuiBeginPopup(str, ...)			DeferLoopIf(ImGui::BeginPopup(str, ##__VA_ARGS__), ImGui::EndPopup())
-#define ImGuiTreeNode(str)										DeferLoopIf(ImGui::TreeNode(str), ImGui::TreePop())
-#define ImGuiPushID(id) 												DeferLoop(ImGui::PushID(id), ImGui::PopID())
-#define ImGuiPushFont(font, size) 		DeferLoop(ImGui::PushFont(font, size), ImGui::PopFont())
-#define ImGuiPushClipRect(rect)   		DeferLoop(ImGui::PushClipRect(rect.min, rect.max, true), ImGui::PopClipRect())
+#define ImBegin(str, ...) 						 DeferLoop(im::Begin(str, ##__VA_ARGS__), im::End())
+#define ImBeginChild(str, ...) 		DeferLoop(im::BeginChild(str, ##__VA_ARGS__), im::EndChild())
+#define ImBeginGroup()											DeferLoop(im::BeginGroup(), im::EndGroup())
+#define ImBeginToolTip()									DeferLoopIf(im::BeginTooltip(), im::EndTooltip())
+#define ImBeginTabBar(str)							DeferLoopIf(im::BeginTabBar(str), im::EndTabBar())
+#define ImBeginTabItem(str, ...)	DeferLoopIf(im::BeginTabItem(str, nil, ##__VA_ARGS__), im::EndTabItem())
+#define ImBeginMainMenuBar()					DeferLoopIf(im::BeginMainMenuBar(), im::EndMainMenuBar())
+#define ImBeginMenuBar(str)						DeferLoopIf(im::BeginMenuBar(str), im::EndMenuBar())
+#define ImBeginMenu(str)									DeferLoopIf(im::BeginMenu(str), im::EndMenu())
+#define ImBeginPopup(str, ...)			DeferLoopIf(im::BeginPopup(str, ##__VA_ARGS__), im::EndPopup())
+#define ImGuiTreeNode(str)							DeferLoopIf(im::TreeNode(str), im::TreePop())
+#define ImPushID(id) 												DeferLoop(im::PushID(id), im::PopID())
+#define ImPushFont(font, size) 		DeferLoop(im::PushFont(font, size), im::PopFont())
+#define ImPushClipRect(rect)   		DeferLoop(im::PushClipRect(rect.min, rect.max, true), im::PopClipRect())
 
 MakeId(OpaqueId);
 MakeId(ThingId);
@@ -55,52 +56,19 @@ struct MeshId {u32 idx;};
 struct MaterialId {u32 idx;};
 struct FontId {u32 idx;};
 
-const u32 MaxThings 				= KB(1);
-const u32 MaxUIRects 			= KB(1);
-const u32 MaxMaterials  = 256;
-const u32 MaxMeshes     = 256;
-const u32 MaxTextures   = 256;
-const u32 MaxCubemaps   = 16;
-const u32 MaxFonts      = 16;
-const u32 MaxLights     = 256;
-const u32 MaxDebugLines = KB(2);
-const u32 MaxSkinMatrices = 16;
-const u32 MaxBones 							= 16;
-const u32 MaxRuntimeBones = 16;
+#define MAX_THINGS 				(1*KB)
+#define MAX_UI_RECTS 		(1*KB)
+#define MAX_MATERIALS  256
+#define MAX_MESHES     256
+#define MAX_TEXTURES   256
+#define MAX_CUBEMAPS   16
+#define MAX_FONTS      16
+#define MAX_LIGHTS     256
+#define MAX_DEBUG_LINES   (2*KB)
+#define MAX_SKIN_MATRICES 16
+#define MAX_BONES 							 16
+#define MAX_RUNTIME_BONES 16
 
-#define ColorWhite        u32_from_rgba(255, 255, 255, 255)
-#define ColorBlack        u32_from_rgba(  0,   0,   0, 255)
-#define ColorGrey         u32_from_rgba(128, 128, 128, 255)
-#define ColorGreyDark     u32_from_rgba( 64,  64,  64, 255)
-#define ColorGreyLight    u32_from_rgba(191, 191, 191, 255)
-#define ColorGrey0        u32_from_rgba( 38,  38,  38, 255)
-#define ColorGrey1        u32_from_rgba( 89,  89,  89, 255)
-#define ColorGrey2        u32_from_rgba(153, 153, 153, 255)
-#define ColorGrey3        u32_from_rgba(217, 217, 217, 255)
-
-#define ColorRed          u32_from_rgba(227,  84,  59, 255)
-#define ColorOrange       u32_from_rgba(242, 166,  77, 255)
-#define ColorYellow       u32_from_rgba(230, 209,  89, 255)
-#define ColorGreen        u32_from_rgba( 36, 204,   3, 255)
-#define ColorCyan         u32_from_rgba( 89, 199, 209, 255)
-#define ColorBlue         u32_from_rgba( 97, 166, 242, 255)
-#define ColorPurple       u32_from_rgba(184, 140, 235, 255)
-#define ColorPink         u32_from_rgba(230, 115, 166, 255)
-
-#define ColorRedUi        u32_from_rgba( 77,  38,  38, 255)
-#define ColorRedUiBright  u32_from_rgba(105,  48,  54, 255)
-#define ColorGreenUi      u32_from_rgba( 77, 102,  51, 255)
-#define ColorBlueUi       u32_from_rgba( 38,  77, 128, 255)
-#define ColorOrangeUi     u32_from_rgba(102,  71,  38, 255)
-#define ColorYellowUi     u32_from_rgba(102, 110,  51, 255)
-#define ColorCyanUi       u32_from_rgba( 38, 102,  92, 255)
-#define ColorPurpleUi     u32_from_rgba( 82,  48, 105, 255)
-
-#define ColorBounds       u32_from_rgba( 97, 166, 242, 255)
-#define ColorSelection    u32_from_rgba(242, 166,  77, 255)
-#define ColorCollision    u32_from_rgba(219,  84,  84, 255)
-
-// Raylib col
 #define LIGHTGRAY  u32_from_rgba(200, 200, 200, 255)   // Light Gray
 #define GRAY       u32_from_rgba(130, 130, 130, 255)   // Gray
 #define DARKGRAY   u32_from_rgba(80, 80, 80, 255)      // Dark Gray
@@ -427,7 +395,6 @@ struct WindowDef {
 	V2 size;
 	b32 toggle_fullscreen;
 	b32 fullscreen;
-	ImGuiWindowFlags flags;
 };
 
 struct MemberDefinition {
@@ -664,12 +631,12 @@ struct GlobalState {
 	MaterialId materials_ids[Material_COUNT];
 	FontId fonts_ids[Font_COUNT];
 
-	Map<TextureId, MaxTextures> texture_id_from_str;
-	Map<MeshId, MaxMeshes> mesh_id_from_str;
-	Map<MaterialId, MaxMaterials> material_id_from_str;
-	Array<String, MaxTextures> str_from_texture_id;
-	Array<String, MaxMeshes> str_from_mesh_id;
-	Array<String, MaxMaterials> str_from_material_id;
+	Map<TextureId, MAX_TEXTURES> texture_id_from_str;
+	Map<MeshId, MAX_MESHES> mesh_id_from_str;
+	Map<MaterialId, MAX_MATERIALS> material_id_from_str;
+	Array<String, MAX_TEXTURES> str_from_texture_id;
+	Array<String, MAX_MESHES> str_from_mesh_id;
+	Array<String, MAX_MATERIALS> str_from_material_id;
 
 	struct ShaderCompile {
 		OS_Handle pid;
@@ -701,9 +668,9 @@ struct GlobalState {
 	u64 cur_input[(256+63)/64];
 
 	u32 things_count;
-	PoolGen<Thing, MaxThings, ThingId> things;
+	PoolGen<Thing, MAX_THINGS, ThingId> things;
 	u32 lights_count;
-	PoolGen<Light, MaxLights, LightId> lights;
+	PoolGen<Light, MAX_LIGHTS, LightId> lights;
 	
 	i32 add_lights_count;
 	f32 ambient;
@@ -715,21 +682,21 @@ struct GlobalState {
 	f32 scale;
 	f32 old_scale;
 	
-	Map<ShaderModuleWithPipelines, GFX_MaxShaders> shader_to_module;
-	Array<Material, MaxMaterials> materials;
+	Map<ShaderModuleWithPipelines, GFX_MAX_SHADERS> shader_to_module;
+	Array<Material, MAX_MATERIALS> materials;
 	Array<GFX_PipelineState, 8> pip_states;
 	Array<VArray<DrawCall>, 8> draws;
-	Array<Bone, MaxBones> bones;
-	Array<M4x4, MaxSkinMatrices> inv_matrices;
-	Array<M4x4, MaxSkinMatrices> global_matrices;
-	Array<M4x4, MaxSkinMatrices> skin_matrices;
-	Array<Bone, MaxRuntimeBones> runtime_bones;
+	Array<Bone, MAX_BONES> bones;
+	Array<M4x4, MAX_SKIN_MATRICES> inv_matrices;
+	Array<M4x4, MAX_SKIN_MATRICES> global_matrices;
+	Array<M4x4, MAX_SKIN_MATRICES> skin_matrices;
+	Array<Bone, MAX_RUNTIME_BONES> runtime_bones;
 	Animation anim;
 	Model model;
 
-	Array<GFX_Mesh, MaxMeshes> meshes;
-	Array<Texture, MaxTextures> textures;
-	Array<Font, MaxFonts> fonts;
+	Array<GFX_Mesh, MAX_MESHES> meshes;
+	Array<Texture, MAX_TEXTURES> textures;
+	Array<Font, MAX_FONTS> fonts;
 
 	GFX_Pipeline z_pass_pip;
 	GFX_Pipeline uber_pip;
@@ -741,9 +708,9 @@ struct GlobalState {
 
 	RenderTarget world_rt;
 
-	Array<Vertex, MaxDebugLines> draw_lines;
-	Array<V3, KB(1)> persistent_lines;
-	Array<UI_Rect, MaxDebugLines> draw_rects;
+	Array<Vertex, MAX_DEBUG_LINES> draw_lines;
+	Array<V3, KB> persistent_lines;
+	Array<UI_Rect, MAX_DEBUG_LINES> draw_rects;
 
 	// QueueSPSC<FinishedGpuTask, 256> finished_gpu_queue;
 	Array<Pending, 256> pending;

@@ -25,7 +25,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${binary_dir}") # dynamic output
 
 include_directories(src)
 
-add_compile_options(-Wunused-variable -Wuninitialized -Wno-unused-const-variable -Wno-gnu-alignof-expression -Wno-c99-designator -fno-exceptions -fno-rtti -mavx2)
+add_compile_options(-Wall -Wno-missing-braces -Wno-unused-const-variable -Wno-gnu-alignof-expression -Wno-c99-designator -fno-exceptions -fno-rtti -mavx2)
 add_link_options("-fuse-ld=lld" "-rdynamic")
 
 if(ASAN)

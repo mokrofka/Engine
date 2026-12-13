@@ -204,23 +204,23 @@ void wl_registry_global_handler(void* data, wl_registry* registry, u32 name, con
 			.capabilities = wl_seat_capabilities,
 			.name = [](void* data, wl_seat* seat, const char* name) {},
 		};
-		wl_seat_add_listener(wl_st.seat, &wl_st.seat_listener, null);
+		wl_seat_add_listener(wl_st.seat, &wl_st.seat_listener, nil);
 	}
 	else if(str_match(interface, xdg_wm_base_interface.name)) {
 		wl_st.xdg_wm_base = (xdg_wm_base*)wl_registry_bind(registry, name, &xdg_wm_base_interface, 1);
 		wl_st.xdg_wm_base_listener = {
 			.ping = [](void* data, xdg_wm_base* shell, u32 serial){ xdg_wm_base_pong(shell, serial); },
 		};
-		xdg_wm_base_add_listener(wl_st.xdg_wm_base, &wl_st.xdg_wm_base_listener, null);
+		xdg_wm_base_add_listener(wl_st.xdg_wm_base, &wl_st.xdg_wm_base_listener, nil);
 	}
 }
 
 void os_gfx_init() {
 	{
-		wl_st.display = wl_display_connect(null);
+		wl_st.display = wl_display_connect(nil);
 		wl_st.registry = wl_display_get_registry(wl_st.display);
 		wl_registry_listener wl_registry_listener = {.global = wl_registry_global_handler};
-		wl_registry_add_listener(wl_st.registry, &wl_registry_listener, null);
+		wl_registry_add_listener(wl_st.registry, &wl_registry_listener, nil);
 		wl_display_roundtrip(wl_st.display);
 		wl_st.surface = wl_compositor_create_surface(wl_st.compositor);
 	}
@@ -232,7 +232,7 @@ void os_gfx_init() {
 				xdg_surface_ack_configure(xdg_surface, serial);
 			}
 		};
-		xdg_surface_add_listener(wl_st.xdg_surface, &wl_st.xdg_surface_listener, null);
+		xdg_surface_add_listener(wl_st.xdg_surface, &wl_st.xdg_surface_listener, nil);
 	}
 
 	{
@@ -247,7 +247,7 @@ void os_gfx_init() {
 			},
 			.close = [](void* data, xdg_toplevel* top){ wl_st.should_close = true; },
 		};
-		xdg_toplevel_add_listener(wl_st.xdg_toplevel, &wl_st.xdg_toplevel_listener, null);
+		xdg_toplevel_add_listener(wl_st.xdg_toplevel, &wl_st.xdg_toplevel_listener, nil);
 	}
 
 	xdg_toplevel_set_title(wl_st.xdg_toplevel, "wayland client");
