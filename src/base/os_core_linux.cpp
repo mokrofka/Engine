@@ -21,8 +21,8 @@
 #include <time.h>
 #include <unistd.h>
 
-_LockScope::_LockScope(Mutex& mutex_) : mutex(mutex_) { os_mutex_lock(mutex); }
-_LockScope::~_LockScope() { os_mutex_unlock(mutex); }
+_MutexScope::_MutexScope(Mutex& mutex_) : mutex(mutex_) { os_mutex_lock(mutex); }
+_MutexScope::~_MutexScope() { os_mutex_unlock(mutex); }
 
 struct OS_LNX_FileIter {
 	DIR* dir;

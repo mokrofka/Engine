@@ -26,7 +26,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${binary_dir}") # dynamic output
 include_directories(src)
 
 add_compile_options(-Wall -Wno-missing-braces -Wno-unused-const-variable -Wno-gnu-alignof-expression -Wno-c99-designator -fno-exceptions -fno-rtti -mavx2)
-add_link_options("-fuse-ld=lld" "-rdynamic")
+add_link_options("-fuse-ld=lld")
 
 if(ASAN)
 	add_compile_definitions(BUILD_ASAN=1)
@@ -47,19 +47,15 @@ else()
 	add_link_options("-nostdlib++")
 endif()
 
-add_executable(exe src/main.cpp vendor/vendor_impl.cpp)
 if(HOTRELOAD)
+	add_link_options("-rdynamic")
 	add_compile_definitions(BUILD_HOTRELOAD=1 BUILD_X11=1)
 	add_library(game SHARED src/com.cpp)
 endif()
+add_executable(exe src/main.cpp vendor/vendor_impl.cpp)
 
 if(X11)
 	target_link_libraries(exe -lxcb -lxcb-xkb -lxcb-keysyms -lxcb-xinput)
 else()
 	target_link_libraries(exe wayland-client.so)
 endif()
-
-	# elseif (WIN32)
-	# 	set_target_properties(exe PROPERTIES WIN32_EXECUTABLE true)
-	# endif()
-

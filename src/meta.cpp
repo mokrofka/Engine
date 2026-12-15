@@ -2,13 +2,13 @@
 
 unit_local_var String tokens_str_names[] = {
 #define X(name) Stringify(name),
-	TOKEN_TYPE_LIST
+	TokenType_XList
 #undef X
 };
 
 unit_local_var String meta_type_str[] = {
 #define X(x) [x] = Stringify(x),
-	MetaTypeLIST
+	MetaType_XList
 #undef X
 };
 

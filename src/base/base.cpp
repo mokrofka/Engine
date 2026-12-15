@@ -2508,7 +2508,7 @@ f32 ease_bounce_out(f32 t) {
 		return (121 * t * t) / 16.0f;
 	} else if(t < 8 / 11.0f) {
 		return (363 / 40.0f * t * t) - (99 / 10.0f * t) + 17 / 5.0f;
-	} else if(t < 9 / 10.0) {
+	} else if(t < 9 / 10.0f) {
 		return (4356 / 361.0f * t * t) - (35442 / 1805.0f * t) + 16061 / 1805.0f;
 	} else {
 		return (54 / 5.0f * t * t) - (513 / 25.0f * t) + 268 / 25.0f;
@@ -3374,7 +3374,7 @@ u32 str_write_f64(u8* dest, f64 x, u32 precision) {
 	u32 len = 0;
 	if(is_nan(x)) { dest[0]='n'; dest[1]='a'; dest[2]='n'; return 3; }
 	if(is_inf(x)) { dest[0]='i'; dest[1]='n'; dest[2]='f'; return 3; }
-	if(x < 0.0f) { dest[len++] = '-'; x = -x; }
+	if(x < 0.0) { dest[len++] = '-'; x = -x; }
 	u64 ip = x;
 	f64 fp = x - ip;
 	u64 mult = u64_pow10[precision];
@@ -3597,15 +3597,8 @@ b32 char_is_number_cont(u8 c)  { return char_is_digit(c) || c == '.' || c == '-'
 
 ////////////////////////////////////////////////////////////////////////
 // String Constructors
-String str_make(Slice<u8> str) {
-	String res = String{str.data, str.count};
-	return res;
-}
-
-String str_range(u8* first, u8* one_past_last) {
-	String result = String{first, (u32)(one_past_last - first)};
-	return result;
-}
+String str_make(Bytes str) { return {str.data, str.count}; }
+String str_range(u8* first, u8* one_past_last) { return {first, u64(one_past_last - first)}; }
 
 ////////////////////////////////////////////////////////////////////////
 // String Stylization
@@ -4030,7 +4023,6 @@ void tctx_init() {
 	tctx.id = atomic_inc(&_next_thread_id);
 }
 
-// Temp tctx_get_scratch() { return temp_begin(&tctx.arenas[0]); }
 Temp tctx_get_scratch() { return temp_begin(&tctx.arenas[0]); }
 
 Temp tctx_get_scratch_conflict(Allocator conflict) {
@@ -4044,11 +4036,7 @@ Temp tctx_get_scratch_conflict(Allocator conflict) {
 	return temp_begin(arena_result);
 }
 
-Scratch::Scratch()                   { temp = tctx_get_scratch(); }
-Scratch::Scratch(Allocator conflict) { temp = tctx_get_scratch_conflict(conflict); }
-Scratch::~Scratch()                  { temp_end(temp); }
-
-_ProfScope::_ProfScope(String label) {
+void prof_begin_block(String label) {
 	var& g = prof_st;
 	if(g.paused) return;
 	u32 thread_idx = tctx.id;
@@ -4070,7 +4058,7 @@ _ProfScope::_ProfScope(String label) {
 	}
 }
 
-_ProfScope::~_ProfScope() {
+void prof_end_block() {
 	var& g = prof_st;
 	if(g.paused) return;
 	u32 thread_idx = tctx.id;
@@ -4081,7 +4069,7 @@ _ProfScope::~_ProfScope() {
 	} else {
 		var event = array_pop(g.workers_stack[thread_idx-1]);
 		event.end_tsc = cpu_now();
-		LockScope(g.workers_lock[thread_idx-1]);
+		MutexScope2(g.workers_lock[thread_idx-1]);
 		queue_push(g.tracks[Prof_TrackWorkers + thread_idx-1].events, event);
 	}
 }
@@ -4168,7 +4156,7 @@ void thread_wait(WaitGroup* wg) {
 		if(p == 0) return;
 		Task t;
 		if(thread_try_pop(&t)) {
-			ProfScope("helping");
+			ProfScope2("helping");
 			thread_run(t);
 			continue;
 		}
@@ -4185,7 +4173,7 @@ void thread_worker(void* ctx) {
 	tctx_init();
 	Task t;
 	For {
-		if(thread_try_pop(&t)) { ProfScope("working"); thread_run(t); continue; }
+		if(thread_try_pop(&t)) { ProfScope2("working"); thread_run(t); continue; }
 
 		// b32 got = false;
 		// for(u32 i = 0; i < 64 && !got; i++) { cpu_pause(); got = thread_try_pop(&t); }
@@ -4193,7 +4181,7 @@ void thread_worker(void* ctx) {
 
 		u32 seq = atomic_load(&g.wake_seq);
 		if(thread_try_pop(&t)) { thread_run(t); continue; }
-		// ProfScope("sleep");
+		// ProfScope2("sleep");
 		atomic_inc(&g.sleepers);
 		os_futex_wait(&g.wake_seq, seq);
 		atomic_dec(&g.sleepers);

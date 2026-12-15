@@ -4,8 +4,9 @@
 #include "meta.cpp"
 
 #include "generated.h"
-#include <source_location>
 global_var GlobalState* st;
+
+// GFX_Cmd r_cur_cmd() { return gfx_}
 
 u64 r_push_buffer(R_Buffer& buf, u64 size) {
 	u64 res = offset_push(buf.pos, size) + buf.buf;
@@ -13,208 +14,277 @@ u64 r_push_buffer(R_Buffer& buf, u64 size) {
 	return res;
 }
 
-Attachment make_attachment(V2u size, GFX_Format fmt, u32 samples, b32 sampled) {
-	Attachment res = {};
-	res.image = gfx_make_image({
-		.format  = fmt,
-		.samples = samples,
-		.width   = size.x,
-		.height  = size.y,
-	});
-	res.view = gfx_make_view({res.image});
-	if(sampled) {
-		res.sampled = gfx_make_view({res.image});
-	}
-	return res;
-}
-void destroy_attachment(Attachment& a) {
-	gfx_destroy_view(a.view);
-	gfx_destroy_image(a.image);
-	if(a.sampled.idx) {
-		gfx_destroy_view(a.sampled);
-	}
-}
-RenderTarget make_render_target(RenderTargetDesc desc) {
-	DefSet(desc.samples, GFX_DEFAULT_SAMPLE_COUNT);
-	RenderTarget res = {.desc = desc};
-	if(desc.color) {
-		res.color = make_attachment(res.desc.size, st->gfx.swapchain.format, desc.samples, false);
-	}
-	if(desc.samples > 1) {
-		res.resolve = make_attachment(res.desc.size, st->gfx.swapchain.format, 1, false);
-	}
-	if(desc.depth) {
-		res.depth = make_attachment(res.desc.size, GFX_Format_DepthStencil, desc.samples, false);
-	}
-	return res;
-}
-void destroy_render_target(RenderTarget rt) {
-	if(rt.color.image.idx) {
-		destroy_attachment(rt.color);
-	}
-	if(rt.resolve.image.idx) {
-		destroy_attachment(rt.resolve);
-	}
-	if(rt.depth.image.idx) {
-		destroy_attachment(rt.depth);
-	}
-}
-void resize_render_target(RenderTarget& rt) {
-	destroy_render_target(rt);
-	rt = make_render_target(rt.desc);
-}
-void begin_render_pass(RenderPassDesc p) {
-	GFX_Pass pass = {
-		.depth_stencil = p.target->depth.view,
-		.color_load = p.color_load,
-		.color_store = p.color_store,
-		.depth_load = p.depth_load,
-		.depth_store = p.depth_store,
-		.color_clear = p.color_clear,
-		.depth_clear = p.depth_clear,
+void r_make_mipmaps(VkCommandBuffer cmd, GFX_Image img, u32 mip_count, u32 width, u32 height, GFX_Sync* out_sync) {
+	var& g = st->gfx;
+	VkImageMemoryBarrier2 barrier = {
+		.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+		.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+		.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+		.image = img.h,
+		.subresourceRange = {
+			.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+			.layerCount = 1,
+			.levelCount = 1,
+		},
 	};
-	if(!p.only_depth) {
-		pass.color = {p.target->color.view};
-		pass.resolve = {p.target->resolve.view};
+	VkDependencyInfo dep = {
+		.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+		.imageMemoryBarrierCount = 1,
+		.pImageMemoryBarriers = &barrier,
+	};
+	LoopOff(i, 1, mip_count) {
+		barrier.subresourceRange.baseMipLevel = i - 1;
+
+		// DST -> SRC
+		barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+		barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+		barrier.srcStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
+		barrier.dstStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
+		barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+		barrier.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+		g.CmdPipelineBarrier2(cmd, &dep);
+
+		i32 old_width = width;
+		i32 old_height = height;
+		width = width > 1 ? width / 2 : 1;
+		height = height > 1 ? height / 2 : 1;
+		VkImageBlit2 region = {
+			.sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
+			.srcOffsets[1] = {old_width, old_height, 1},
+			.dstOffsets[1] = {i32(width), i32(height), 1},
+			.srcSubresource = {
+				.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+				.mipLevel = u32(i - 1),
+				.layerCount = 1,
+			},
+			.dstSubresource = {
+				.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+				.mipLevel = u32(i),
+				.layerCount = 1,
+			},
+		};
+
+		VkBlitImageInfo2 info = {
+			.sType = VK_STRUCTURE_TYPE_BLIT_IMAGE_INFO_2,
+			.srcImage = img.h,
+			.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+			.dstImage = img.h,
+			.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+			.regionCount = 1,
+			.pRegions = &region,
+			.filter = VK_FILTER_LINEAR,
+		};
+		g.CmdBlitImage2(cmd, &info);
+
+		// SRC -> SHADER_READ
+		barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+		barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		barrier.srcStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
+		barrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+		barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+		barrier.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+		g.CmdPipelineBarrier2(cmd, &dep);
 	}
-	gfx_begin_pass(pass);
+	barrier.subresourceRange.baseMipLevel = mip_count - 1;
+	barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	barrier.srcStageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
+	barrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+	barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+	barrier.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+	g.CmdPipelineBarrier2(cmd, &dep);
+	*out_sync = GFX_Sync_ShaderRead;
 }
 
-TextureDesc load_texture(String name) {
+void r_stage_pump() {
 	Scratch scratch;
+	var& g = *st;
+	u64 done = gfx_semaphore_counter(g.stage_semaphore);
+	while(queue_count(g.inflight) && queue_front(g.inflight).val <= done) {
+		os_mutex_lock(g.stage_mutex);
+		ring_release_to(g.stage_ring, queue_front(g.inflight).ring_end);
+		os_mutex_unlock(g.stage_mutex);
+		os_futex_wake(&g.stage_epoch, I32_MAX);
+		queue_pop(g.inflight);
+	}
+	if(queue_full(g.inflight)) return;
+	os_mutex_lock(g.stage_mutex);
+	var ops = push_slice(scratch, GFX_UploadOp, queue_count(g.stage_ops));
+	for(var& o : ops) o = queue_pop(g.stage_ops);
+	u64 ring_end = g.stage_ring.write;
+	u64 value = ops.count ? g.stage_next_value++ : 0;
+	os_mutex_unlock(g.stage_mutex);
+	if(!ops.count) return;
+
+	var cmd = g.upload_cmds[value % GFX_FRAMES_IN_FLIGHT];
+	gfx_begin_cmd(cmd);
+	for(var& op : ops) {
+		if(op.img.h) {
+			GFX_Barriers b = {};
+			gfx_barrier_image(b, op.img, op.format, op.mip_count, nil, GFX_Sync_TransferDst, op.img_count);
+			gfx_cmd_flush_barriers(cmd, b);
+			gfx_cmd_copy_buffer_to_image(cmd, op.img, op.width, op.height, op.img_count, op.stage_off);
+			GFX_Sync sync = {};
+			if(op.mip_count > 1) r_make_mipmaps(cmd, op.img, op.mip_count, op.width, op.height, &sync);
+			gfx_barrier_image(b, op.img, op.format, op.mip_count, nil, GFX_Sync_ShaderRead, op.img_count);
+			gfx_cmd_flush_barriers(cmd, b);
+		} else {
+			gfx_cmd_copy_buffer(cmd, op.dst, op.stage_off, op.size);
+		}
+	}
+	gfx_end_cmd(cmd);
+	VkCommandBuffer cmds[] = {cmd};
+	GFX_SemaphoreSubmit signal[] = {{g.stage_semaphore, value}};
+	gfx_submit({.cmds = slice(cmds), .signal = slice(signal)});
+	queue_push(g.inflight, {cmd, value, ring_end});
+}
+
+u64 r_upload(Slice<GFX_UploadOp> ops) {
+	var& g = *st;
+	u64 total = 0;
+	for(var& op : ops) {
+		op.size = 0;
+		for(var s : op.src) op.size += s.count;
+		total += op.size;
+	}
+	Assert(total <= GFX_STAGE_BUFFER_SIZE);
+	For {
+		u32 epoch = atomic_load(&g.stage_epoch);
+		os_mutex_lock(g.stage_mutex);
+		u64 base;
+		if(ring_try_alloc(g.stage_ring, total, &base)) {
+			u64 off = 0;
+			for(var& op : ops) {
+				op.stage_off = base + off;
+				for(var s : op.src) {
+					mem_copy(g.stage_ring.base + base + off, s);
+					off += s.count;
+				}
+				queue_push(g.stage_ops, op);
+			}
+			u64 ticket = g.stage_next_value;
+			os_mutex_unlock(g.stage_mutex);
+			return ticket;
+		}
+		os_mutex_unlock(g.stage_mutex);
+		if(tctx.id == 0) {
+			r_stage_pump();
+			if(queue_count(g.inflight)) r_stage_wait(queue_front(g.inflight).val);
+			r_stage_pump();
+		} else {
+			os_futex_wait(&g.stage_epoch, epoch);
+		}
+	}
+}
+
+void r_stage_wait(u64 ticket) {
+	if(tctx.id == 0) r_stage_pump();
+	gfx_wait_semaphore(st->stage_semaphore, ticket);
+}
+
+void load_texture(TextureDesc* desc) {
+	Scratch scratch;
+	if(!desc->name.size) return;
 	u32 required_channel_count = 4;
 	u32 channel_count;
-	String path = strf(scratch, "%s/%s", st->textures_dir, name);
-	Slice buf = os_file_path_read_all(scratch, path);
-	TextureDesc res = {};
-	res.data = stbi_load_from_memory(buf.data, buf.count, (i32*)&res.width, (i32*)&res.height, (i32*)&channel_count, required_channel_count);
-	Assert(res.data);
-	return res;
-}
-
-TextureDesc load_cubemap(String dir) {
-	Scratch scratch;
-	String sides[] = {
-		"right", "left",
-		"top", "bottom",
-		"front", "back",
-	};
-	TextureDesc cube = {};
-	Loop(i, ArrayCount(sides)) {
-		String name = strf(scratch, "%s/%s%s", dir, sides[i], S(".png"));
-		TextureDesc tex = load_texture(name);
-		cube.cube[i] = tex.data;
-		cube.width = tex.width;
-		cube.height = tex.height;
+	if(desc->is_cube) {
+		String sides[] = {
+			"right", "left",
+			"top", "bottom",
+			"front", "back",
+		};
+		Loop(i, ArrayCount(sides)) {
+			Scratch scratch;
+			String name = strf(scratch, "%s/%s/%s%s", st->textures_dir, desc->name, sides[i], S(".png"));
+			Slice buf = os_file_path_read_all(scratch, name);
+			u8* res = stbi_load_from_memory(buf.data, buf.count, (i32*)&desc->width, (i32*)&desc->height, (i32*)&channel_count, required_channel_count);
+			Assert(res);
+			desc->cube[i] = res;
+		}
+	} else {
+		String path = strf(scratch, "%s/%s", st->textures_dir, desc->name);
+		Slice buf = os_file_path_read_all(scratch, path);
+		u8* res = stbi_load_from_memory(buf.data, buf.count, (i32*)&desc->width, (i32*)&desc->height, (i32*)&channel_count, required_channel_count);
+		Assert(res);
+		desc->data = res;
 	}
-	return cube;
 }
 
-MeshDesc load_mesh(Allocator arena, String name) {
+void load_mesh(Allocator arena, MeshDesc* desc) {
+	if(!desc->name.size) return;
 	Scratch scratch(arena);
-	String format = str_skip_last_dot(name);
-	MeshDesc res = {};
+	String format = str_skip_last_dot(desc->name);
+	String s = desc->name;
 	if(str_match(format, "glb")) {
-		res = gltf_mesh_descs(arena, load_gltf2(arena, name, true))[0];
+		*desc = gltf_mesh_descs(arena, load_gltf2(arena, desc->name, true))[0];
 	} else if(str_match(format, "gltf")) {
-		res = gltf_mesh_descs(arena, load_gltf2(arena, name, false))[0];
+		*desc = gltf_mesh_descs(arena, load_gltf2(arena, desc->name, false))[0];
 	} else if(str_match(format, "obj")) {
-		res = load_obj(arena, name);
+		*desc = load_obj(arena, desc->name);
 	} else {
 		InvalidPath;
 	}
-	return res;
+	desc->name = s;
 }
 
-TextureId make_texture(TextureDesc desc) {
-	ProfFunc;
-	Scratch scratch;
-	var& g = *st;
-	DefSet(desc.format, GFX_Format_RGBA8);
-	Texture dum = desc.is_cube ? g.textures[g.textures_ids[Texture_DummyCubeMap].idx] : g.textures[g.textures_ids[Texture_Dummy].idx];
-	TextureId res = {array_push(g.textures, dum)};
-	struct Ctx {
-		TextureId id;
-		TextureDesc desc;
-	};
-	var f = [](void* c) {
-		Scratch scratch;
-		var& g = *st;
-		var& ctx = *(Ctx*)c;
-		var desc = ctx.desc;
-		var res = ctx.id;
-		if(desc.name.size) {
-			TextureDesc loaded = desc.is_cube ? load_cubemap(desc.name) : load_texture(desc.name);
-			desc.width = loaded.width;
-			desc.height = loaded.height;
-			ArrayCopy(desc.cube, loaded.cube);
-		}
-		u32 count = desc.is_cube ? 6 : 1;
-		var data = push_slice(scratch, Slice<u8>, count);
-		Loop(i, count) data[i] = {desc.cube[i], desc.width * desc.height * gfx_format_bytesize(desc.format)};
-		os_mutex_lock(g.texture_mutex);
-		GFX_Image image = gfx_make_image({
-			.type = desc.is_cube ? GFX_ImageType_Cube : GFX_ImageType_2D,
-			.width = desc.width,
-			.height = desc.height,
-			.format = desc.format,
-			.mipmaps = true,
-		});
-		GFX_View view = gfx_make_view({image});
-		os_mutex_unlock(g.texture_mutex);
-		GFX_UploadOp ops[] = {{.img = image, data}};
-		u64 ticket = gfx_upload(slice(ops));
-		LockScope(g.pending_mutex);
-		array_push(g.pending, {
-			.type = PendingType_Texture,
-			.ticket = ticket,
-			.texture_id = res,
-			.texture = {image, view},
-		});
-	};
-	// var& ctx = thread_push_ctx(Ctx);
-	Ctx ctx = {};
-	ctx = {res, desc};
-	if(desc.name.size) {
-		// thread_push({&ctx, f, TaskPriority_Low});
-		thread_push(0, TaskPriority_Low, [=]() mutable { f(&ctx);});
-	} else if(desc.data) {
-		f(&ctx);
-	}
-	return res;
-}
+Texture dummy_texture(b32 is_cube) { return is_cube ? st->textures[st->textures_ids[Texture_DummyCubeMap].idx] : st->textures[st->textures_ids[Texture_Dummy].idx]; }
+Mesh dummy_mesh() { return st->meshes[Mesh_Dummy]; }
 
-TextureId make_texture_idle(TextureDesc desc) {
+TexUpload texture_upload(TextureDesc desc) {
 	Scratch scratch;
-	var& g = *st;
-	DefSet(desc.format, GFX_Format_RGBA8);
-	GFX_ImageDesc img_desc = {
-		.type = desc.is_cube ? GFX_ImageType_Cube : GFX_ImageType_2D,
-		.width = desc.width,
-		.height = desc.height,
-		.format = desc.format,
-		.mipmaps = true,
-	};
-	Texture tex = {
-		.image = gfx_make_image(img_desc),
-		.view = gfx_make_view({tex.image}),
-	};
 	u32 count = desc.is_cube ? 6 : 1;
-	var data = push_slice(scratch, Slice<u8>, count);
-	Loop(i, count) data[i] = {desc.cube[i], desc.width * desc.height * gfx_format_bytesize(desc.format)};
-	GFX_UploadOp ops[] = {{.img = tex.image, data}};
-	gfx_wait(gfx_upload(slice(ops)));
-	TextureId res = {array_push(g.textures, tex)};
-	return res;
+	u32 mip_count = desc.mipmaps ? bit_width(Max(desc.width, desc.height)) : 1;
+	u64 face_size = desc.width * desc.height * gfx_format_bytesize(desc.format);
+	var data = alloca_slice(Bytes, count);
+	Loop(i, count) data[i] = {desc.cube[i], face_size};
+	GFX_Image image = gfx_make_image({
+		.type = desc.is_cube ? GFX_ImageType_Cube : GFX_ImageType_2D,
+		.width = desc.width, .height = desc.height,
+		.format = desc.format, .mipmaps = desc.mipmaps,
+	});
+	GFX_View view = gfx_make_view({.img = image, .format = desc.format, .type = desc.is_cube ? GFX_ViewType_Cube : GFX_ViewType_2D, .mip_count = mip_count});
+	GFX_UploadOp ops[] = {{.img = image, .src = data, .img_count = count, .mip_count = mip_count, .format = desc.format, .width = desc.width, .height = desc.height}};
+	return {image, view, r_upload(slice(ops))};
 }
 
-MeshId make_mesh(MeshDesc desc) {
-	ProfFunc;
-	Scratch scratch;
+TextureId make_texture_blocking(TextureDesc desc) {
 	var& g = *st;
-	if(desc.name.size) {
-		desc = load_mesh(scratch, desc.name);
-	}
+	DefSet(desc.format, GFX_Format_RGBA8);
+	load_texture(&desc);
+	u32 count = desc.is_cube ? 6 : 1;
+	u32 mip_count = desc.mipmaps ? bit_width(Max(desc.width, desc.height)) : 1;
+	TexUpload u = texture_upload(desc);
+	r_stage_wait(u.ticket);
+	u32 idx = desc.is_cube ? g.texture_count++ : g.cubemap_count++;
+	gfx_bind_view(u.view, desc.is_cube ? Binding_CubeTextures : Binding_Textures, idx);
+	return {array_push(g.textures, Texture{u.image, u.view, .width = desc.width, .height = desc.height, .count = count, .mip_count = mip_count, .format = desc.format, .descriptor_idx = idx})};
+}
+
+TextureId make_texture_async(TextureDesc desc) {
+	DefSet(desc.format, GFX_Format_RGBA8);
+	TextureId id = {array_push(st->textures, dummy_texture(desc.is_cube))};
+	thread_push(0, TaskPriority_Low, [=]() {
+		var& g = *st;
+		TextureDesc d = desc;
+		load_texture(&d);
+		TexUpload u = texture_upload(d);
+		MutexScope(st->pending_mutex) {
+			u32 idx = desc.is_cube ? g.texture_count++ : g.cubemap_count++;
+			gfx_bind_view(u.view, desc.is_cube ? Binding_CubeTextures : Binding_Textures, idx);
+			array_push(st->pending, {
+				.type = PendingType_Texture, .ticket = u.ticket,
+				.texture_id = id, .texture = {u.image, u.view, .width = d.width, .height = d.height, .descriptor_idx = idx}
+			});
+		}
+	});
+	return id;
+}
+
+MeshId make_mesh_blocking(MeshDesc desc) {
+	var& g = *st;
+	Scratch scratch;
+	load_mesh(scratch, &desc);
+	os_mutex_lock(g.gpu_buf_mutex);
 	u32 vert_dst = r_push_buffer(g.gpu_vertices, slice_bytes(desc.vertices));
 	u32 base_vert = (vert_dst - g.gpu_vertices.buf) / sizeof(Vertex);
 	u32 index_dst	= 0;
@@ -223,40 +293,67 @@ MeshId make_mesh(MeshDesc desc) {
 		index_dst = r_push_buffer(g.gpu_indices, slice_bytes(desc.indices));
 		base_index = (index_dst - g.gpu_indices.buf) / sizeof(u32);
 	}
-	Slice<u8> vert[] = {bytes_from(desc.vertices)};
-	Slice<u8> index[] = {bytes_from(desc.indices)};
+	os_mutex_unlock(g.gpu_buf_mutex);
+	Bytes vert[] = {bytes_from(desc.vertices)};
+	Bytes index[] = {bytes_from(desc.indices)};
 	GFX_UploadOp ops[] = {
 		{.dst = vert_dst, .src = slice(vert)},
 		{.dst = index_dst, .src = slice(index)}
 	};
-	u64 ticket = gfx_upload(slice(ops));
-	LockScope(g.pending_mutex);
+	u64 ticket = r_upload(slice(ops));
+	Mesh mesh = {
+		.base_vert = base_vert,
+		.vert_count = u32(desc.vertices.count),
+		.base_index = base_index,
+		.index_count = u32(desc.indices.count),
+	};
 	MeshId res = {};
-	if(desc.dummy) {
-		GFX_Mesh mesh = {
-			.base_vert = base_vert,
-			.vert_count = u32(desc.vertices.count),
-			.base_index = base_index,
-			.index_count = u32(desc.indices.count),
+	MutexScope(g.pending_mutex) res = {array_push(g.meshes, mesh)};
+	r_stage_wait(ticket);
+	return res;
+}
+
+MeshId make_mesh_async(MeshDesc desc) {
+	ProfFunc;
+	Scratch scratch;
+	var& g = *st;
+	MeshId id = {array_push(g.meshes, dummy_mesh())};
+	thread_push(0, TaskPriority_Low, [=]() {
+		Scratch scratch;
+		var& g = *st;
+		MeshDesc d = desc;
+		load_mesh(scratch, &d);
+		os_mutex_lock(g.gpu_buf_mutex);
+		u32 vert_dst = r_push_buffer(g.gpu_vertices, slice_bytes(d.vertices));
+		u32 base_vert = (vert_dst - g.gpu_vertices.buf) / sizeof(Vertex);
+		u32 index_dst	= 0;
+		u32 base_index = 0;
+		if(d.indices.count) {
+			index_dst = r_push_buffer(g.gpu_indices, slice_bytes(d.indices));
+			base_index = (index_dst - g.gpu_indices.buf) / sizeof(u32);
+		}
+		os_mutex_unlock(g.gpu_buf_mutex);
+		Bytes vert[] = {bytes_from(d.vertices)};
+		Bytes index[] = {bytes_from(d.indices)};
+		GFX_UploadOp ops[] = {
+			{.dst = vert_dst, .src = slice(vert)},
+			{.dst = index_dst, .src = slice(index)}
 		};
-		res = {array_push(g.meshes, mesh)};
-		gfx_wait(ticket);
-	} else {
-		res = {array_push(g.meshes, g.meshes[g.meshes_ids[Mesh_Dummy].idx])};
-		array_push(g.pending, {
+		u64 ticket = r_upload(slice(ops));
+		MutexScope(g.pending_mutex) array_push(g.pending, {
 			.type = PendingType_Mesh,
 			.ticket = ticket,
-			.mesh_id = res,
+			.mesh_id = id,
 			.mesh = {
 				.base_vert = base_vert,
-				.vert_count = u32(desc.vertices.count),
+				.vert_count = u32(d.vertices.count),
 				.base_index = base_index,
-				.index_count = u32(desc.indices.count),
-				.aabb = desc.aabb,
+				.index_count = u32(d.indices.count),
+				.aabb = d.aabb,
 			}
 		});
-	}
-	return res;
+	});
+	return id;
 }
 
 MaterialId make_material(Material mat) {
@@ -268,22 +365,25 @@ MaterialId make_material(Material mat) {
 	return res;
 }
 
-GFX_Pipeline make_pipeline(String name, GFX_PipelineDesc desc) {
+u32 make_pipeline(String name, GFX_PipelineDesc desc) {
 	ProfFunc;
 	Scratch scratch;
 	var& g = *st;
-	ShaderModuleWithPipelines* module = map_get_ptr(g.shader_to_module, hash(name));
 	GFX_Shader shd = {};
+	ShaderModuleWithPipelines* module = map_get_ptr(g.shader_to_module, hash(name));
 	if(!module) {
-		Slice code = os_file_path_read_all(scratch, strf(scratch, "%s/%s.spv", st->shader_compiled_dir, name));
-		ProfScope("make shader");
+		var code = os_file_path_read_all(scratch, strf(scratch, "%s/%s.spv", st->shader_compiled_dir, name));
+		ProfScope2("make shader");
 		shd = gfx_make_shader(code);
 		module = map_set(g.shader_to_module, hash(name), {.shd = shd});
 	} else shd = module->shd;
 	desc.shader = shd;
+	DefSet(desc.depth, GFX_Format_DepthStencil);
+	DefSet(desc.color, st->gfx.swapchain.format);
 	GFX_Pipeline pip = gfx_make_pipeline(desc);
-	array_push(module->pipelines, pip);
-	return pip;
+	u32 res = array_push(g.pipelines, {.pip = pip, .desc = desc});
+	array_push(module->pipelines, res);
+	return res;
 }
 
 FontId make_font(FontDesc desc) {
@@ -315,7 +415,7 @@ FontId make_font(FontDesc desc) {
 		u32 height = round_up(dim, font_height);
 		u8* pixels = push_buffer(scratch, width*height);
 		stbtt_BakeFontBitmap(data.data, 0, font_height, pixels, width, height, 32, 96, characters_info);
-		TextureId texture_id = make_texture({.width = width, .height = height, .data = pixels, .format = GFX_Format_R8});
+		TextureId texture_id = make_texture_async({.width = width, .height = height, .data = pixels, .format = GFX_Format_R8});
 		Font font = {.font_height = font_height, .texture = texture_id};
 		Loop(i, ArrayCount(font.glyphs)) {
 			stbtt_bakedchar bakedchar = characters_info[i];
@@ -329,8 +429,7 @@ FontId make_font(FontDesc desc) {
 				.xadvance = bakedchar.xadvance,
 			};
 		}
-		LockScope(g.font_mutex);
-		queue_push(g.waiting_fonts, {
+		MutexScope(g.font_mutex) queue_push(g.waiting_fonts, {
 			.id = ctx.font_id,
 			.font = font,
 		});
@@ -351,7 +450,7 @@ FontId make_font_idle(FontDesc desc) {
 	u32 height = round_up(dim, font_height);
 	u8* pixels = push_buffer(g.arena, width*height);
 	stbtt_BakeFontBitmap(data.data, 0, font_height, pixels, width, height, 32, 96, characters_info);
-	TextureId texture_id = make_texture_idle({.width = width, .height = height, .data = pixels, .format = GFX_Format_R8});
+	TextureId texture_id = make_texture_blocking({.width = width, .height = height, .data = pixels, .format = GFX_Format_R8});
 	Font font = {.font_height = font_height, .texture = texture_id};
 	Loop(i, ArrayCount(font.glyphs)) {
 		stbtt_bakedchar bakedchar = characters_info[i];
@@ -369,18 +468,9 @@ FontId make_font_idle(FontDesc desc) {
 	return res;
 }
 
-u32 texture_descriptor_idx(TextureId id) {
-	var& g = *st;
-	u32 res = g.textures[id.idx].view.idx;
-	return res;
-}
-
 void set_cubemap(TextureId cubemap) {
 	var& g = *st;
 	g.cur_cubemap = cubemap;
-}
-
-void update_mesh(MeshId mesh, MeshDesc desc) {
 }
 
 void reload_shader(String name) {
@@ -388,11 +478,12 @@ void reload_shader(String name) {
 	var& g = *st;
 	log_info("reload '%s' shader", name);
 	ShaderModuleWithPipelines* module = map_get_ptr(g.shader_to_module, hash(name)); Assert(module);
-	Slice code = os_file_path_read_all(scratch, strf(scratch, "%s/%s.spv", st->shader_compiled_dir, name));
-	gfx_update_shader(&module->shd, code);
+	var code = os_file_path_read_all(scratch, strf(scratch, "%s/%s.spv", st->shader_compiled_dir, name));
+	module->shd = gfx_make_shader(code);
 	Loop(i, module->pipelines.count) {
-		GFX_Pipeline pip = module->pipelines[i];
-		gfx_update_pipeline(pip, gfx_query_pipeline_desc(pip));
+		var& pip = g.pipelines[module->pipelines[i]];
+		pip.desc.shader = module->shd;
+		pip.pip = gfx_make_pipeline(pip.desc);
 	}
 }
 
@@ -498,15 +589,14 @@ void shaders_compile_join() {
 	}
 }
 
-void bind_pipeline(GFX_Pipeline pip) {
+void bind_pipeline(u32 pip) {
 	var& g = *st;
 	g.cur_pip = pip;
-	gfx_bind_pipeline(pip);
+	gfx_cmd_bind_pipeline(vk_cur_cmd(), g.pipelines[pip].pip);
 }
 
 void default_pip_state(GFX_PipelineState* s) {
 	DefSet(s->primitive_type, GFX_PrimitiveType_Triangle);
-	DefSet(s->cull_mode, GFX_CullMode_None);
 	DefSet(s->face_winding, GFX_FaceWinding_CCW);
 	DefSet(s->depth.compare, GFX_CompareOp_Always);
 	DefSet(s->blend.write_mask, GFX_ColorMask_RGBA);
@@ -516,50 +606,52 @@ void default_pip_state(GFX_PipelineState* s) {
 }
 
 void apply_pip_state_raw(GFX_PipelineState s) {
-	gfx_apply_primitive_type(s.primitive_type);
-	gfx_apply_cull_mode(s.cull_mode);
-	gfx_apply_face_winding(s.face_winding);
-	gfx_apply_depth_test(s.depth.test_disable);
-	gfx_apply_depth_write(s.depth.write_enabled);
-	gfx_apply_depth_compare(s.depth.compare);
-	gfx_apply_color_blend_enable(s.blend.enabled);
+	var cmd = vk_cur_cmd();
+	gfx_cmd_primitive_type(cmd, s.primitive_type);
+	gfx_cmd_cull_mode(cmd, s.cull_mode);
+	gfx_cmd_face_winding(cmd, s.face_winding);
+	gfx_cmd_depth_test(cmd, s.depth.test_disable);
+	gfx_cmd_depth_write(cmd, s.depth.write_enabled);
+	gfx_cmd_depth_compare(cmd, s.depth.compare);
+	gfx_cmd_color_blend_enable(cmd, s.blend.enabled);
 	if(s.blend.enabled) {
-		gfx_apply_color_blend_equation(s.blend);
+		gfx_cmd_color_blend_equation(cmd, s.blend);
 	}
-	gfx_apply_color_blend_mask(s.blend);
-	gfx_apply_sample(s.sample_count);
-	gfx_apply_sample_mask(s.sample_count, U32_MAX);
-	gfx_apply_alpha_to_coverage(false);
+	gfx_cmd_color_blend_mask(cmd, s.blend);
+	gfx_cmd_sample(cmd, s.sample_count);
+	gfx_cmd_sample_mask(cmd, s.sample_count, U32_MAX);
+	gfx_cmd_alpha_to_coverage(cmd, false);
 }
 
 void apply_pip_state(GFX_PipelineState s) {
 	var& g = *st;
+	var cmd = vk_cur_cmd();
 	default_pip_state(&s);
-	if(g.cur_pip.idx != g.prev_pip.idx) {
+	if(g.cur_pip != g.prev_pip) {
 		g.prev_pip = g.cur_pip;
 		apply_pip_state_raw(s);
 	} else {
 		var& prev = g.prev_pip_state;
 		if(s.primitive_type != prev.primitive_type) {
-			gfx_apply_primitive_type(s.primitive_type);
+			gfx_cmd_primitive_type(cmd, s.primitive_type);
 		}
 		if(s.cull_mode != prev.cull_mode) {
-			gfx_apply_cull_mode(s.cull_mode);
+			gfx_cmd_cull_mode(cmd, s.cull_mode);
 		}
 		if(s.face_winding != prev.face_winding) {
-			gfx_apply_face_winding(s.face_winding);
+			gfx_cmd_face_winding(cmd, s.face_winding);
 		}
 		if(s.depth.test_disable != prev.depth.test_disable) {
-			gfx_apply_depth_test(s.depth.test_disable);
+			gfx_cmd_depth_test(cmd, s.depth.test_disable);
 		}
 		if(s.depth.write_enabled != prev.depth.write_enabled) {
-			gfx_apply_depth_write(s.depth.write_enabled);
+			gfx_cmd_depth_write(cmd, s.depth.write_enabled);
 		}
 		if(s.depth.compare != prev.depth.compare) {
-			gfx_apply_depth_compare(s.depth.compare);
+			gfx_cmd_depth_compare(cmd, s.depth.compare);
 		}
 		if(s.blend.enabled != prev.blend.enabled) {
-			gfx_apply_color_blend_enable(s.blend.enabled);
+			gfx_cmd_color_blend_enable(cmd, s.blend.enabled);
 		}
 		if(s.blend.enabled) {
 			GFX_BlendState b = s.blend;
@@ -567,14 +659,14 @@ void apply_pip_state(GFX_PipelineState s) {
 			if(b.src_factor_rgb != pb.src_factor_rgb || b.dst_factor_rgb != pb.dst_factor_rgb || b.op_rgb != pb.op_rgb ||
 						b.src_factor_alpha != pb.src_factor_alpha || b.dst_factor_alpha != pb.dst_factor_alpha || b.op_alpha != pb.op_alpha)
 			{
-				gfx_apply_color_blend_equation(s.blend);
+				gfx_cmd_color_blend_equation(cmd, s.blend);
 			}
 		}
 		if(s.blend.write_mask != prev.blend.write_mask) {
-			gfx_apply_color_blend_mask(s.blend);
+			gfx_cmd_color_blend_mask(cmd, s.blend);
 		}
 		if(s.sample_count != prev.sample_count) {
-			gfx_apply_sample(s.sample_count);
+			gfx_cmd_sample(cmd, s.sample_count);
 		}
 	}
 	g.prev_pip_state = s;
@@ -585,69 +677,74 @@ void r_init() {
 	Scratch scratch;
 	var& g = *st;
 	g.scale = 1;
+	g.stage_next_value = 1;
 	gfx_init();
+	
+	g.stage_buffer = gfx_make_buffer(GFX_STAGE_BUFFER_SIZE, 0);
+	g.stage_ring = ring_make(g.gfx.cpu_mapped + g.stage_buffer, GFX_STAGE_BUFFER_SIZE);
+	g.stage_semaphore = gfx_make_semaphore(0);
 	
 	///////////////////////////////////
 	// Descriptors
 	{
-		ProfScope("descriptors");
-		gfx_make_bind({.type = GFX_BindType_Image, .binding = Bindings::Textures, .count = GFX_MAX_IMAGES});
-		gfx_make_bind({.type = GFX_BindType_Sampler, .binding = Bindings::Samplers, .count = GFX_MAX_SAMPLERS});
-		gfx_make_bind({.type = GFX_BindType_Image, .binding = Bindings::CubeTextures, .count = GFX_MAX_CUBE_VIEWS});
+		ProfScope2("descriptors");
+		gfx_make_bind({.type = GFX_BindType_Image, .binding = Binding_Textures, .count = GFX_MAX_IMAGES});
+		gfx_make_bind({.type = GFX_BindType_Sampler, .binding = Binding_Samplers, .count = GFX_MAX_SAMPLERS});
+		gfx_make_bind({.type = GFX_BindType_Image, .binding = Binding_CubeTextures, .count = GFX_MAX_CUBE_VIEWS});
 		g.gpu_vertices.size = 128*MB;
 		g.gpu_indices.size = 64*MB;
 		GFX_BufferDesc buffers[] = {
 			{
-				.binding = Bindings::Vertices,
+				.binding = Binding_Vertices,
 				.size = g.gpu_vertices.size,
 				.gpu = true,
 				.out_buf = &g.gpu_vertices.buf,
 				.no_double = true,
 			},
 			{
-				.binding = Bindings::Indices,
+				.binding = Binding_Indices,
 				.size = g.gpu_indices.size,
 				.gpu = true,
 				.out_buf = &g.gpu_indices.buf,
 				.no_double = true,
 			},
 			{
-				.binding = Bindings::CpuVertices,
+				.binding = Binding_CpuVertices,
 				.size = 1*MB,
 				.out_buf = &g.cpu_vertices,
 			},
 			{
-				.binding = Bindings::State,
+				.binding = Binding_State,
 				.size = sizeof(GpuState),
 				.out_buf = &g.cpu_state,
 			},
 			{
-				.binding = Bindings::Materials,
+				.binding = Binding_Materials,
 				.size = sizeof(GpuMaterial) * MAX_MATERIALS,
 				.out_buf = &g.cpu_materials,
 			},
 			{
-				.binding = Bindings::DrawCtx,
+				.binding = Binding_DrawCtx,
 				.size = sizeof(GpuDrawCall) * MAX_THINGS,
 				.out_buf = &g.cpu_drawcalls,
 			},
 			// {
-			// 	.binding = Bindings::SoftwareRender,
+			// 	.binding = Binding_SoftwareRender,
 			// 	.size = os_screen_size().x * os_screen_size().y * sizeof(u32),
 			// 	.out_cpu_ptr = (void**)&g.gpu_software_render,
 			// },
 			{
-				.binding = Bindings::UI_RectBinding,
+				.binding = Binding_UI_RectBinding,
 				.size = sizeof(UI_Rect) * MAX_UI_RECTS,
 				.out_buf = &g.cpu_ui_rects,
 			},
 			{
-				.binding = Bindings::SkinMatrices,
+				.binding = Binding_SkinMatrices,
 				.size = sizeof(M4x4) * MAX_SKIN_MATRICES,
 				.out_buf = &g.cpu_skin_matrices,
 			},
 			{
-				.binding = Bindings::Lights,
+				.binding = Binding_Lights,
 				.size = sizeof(GpuLight) * MAX_LIGHTS,
 				.out_buf = &g.cpu_lights,
 			},
@@ -658,26 +755,58 @@ void r_init() {
 	}
 
 	{
-		ProfScope("render targers");
-		g.world_rt = make_render_target({.color = true, .depth = true, .size = os_win_size()});
+		ProfScope2("render targers");
+		u32 width = os_win_width();
+		u32 height = os_win_height();
+		var format = g.gfx.swapchain.format;
+		g.color_target = {
+			.img = gfx_make_image({.format = format, .width = width, .height = height, .samples = GFX_DEFAULT_SAMPLE_COUNT}),
+			.width = width, .height = height,
+		};
+		g.color_target.view = gfx_make_view({.type = GFX_ViewType_2D, .img = g.color_target.img, .format = format, .mip_count = 1});
+		g.resolve_target = {
+			.img = gfx_make_image({.format = format, .width = width, .height = height, .samples = 1}),
+			.width = width, .height = height,
+		};
+		g.resolve_target.view = gfx_make_view({.type = GFX_ViewType_2D, .img = g.resolve_target.img, .format = format, .mip_count = 1});
+		g.depth_target = {
+			.img = gfx_make_image({.format = GFX_Format_DepthStencil, .width = width, .height = height, .samples = GFX_DEFAULT_SAMPLE_COUNT}),
+			.width = width, .height = height,
+		};
+		g.depth_target.view = gfx_make_view({.type = GFX_ViewType_2D, .img = g.depth_target.img, .format = GFX_Format_DepthStencil, .mip_count = 1});
+
+		g.transition_cmd = gfx_make_cmd();
+		Loop(i, GFX_FRAMES_IN_FLIGHT) g.upload_cmds[i] = gfx_make_cmd();
+		GFX_Barriers b = {};
+		gfx_barrier_image(b, g.color_target.img, g.gfx.swapchain.format, 1, nil, GFX_Sync_ColorAttachment);
+		gfx_barrier_image(b, g.depth_target.img, GFX_Format_DepthStencil, 1, nil, GFX_Sync_DepthAttachment);
+		var cmd = g.transition_cmd;
+		gfx_begin_cmd(cmd);
+		gfx_cmd_flush_barriers(cmd, b);
+		gfx_end_cmd(cmd);
+		VkCommandBuffer cmds[] = {cmd};
+		gfx_submit({.cmds = slice(cmds)});
+		gfx_idle();
 	}
 	g.sampler = gfx_make_sampler({});
+	gfx_bind_sampler(g.sampler, Binding_Samplers, 1);
 
 	// Dummy
 	{
-		ProfScope("making dummy");
-		TextureDesc dum = load_texture("dummy.png");
-		g.textures_ids[Texture_Dummy] = make_texture_idle(dum);
+		ProfScope2("making dummy");
+		TextureDesc dum = {.name = "dummy.png", .mipmaps = true};
+		load_texture(&dum);
+		g.textures_ids[Texture_Dummy] = make_texture_blocking(dum);
 		TextureDesc cube = {
 			.width = dum.width,
 			.height = dum.width,
 			.is_cube = true,
 		};
 		Loop(i, 6) cube.cube[i] = dum.data;
-		g.textures_ids[Texture_DummyCubeMap] = make_texture_idle(cube);
+		g.textures_ids[Texture_DummyCubeMap] = make_texture_blocking(cube);
 		var cpu_state = (GpuState*)(st->gfx.cpu_mapped + g.cpu_state);
-		cpu_state->cubemap = texture_descriptor_idx(g.textures_ids[Texture_DummyCubeMap]);
-		g.meshes_ids[Mesh_Dummy] = make_mesh({.name = "dummy.glb", .dummy = true});
+		cpu_state->cubemap = g.textures[g.textures_ids[Texture_DummyCubeMap].idx].descriptor_idx;
+		g.meshes_ids[Mesh_Dummy] = make_mesh_blocking({.name = "dummy.glb"});
 		g.fonts_ids[Font_Dummy] = make_font_idle({"Roboto-Bold.ttf", 32});
 	}
 	
@@ -685,11 +814,11 @@ void r_init() {
 
 	// Shaders
 	{
-		ProfScope("Waiting for compiling shaders");
+		ProfScope2("Waiting for compiling shaders");
 		shaders_compile_join();
 	}
 	{
-		ProfScope("load shaders");
+		ProfScope2("load shaders");
 		g.uber_pip = make_pipeline("uber", {});
 		g.z_pass_pip = make_pipeline("uber", {.only_vert = true, .only_depth = true});
 		g.ui_rect_pip = make_pipeline("ui_rect", {});
@@ -697,7 +826,7 @@ void r_init() {
 	log_info("Renderer initialized");
 }
 
-void drawcall_set_mesh(GpuDrawCall& draw, GFX_Mesh mesh) {
+void drawcall_set_mesh(GpuDrawCall& draw, Mesh mesh) {
 	if(mesh.index_count) {
 		draw.mesh = {
 			.count = mesh.index_count,
@@ -722,6 +851,7 @@ void r_end() {
 	Scratch scratch;
 	var& g = *st;
 	gfx_begin();
+	r_stage_pump();
 	
 	var& cpu_state = *(GpuState*)(g.cpu_state + st->gfx.cpu_mapped);
 	var cpu_materials = (GpuMaterial*)(g.cpu_materials + st->gfx.cpu_mapped);
@@ -739,59 +869,47 @@ void r_end() {
 	if(st->gfx.swapchain_resized || g.old_scale != g.scale) {
 		g.old_scale = g.scale;
 		gfx_idle();
-		V2u win_size = os_win_size();
-		win_size.x *= g.scale;
-		win_size.y *= g.scale;
-		g.world_rt.desc.size = win_size;
-		resize_render_target(g.world_rt);
+		gfx_destroy_view(g.color_target.view);
+		gfx_destroy_image(g.color_target.img);
+		gfx_destroy_view(g.resolve_target.view);
+		gfx_destroy_image(g.resolve_target.img);
+		gfx_destroy_view(g.depth_target.view);
+		gfx_destroy_image(g.depth_target.img);
+		u32 width = os_win_width();
+		u32 height = os_win_height();
+		var format = g.gfx.swapchain.format;
+		g.color_target = {
+			.img = gfx_make_image({.format = format, .width = width, .height = height, .samples = GFX_DEFAULT_SAMPLE_COUNT}),
+			.width = width, .height = height,
+		};
+		g.color_target.view = gfx_make_view({.type = GFX_ViewType_2D, .img = g.color_target.img, .format = format, .mip_count = 1});
+		g.resolve_target = {
+			.img = gfx_make_image({.format = format, .width = width, .height = height, .samples = 1}),
+			.width = width, .height = height,
+		};
+		g.resolve_target.view = gfx_make_view({.type = GFX_ViewType_2D, .img = g.resolve_target.img, .format = format, .mip_count = 1});
+		g.depth_target = {
+			.img = gfx_make_image({.format = GFX_Format_DepthStencil, .width = width, .height = height, .samples = GFX_DEFAULT_SAMPLE_COUNT}),
+			.width = width, .height = height,
+		};
+		g.depth_target.view = gfx_make_view({.type = GFX_ViewType_2D, .img = g.depth_target.img, .format = GFX_Format_DepthStencil, .mip_count = 1});
+		gfx_bind_view(g.resolve_target.view, Binding_Textures, 100);
+		
+		GFX_Barriers b = {};
+		gfx_barrier_image(b, g.color_target.img, g.gfx.swapchain.format, 1, nil, GFX_Sync_ColorAttachment);
+		gfx_barrier_image(b, g.depth_target.img, GFX_Format_DepthStencil, 1, nil, GFX_Sync_DepthAttachment);
+		var cmd = g.transition_cmd;
+		gfx_begin_cmd(cmd);
+		gfx_cmd_flush_barriers(cmd, b);
+		gfx_end_cmd(cmd);
+		VkCommandBuffer cmds[] = {cmd};
+		gfx_submit({.cmds = slice(cmds)});
+		gfx_idle();
 	}
 	
-	// Try to stage buffer
-	// {
-	// 	TryStage stage;
-	// 	while(queue_try_front(g.try_stage_queue, &stage)) {
-	// 		u64 counter;
-	// 		if(gfx_update_vert_index(stage.vert_buf, stage.index_buf, slice_to_bytes(stage.desc.vertices), slice_to_bytes(stage.desc.indices), &counter)) {
-	// 			queue_push(g.finished_gpu_queue, {
-	// 				.type = PushToGpuType_Mesh,
-	// 				.mesh_id = stage.id,
-	// 				.mesh = {
-	// 					.vert_count = u32(stage.desc.vertices.count),
-	// 					.base_vert = stage.vert_base,
-	// 					.index_count = u32(stage.desc.indices.count),
-	// 					.base_index = stage.index_base,
-	// 					.aabb = stage.desc.aabb,
-	// 				},
-	// 				.counter = counter,
-	// 			});
-	// 			queue_pop(g.try_stage_queue);
-	// 		} else break;
-	// 	}
-	// }
-
-	// Update dummies?
 	{
-		// FinishedGpuTask slot;
-		// while(queue_try_front(g.finished_gpu_queue, &slot)) {
-		// 	if(gfx_ready(slot.counter)) {
-		// 		queue_pop(g.finished_gpu_queue);
-		// 		switch(slot.type) {
-		// 			InvalidDefaultCase;
-		// 			case PushToGpuType_Texture: {
-		// 				var& t = g.textures[slot.texture_id.idx];
-		// 				t = slot.texture;
-		// 				t.is_ready = true;
-		// 			}break;
-		// 			case PushToGpuType_Mesh: {
-		// 				var& t = g.meshes[slot.mesh_id.idx];
-		// 				t = slot.mesh;
-		// 			}break;
-		// 		}
-		// 	} else break;
-		// }
-		
 		os_mutex_lock(g.pending_mutex);
-		u64 done = gfx_completed();
+		u64 done = gfx_semaphore_counter(g.stage_semaphore);
 		Loop(i, g.pending.count) {
 			if(g.pending[i].ticket <= done) {
 				var pend = g.pending[i];
@@ -845,10 +963,10 @@ void r_end() {
 				.diffuse = props.diffuse,
 				.specular = props.specular,
 				.shininess = props.shininess,
-				.tex = texture_descriptor_idx(mat.base_color),
+				.tex = g.textures[mat.base_color.idx].descriptor_idx,
 			};
 		}
-		cpu_state.cubemap = texture_descriptor_idx(g.cur_cubemap);
+		cpu_state.cubemap = g.textures[g.cur_cubemap.idx].descriptor_idx;
 		mem_copy_array(cpu_skin_matrices, g.skin_matrices.data, g.bones.count);
 		u32 it = 0;
 		Loop(i, MAX_LIGHTS) {
@@ -867,31 +985,41 @@ void r_end() {
 	}
 	
 	struct {
-		Array<Region, 10> regions;
+		Array<Rng1u, 10> ranges;
 		Array<GFX_PipelineState, 10> states;
 	} pass_story = {};
 	
 	var frustum = frustum_from_viewproj(g.view_proj);
 
-	///////////////////////////////////
-	// World
 	u32 drawcall_count = 0;
-	{
-		GfxBeginBlock("world");
-		begin_render_pass({&g.world_rt, .depth_store = GFX_StoreOp_Store, .only_depth = true});
-		// begin_render_pass({&g.world_rt});
-		{
-			gfx_apply_viewport(rng2_make(V2(), v2(os_win_size()) * g.scale), true);
-			gfx_apply_scissor(rng2_make(V2(), v2(os_win_size())));
+	GFX_Pass2 pass = {};
+	GFX_Barriers b = {};
+	var cmd = vk_cur_cmd();
+
+	GfxProfScope(cmd, "world") {
+		///////////////////////////////////
+		// Z-Pass
+		pass = {
+			.depth = {
+				.view = g.depth_target.view,
+				.width = g.depth_target.width,
+				.height = g.depth_target.height,
+				.load = GFX_LoadOp_Clear,
+				.store = GFX_StoreOp_Store,
+				.clear = 1,
+			},
+		};
+		gfx_cmd_begin_pass(cmd, pass); {
+			gfx_cmd_viewport(cmd, rng2_make({}, v2(os_win_size())), true);
+			gfx_cmd_scissor(cmd, rng2_make({}, v2(os_win_size())));
 			bind_pipeline(g.z_pass_pip);
-			// bind_pipeline(g.uber_pip);
 			Loop(i, g.pip_states.count) {
 				var pip_state = g.pip_states[i];
 				var& draws = g.draws[i];
 				apply_pip_state(pip_state);
 				u32 base = drawcall_count;
 				for(var draw : draws) {
-					GFX_Mesh mesh = g.meshes[draw.mesh.idx];
+					Mesh mesh = g.meshes[draw.mesh.idx];
 					if(!frustum_intersects_aabb(frustum, rng3_shift(mesh.aabb, draw.pos))) continue;
 					M4x4 model = m4x4_transform(draw.pos, draw.scale, draw.rot);
 					var& drawcall = cpu_drawcalls[drawcall_count++];
@@ -904,26 +1032,43 @@ void r_end() {
 					};
 					drawcall_set_mesh(drawcall, mesh);
 				}
-				u32 count = drawcall_count - base;
-				if(count) {
-					gfx_push_ctx({base});
-					gfx_draw_indirect({base, count}, g.cpu_drawcalls, OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
-					array_push(pass_story.regions, {base,count});
+				if(draws.count) {
+					gfx_cmd_push_constants(cmd, {base});
+					gfx_cmd_draw_indirect(cmd, {base, drawcall_count}, g.cpu_drawcalls, OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
+					array_push(pass_story.ranges, {base, drawcall_count});
 					array_push(pass_story.states, pip_state);
 				}
 				array_clear(draws);
 			}
-			gfx_end_pass();
-
-			begin_render_pass({&g.world_rt, .depth_load = GFX_LoadOp_Load});
+		} gfx_cmd_end_pass(cmd);
+		gfx_barrier_image(b, g.resolve_target.img, st->gfx.swapchain.format, 1, &g.resolve_target.sync, GFX_Sync_ColorAttachment);
+		gfx_cmd_flush_barriers(cmd, b);
+		
+		///////////////////////////////////
+		// World pass
+		pass = {
+			.color = {
+				.view = g.color_target.view,
+				.resolve = g.resolve_target.view,
+				.store = GFX_StoreOp_Store,
+				.width = g.color_target.width,
+				.height = g.color_target.height,
+			},
+			.depth = {
+				.view = g.depth_target.view,
+				.load = GFX_LoadOp_Load,
+			},
+		};
+		// begin_render_pass({&g.world_rt, .depth_load = GFX_LoadOp_Load});
+		gfx_cmd_begin_pass(cmd, pass); {
 			bind_pipeline(g.uber_pip);
-			Loop(i, pass_story.regions.count) {
+			Loop(i, pass_story.ranges.count) {
 				var s = pass_story.states[i];
 				s.depth.compare = GFX_CompareOp_Equal;
 				s.depth.write_enabled = false;
 				apply_pip_state(s);
-				gfx_push_ctx({u32(pass_story.regions[i].base)});
-				gfx_draw_indirect(pass_story.regions[i], g.cpu_drawcalls, OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
+				gfx_cmd_push_constants(cmd, {u32(pass_story.ranges[i].min)});
+				gfx_cmd_draw_indirect(cmd, pass_story.ranges[i], g.cpu_drawcalls, OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
 			}
 
 			// Debug drawing
@@ -944,30 +1089,30 @@ void r_end() {
 					}
 				});
 				cpu_drawcalls[drawcall_count] = {
-					.type = ShaderType::Line,
+					.type = ShaderType_Line,
 					.flags =	DrawCallFlag_CpuVertices,
 				};
-				gfx_push_ctx({drawcall_count++});
-				gfx_draw(0, g.draw_lines.count);
+				gfx_cmd_push_constants(cmd, {drawcall_count++});
+				gfx_cmd_draw(cmd, 0, g.draw_lines.count);
 				array_clear(g.draw_lines);
 			}
 			// if(g.draw_lines_persistent.count) {
 			//   gfx_bind_pipeline(g.uber_pip_debug_line);
 			//   gfx_draw(g.draw_base_persistent_lines, g.draw_lines_persistent.count);
 			// }
-
+	
 			// Cube map
 			apply_pip_state({.depth = {.compare = GFX_CompareOp_LessEqual}});
 			cpu_drawcalls[drawcall_count] = {
-				.type = ShaderType::Cube,
+				.type = ShaderType_Cube,
 			};
 			var mesh = g.meshes[g.meshes_ids[Mesh_Cube].idx];
 			drawcall_set_mesh(cpu_drawcalls[drawcall_count], mesh);
-			gfx_push_ctx({drawcall_count++});
-			gfx_draw_mesh(mesh);
-
+			gfx_cmd_push_constants(cmd, {drawcall_count++});
+			draw_mesh(mesh);
+	
 			// UI drawing
-			gfx_apply_viewport(rng2_make(V2(), v2(os_win_size()) * g.scale));
+			gfx_cmd_viewport(cmd, rng2_make(V2(), v2(os_win_size())));
 			if(g.draw_rects.count) {
 				Loop(i, g.draw_rects.count) {
 					var rect = g.draw_rects[i];
@@ -996,42 +1141,58 @@ void r_end() {
 						.dst_factor_alpha = GFX_BlendFactor_OneMinusSrcAlpha,
 					}
 				});
-				gfx_draw(0, 4, g.draw_rects.count);
+				gfx_cmd_draw(0, 4, g.draw_rects.count);
 				array_clear(g.draw_rects);
 			}
-		}
-		gfx_end_pass();
-		GfxEndBlock();
+		} gfx_cmd_end_pass(cmd);
+		gfx_barrier_image(b, g.resolve_target.img, g.gfx.swapchain.format, 1, &g.resolve_target.sync, GFX_Sync_ShaderRead);
+		gfx_barrier_image(b, {g.gfx.swapchain.images[g.gfx.cur_image]}, g.gfx.swapchain.format, 1, &g.swapchain_sync, GFX_Sync_ColorAttachment);
+		gfx_cmd_flush_barriers(cmd, b);
 	}
 	
-	///////////////////////////////////
-	// Swapchain
-	GfxBeginBlock("swapchain");
-	gfx_begin_pass({});
-	{
-		gfx_apply_viewport(rng2_make(V2(), v2(os_win_size())));
-		bind_pipeline(g.uber_pip);
-		apply_pip_state({.sample_count = 1});
-		cpu_drawcalls[drawcall_count] = {
-			.type = ShaderType::Screen,
-			.cur_resolve_idx = GFX_DEFAULT_SAMPLE_COUNT > 1 ?	g.world_rt.resolve.view.idx : g.world_rt.color.view.idx,
+	GfxProfScope(cmd, "swapchain") {
+		pass = {
+			.color = {
+				.view = g.gfx.swapchain.views[g.gfx.cur_image],
+				.store = GFX_StoreOp_Store,
+				.width = os_win_width(),
+				.height = os_win_height(),
+			},
 		};
-		gfx_push_ctx({drawcall_count++});
-		gfx_draw(0, 3);
-		// g.gpu_drawcalls[drawcall_count] = {
-		// 	.type = ShaderType::SoftwareRender,
-		// 	.cur_resolve_idx = g.world_rt.resolve.views[st->gfx.current_image_idx].idx,
-		// };
-		// vk_push_constants({drawcall_count++});
-		// gfx_draw(0, 3);
-		im::Render();
-		ImGui_ImplVulkan_RenderDrawData(im::GetDrawData(), st->gfx.render_cmds[st->gfx.cur_frame]);
-		im::UpdatePlatformWindows();
-		im::RenderPlatformWindowsDefault();
+		// gfx_begin_pass({});
+		gfx_cmd_begin_pass(cmd, pass); {
+			gfx_cmd_viewport(cmd, rng2_make(V2(), v2(os_win_size())));
+			bind_pipeline(g.uber_pip);
+			apply_pip_state({.sample_count = 1});
+			cpu_drawcalls[drawcall_count] = {
+				.type = ShaderType_Screen,
+				// .cur_resolve_idx = GFX_DEFAULT_SAMPLE_COUNT > 1 ?	g.world_rt.resolve.view.idx : g.world_rt.color.view.idx,
+				.cur_resolve_idx = 100,
+			};
+			gfx_cmd_push_constants(cmd, {drawcall_count++});
+			gfx_cmd_draw(cmd, 0, 3);
+			im::Render();
+			ImGui_ImplVulkan_RenderDrawData(im::GetDrawData(), vk_cur_cmd());
+			im::UpdatePlatformWindows();
+			im::RenderPlatformWindowsDefault();
+		} gfx_cmd_end_pass(cmd);
+		gfx_barrier_image(b, {g.gfx.swapchain.images[g.gfx.cur_image]}, g.gfx.swapchain.format, 1, &g.swapchain_sync, GFX_Sync_Present);
+		gfx_cmd_flush_barriers(cmd, b);
 	}
-	gfx_end_pass();
-	GfxEndBlock();
+	
+	g.resolve_target.sync = GFX_Sync_None;
+	g.swapchain_sync = GFX_Sync_None;
+	
 	gfx_end();
+}
+
+void draw_mesh(Mesh mesh) {
+	var cmd = vk_cur_cmd();
+	if(mesh.index_count) {
+		gfx_cmd_draw(cmd, 0, mesh.index_count);
+	} else {
+		gfx_cmd_draw(cmd, 0, mesh.vert_count);
+	}
 }
 
 void draw_mesh(MeshId mesh, MaterialId mat, V3 pos, u32 flags) {
@@ -1051,7 +1212,7 @@ void draw_mesh(MeshId mesh, MaterialId mat, V3 pos, u32 flags) {
 }
 void draw_mesh(MeshEnum mesh, MaterialEnum mat, V3 pos, u32 flags) { draw_mesh(st->meshes_ids[mesh], st->materials_ids[mat], pos, flags); }
 
-void draw_mesh(MeshId mesh, Shader shader, u32 col, V3 pos) {
+void draw_mesh(MeshId mesh, Shader2 shader, u32 col, V3 pos) {
 	var& g = *st;
 	DrawCall cmd = {
 		.pos = pos,
@@ -1063,7 +1224,7 @@ void draw_mesh(MeshId mesh, Shader shader, u32 col, V3 pos) {
 	};
 	array_push(g.draws[shader.pip], cmd);
 }
-void draw_mesh(MeshEnum mesh, Shader shader, u32 col, V3 pos) { draw_mesh(st->meshes_ids[mesh], shader, col, pos); }
+void draw_mesh(MeshEnum mesh, Shader2 shader, u32 col, V3 pos) { draw_mesh(st->meshes_ids[mesh], shader, col, pos); }
 
 void draw_mesh_trs(MeshId mesh, MaterialId mat, V3 pos, V4 rot, V3 scale, u32 flags) {
 	var& g = *st;
@@ -1081,7 +1242,7 @@ void draw_mesh_trs(MeshId mesh, MaterialId mat, V3 pos, V4 rot, V3 scale, u32 fl
 }
 void draw_mesh_trs(MeshEnum mesh, MaterialEnum mat, V3 pos, V4 rot, V3 scale) { draw_mesh_trs(st->meshes_ids[mesh], st->materials_ids[mat], pos, rot, scale); }
 
-void draw_mesh_trs(MeshId mesh, Shader shader, u32 col, V3 pos, V4 rot, V3 scale, u32 flags) {
+void draw_mesh_trs(MeshId mesh, Shader2 shader, u32 col, V3 pos, V4 rot, V3 scale, u32 flags) {
 	var& g = *st;
 	DrawCall cmd = {
 		.pos = pos,
@@ -1094,7 +1255,7 @@ void draw_mesh_trs(MeshId mesh, Shader shader, u32 col, V3 pos, V4 rot, V3 scale
 	};
 	array_push(g.draws[shader.pip], cmd);
 }
-void draw_mesh_trs(MeshEnum mesh, Shader shader, u32 col, V3 pos, V4 rot, V3 scale) { draw_mesh_trs(st->meshes_ids[mesh], shader, col, pos, rot, scale); }
+void draw_mesh_trs(MeshEnum mesh, Shader2 shader, u32 col, V3 pos, V4 rot, V3 scale) { draw_mesh_trs(st->meshes_ids[mesh], shader, col, pos, rot, scale); }
 
 void draw_thing(ThingId id) {
 	var& g = *st;
@@ -1180,8 +1341,7 @@ void draw_rect(Rng2 rect, u32 color, f32 corner_radius, f32 border_thickness, f3
 void draw_texture(Rng2 dst, Rng2 src, TextureId tex, u32 color, f32 corner_radius, f32 border_thickness, f32 edge_softness) {
 	var& g = *st;
 	var t = g.textures[tex.idx];
-	var desc = gfx_query_image_desc(t.image);
-	V2 tex_size = {f32(desc.width), f32(desc.height)};
+	V2 tex_size = {f32(t.width), f32(t.height)};
 	UI_Rect vert = {
 		.dst_p0 = dst.min,
 		.dst_p1 = dst.max,
@@ -1191,7 +1351,7 @@ void draw_texture(Rng2 dst, Rng2 src, TextureId tex, u32 color, f32 corner_radiu
 		.border_thickness = border_thickness,
 		.edge_softness = edge_softness,
 		.tex_size = tex_size,
-		.texture = texture_descriptor_idx(tex),
+		.texture = g.textures[tex.idx].descriptor_idx,
 	};
 	for(var& x : vert.colors) x = WHITE;
 	array_push(g.draw_rects, vert);
@@ -1200,15 +1360,14 @@ void draw_texture(Rng2 dst, Rng2 src, TextureId tex, u32 color, f32 corner_radiu
 void draw_texture(Rng2 rect, TextureId tex) {
 	var& g = *st;
 	var t = g.textures[tex.idx];
-	var desc = gfx_query_image_desc(t.image);
-	V2 tex_size = {f32(desc.width), f32(desc.height)};
+	V2 tex_size = {f32(t.width), f32(t.height)};
 	UI_Rect vert = {
 		.dst_p0 = rect.min,
 		.dst_p1 = rect.max,
 		.src_p0 = V2(),
 		.src_p1 = tex_size,
 		.tex_size = tex_size,
-		.texture = texture_descriptor_idx(tex),
+		.texture = g.textures[tex.idx].descriptor_idx,
 	};
 	for(var& x : vert.colors) x = WHITE;
 	array_push(g.draw_rects, vert);
@@ -1217,8 +1376,8 @@ void draw_texture(Rng2 rect, TextureId tex) {
 void draw_text(FontId font, V2 pos, String str, u32 color, u32 font_height) {
 	var& g = *st;
 	var fo = g.fonts[font.idx];
-	var desc = gfx_query_image_desc(g.textures[fo.texture.idx].image);
-	V2 tex_size = {f32(desc.width), f32(desc.height)};
+	var t = g.textures[fo.texture.idx];
+	V2 tex_size = {f32(t.width), f32(t.height)};
 	V2 cursor = pos;
 	f32 scale = (f32)font_height / fo.font_height;
 	Loop(i, str.size) {
@@ -1235,7 +1394,7 @@ void draw_text(FontId font, V2 pos, String str, u32 color, u32 font_height) {
 			.src_p0 = v2(glyph.rect.min),
 			.src_p1 = v2(glyph.rect.max),
 			.tex_size = tex_size,
-			.texture = texture_descriptor_idx(fo.texture),
+			.texture = g.textures[fo.texture.idx].descriptor_idx,
 			.flags = GpuUI_RectFlag_IsFont,
 		};
 		for(var& x : rect.colors) x = color;
@@ -1410,7 +1569,7 @@ void imgui_init() {
 		.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
 	};
 	VkDescriptorPool descriptor_pool;
-	VK_CHECK(st->gfx.CreateDescriptorPool(vkdevice, &pool_info, nil, &descriptor_pool));
+	vk_check(st->gfx.CreateDescriptorPool(vkdevice, &pool_info, nil, &descriptor_pool));
 	VkFormat format = VK_FORMAT_B8G8R8A8_UNORM;
 	ImGui_ImplVulkan_InitInfo init_info = {
 		.Instance = st->gfx.instance,
@@ -1441,8 +1600,7 @@ void imgui_image(TextureId id, V2 pos) {
 	var& g = *st;
 	var& texture = g.textures[id.idx];
 	if(texture.imgui_id == 0) {
-		var vkview = pool_get(g.gfx.views, g.textures[id.idx].view);
-		texture.imgui_id = (ImTextureID)ImGui_ImplVulkan_AddTexture(vkview.h, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		texture.imgui_id = (ImTextureID)ImGui_ImplVulkan_AddTexture(g.textures[id.idx].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 	}
 	im::Image(texture.imgui_id, pos);
 }
@@ -1819,7 +1977,7 @@ void test_id_pool() {
 void test_profiler_bar() {
 	ProfFunc;
 	{
-		ProfScope("block in bar");
+		ProfScope2("block in bar");
 		os_sleep_ms(1);
 	}
 	os_sleep_ms(2);
@@ -2271,9 +2429,7 @@ void dev_update() {
 							f32 max_time = ms_from_tsc(tsc_max);
 							im::Text("%.1f fps %.1fms min %.1f, max %.1f, CPU %.1fGhz", 1000/avg_time, avg_time, min_time, max_time, f64(cpu_frequency) / Billion);
 							im::SameLine();
-							if(im::Button(prof.paused ? "unpause" : "pause")) {
-								prof.pause_toggle = true;
-							}
+							if(im::Button(prof.paused ? "unpause" : "pause")) prof.pause_toggle = true;
 							
 							u32 bg_text_col = u32_from_rgba({0.5f,0.5f,0.5f,1.0f});
 							u32 fg_text_col = u32_from_rgba({0.9f,0.9f,0.9f,1.0f});
@@ -2387,7 +2543,7 @@ void dev_update() {
 								}
 								if(zoom_dt != 0) {
 									f32 log_scale = Loge(timeline_scale) + zoom_dt;
-									f32 new_scale = Clamp(Exp(log_scale), 0.02, 10000);
+									f32 new_scale = Clamp(Exp(log_scale), 0.02f, 10000);
 									f32 scale_factor = new_scale / timeline_scale;
 									timeline_scale = new_scale;
 									V2 mouse_pos = im::GetMousePos() - timeline_rect.min;
@@ -3191,10 +3347,10 @@ void camera_zoom_at2(Camera2& c, V2 mouse, V2 screen_center, f32 factor) {
 void camera_zoom_at_pow_clamp(Camera2& c, V2 mouse, V2 screen_center, f32 factor) {
 	V2 before = screen_to_world2(c, mouse, screen_center);
 	c.zoom *= factor;
-	c.zoom = ClampBot(c.zoom, 0.02);
-	c.zoom2.y = Clamp(c.zoom, 0.01, 3);
+	c.zoom = ClampBot(c.zoom, 0.02f);
+	c.zoom2.y = Clamp(c.zoom, 0.01f, 3);
 	f32 t = Pow(c.zoom + 1, 2);
-	f32 ratio = t * 0.3;
+	f32 ratio = t * 0.3f;
 	c.zoom2.x = c.zoom2.y * ratio;
 	if(c.zoom2.y > 1) {
 		f32 inv = 1.0f / c.zoom;
@@ -3267,6 +3423,12 @@ void watch_update() {
 				InvalidDefaultCase;
 				case WatchOp_NotifyHotreload: {
 					g.hotreload = true;
+				}break;
+				case WatchOp_ReloadUberShader: {
+					// String shader_filepath = strf(scratch, "%s/%s", g.shader_dir, S("uber.slang"));
+					// String shader_compiled_filepath = strf(scratch, "%s/%s", g.shader_compiled_dir, name);
+					// os_file_path_copy_mtime(shader_filepath, shader_compiled_filepath);
+					// reload_shader(shader_name);
 				}break;
 			}
 			watch.modified = props.modified;
@@ -3638,7 +3800,7 @@ void init() {
 	shaders_compile(scratch);
 	cpu_find_frequency();
 	{
-		ProfScope("init");
+		ProfScope2("init");
 		os_gfx_init();
 		thread_pool_init();
 		test();
@@ -3661,6 +3823,7 @@ if(data->ctx == nil) {
 		log_debug("init time: %fms", ms_from_tsc(cpu_now() - start));
 #if BUILD_HOTRELOAD
 		watch_add(data->lib_path, WatchOp_NotifyHotreload);
+		watch_add(strf(st->arena, "%s/../src/shared_header.h", os_cur_directory()), WatchOp_ReloadUberShader);
 #endif
 	}
 	if(!st) {
@@ -3678,7 +3841,7 @@ if(data->ctx == nil) {
 		u64 target_fps = Billion / g.fps;
 		prof_begin_frame();
 		{
-			ProfScope("frame");
+			ProfScope2("frame");
 			os_pump_messages();
 			u64 now_ns = os_now_ns();
 			time_dt = f64(now_ns - prev_ns) / Billion;
@@ -3692,7 +3855,7 @@ if(data->ctx == nil) {
 			u64 frame_duration = os_now_ns() - now_ns;
 			if(frame_duration < target_fps) {
 				u64 sleep_time = target_fps - frame_duration;
-				ProfScope("main sleep");
+				ProfScope2("main sleep");
 				os_sleep_ms(sleep_time / Million);
 			}
 		}
@@ -3956,10 +4119,10 @@ void init_game() {
 			}
 		});
 
-		g.shader = {pip_state, ShaderType::Texture};
-		// g.color_shader = {pip_state, ShaderType::E_Color};
+		g.shader = {pip_state, ShaderType_Texture};
+		// g.color_shader = {pip_state, ShaderType_E_Color};
 		
-		set_cubemap(make_texture({.name = "night_cubemap", .is_cube = true}));
+		set_cubemap(make_texture_async({.name = "night_cubemap", .is_cube = true}));
 
 		var mesh_set = [&](MeshEnum mesh_enum, MeshId id) { 
 			g.meshes_ids[mesh_enum] = id;
@@ -3969,14 +4132,14 @@ void init_game() {
 		};
 		Rng3 triangle_aabb = rng3_empty();
 		for(var v : triangle_vertices) rng3_push(triangle_aabb, v3(v.pos));
-		mesh_set(Mesh_Triangle, make_mesh({.vertices = slice(triangle_vertices), .aabb = triangle_aabb}));
+		mesh_set(Mesh_Triangle, make_mesh_async({.vertices = slice(triangle_vertices), .aabb = triangle_aabb}));
 		Rng3 axis_aabb = rng3_empty();
 		for(var v : axis_vertices) rng3_push(axis_aabb, v3(v.pos));
-		mesh_set(Mesh_Axis, make_mesh({.vertices = slice(axis_vertices), .aabb = axis_aabb}));
+		mesh_set(Mesh_Axis, make_mesh_async({.vertices = slice(axis_vertices), .aabb = axis_aabb}));
 
 		// Mesh
 		var load_mesh = [&](MeshEnum enum_name, String name) {
-			MeshId id = make_mesh({.name = name});
+			MeshId id = make_mesh_async({.name = name});
 			g.meshes_ids[enum_name] = id;
 			map_set(g.mesh_id_from_str, hash(name), id);
 			g.str_from_mesh_id[id.idx] = str_copy(g.arena, name);
@@ -3988,7 +4151,7 @@ void init_game() {
 		load_mesh(Mesh_CubeTest, "test_cube.glb");
 		{
 			var info = load_gltf2(g.arena, "t1.gltf", false);
-			mesh_set(Mesh_T, make_mesh(gltf_mesh_descs(g.arena, info)[0]));
+			mesh_set(Mesh_T, make_mesh_async(gltf_mesh_descs(g.arena, info)[0]));
 			array_push_elems(g.bones, info.bones);
 			array_push_elems(g.inv_matrices, info.inv_matrices);
 			g.anim = info.anim;
@@ -3997,23 +4160,23 @@ void init_game() {
 			// var info = load_gltf(g.arena, "Sponza.gltf", false);
 			// g.model.meshes = push_slice(g.arena, MeshId, info.meshes.count);
 
-			var info2 = load_gltf2(g.arena, "Sponza.gltf", false);
-			var meshes_desc = gltf_mesh_descs(g.arena, info2);
-			g.model.meshes = push_slice(g.arena, MeshId, meshes_desc.count);
-			g.model.materials = push_slice(g.arena, MaterialId, meshes_desc.count);
-			Loop(i, g.model.meshes.count) {
-				g.model.meshes[i] = make_mesh(meshes_desc[i]);
-				g.model.materials[i] = make_material({
-				 .type = ShaderType::Texture,
-				 .pip_state = pip_state,
-				 .base_color = make_texture({.name = strf(g.arena, "sponza/%s", info2.attributes[i].texture)}),
-				});
-			}
+			// var info2 = load_gltf2(g.arena, "Sponza.gltf", false);
+			// var meshes_desc = gltf_mesh_descs(g.arena, info2);
+			// g.model.meshes = push_slice(g.arena, MeshId, meshes_desc.count);
+			// g.model.materials = push_slice(g.arena, MaterialId, meshes_desc.count);
+			// Loop(i, g.model.meshes.count) {
+			// 	g.model.meshes[i] = make_mesh_async(meshes_desc[i]);
+			// 	g.model.materials[i] = make_material({
+			// 	 .type = ShaderType_Texture,
+			// 	 .pip_state = pip_state,
+			// 	 .base_color = make_texture_async({.name = strf(g.arena, "sponza/%s", info2.attributes[i].texture)}),
+			// 	});
+			// }
 		}
 
 		// Texture
 		var load_texture = [&](TextureEnum enum_name, String name) {
-			TextureId id = make_texture({.name = name});
+			TextureId id = make_texture_async({.name = name, .mipmaps = true});
 			g.textures_ids[enum_name] = id;
 			map_set(g.texture_id_from_str, hash(name), id);
 			g.str_from_texture_id[id.idx] = str_copy(g.arena, name);
@@ -4032,33 +4195,33 @@ void init_game() {
 			g.str_from_material_id[id.idx] = str;
 		};
 		set_mat(Material_Dummy, {
-			.type = ShaderType::Texture,
+			.type = ShaderType_Texture,
 			.pip_state = pip_state,
 			.props = default_material_props(),
 			.base_color = g.textures_ids[Texture_Dummy],
 		});
 		set_mat(Material_Orange, {
-			.type = ShaderType::Texture,
+			.type = ShaderType_Texture,
 			.pip_state = pip_state,
 			.props = default_material_props(),
 			.base_color = g.textures_ids[Texture_Orange],
 		});
 		set_mat(Material_Container, {
-			.type = ShaderType::Texture,
+			.type = ShaderType_Texture,
 			.pip_state = pip_state,
 			.props = default_material_props(),
 			.base_color = g.textures_ids[Texture_Container],
 		});
 		set_mat(Material_Axis, {
-			.type = ShaderType::VertColor,
+			.type = ShaderType_VertColor,
 			.pip_state = pip_state_line,
 		});
 		set_mat(Material_Line, {
-			.type = ShaderType::E_Color,
+			.type = ShaderType_E_Color,
 			.pip_state = pip_state_line,
 		});
 		set_mat(Material_Barrack, {
-			.type = ShaderType::Texture,
+			.type = ShaderType_Texture,
 			.pip_state = pip_state,
 			.props = default_material_props(),
 			.base_color = g.textures_ids[Texture_Barrack],
@@ -4106,12 +4269,12 @@ void update_game() {
 	update_animation(g.anim, {slice(g.runtime_bones)}, fract(time_now));
 
 	// Test jobs
-	#if 1
+	#if 0
 	{
-		ProfScope("push jobs");
+		ProfScope2("push jobs");
 		Loop(i, 4) {
 			// thread_push({.fn = [](void* ctx) {os_sleep_ms(rand_u32()%6);}, .priority = TaskPriority_Low});
-			thread_push(0, TaskPriority_High, [=]() { ProfScope("sleep work");os_sleep_ms(rand_u32_rng(4, 8)); });
+			thread_push(0, TaskPriority_High, [=]() { ProfScope2("sleep work");os_sleep_ms(rand_u32_rng(4, 8)); });
 		}
 		// WaitGroup id0 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
 		// WaitGroup id1 = thread_push({.fn = [](void* ctx) { os_sleep_ms(2); }});
@@ -4273,10 +4436,10 @@ void update_game() {
 	// draw_mesh(g.meshes_ids[Mesh_Cube], g.materials_ids[Material_Container], V3(2,0,3));
 	// draw_mesh(g.meshes_ids[Mesh_CubeTest], g.materials_ids[Material_Orange], V3(2,0,5));
 	
-	Loop(i, g.model.meshes.count) {
-		// draw_mesh(g.model.meshes[i], g.materials_ids[Material_Orange], V3());
-		draw_mesh(g.model.meshes[i], g.model.materials[i], V3());
-	}
+	// Loop(i, g.model.meshes.count) {
+	// 	// draw_mesh(g.model.meshes[i], g.materials_ids[Material_Orange], V3());
+	// 	draw_mesh(g.model.meshes[i], g.model.materials[i], V3());
+	// }
 	// draw_mesh(g.mesh, g.materials_ids[Material_Orange], V3());
 
 	// draw_mesh(g.meshes_ids[Mesh_Cube],a, DrawCall)
@@ -4291,9 +4454,10 @@ void update_game() {
 		draw_mesh_trs(Mesh_Cube, g.shader, light.color, light.pos, QUAT_IDENTITY, v3(1));
 	}
 
-	V4 pos = v4(1);
-	pos = m4x4_translate(V3{Cos(time_now)+1,0,Sin(time_now)}) * pos;
-	draw_mesh(Mesh_Cube, Material_Orange, pos.xyz);
+	// V3 pos = v3(0);
+	// M4x4 move = m4x4_translate(V3{Cos(time_now)*8, 0, 0});
+	// M4x4 rot = m4x4_rotate_z(Cos(time_now)*4);
+	// draw_mesh(Mesh_Cube, Material_Orange, pos);
 
 	// Loop(i, MAX_LIGHTS) {
 	// 	var& light = g.lights.pool.data[i];

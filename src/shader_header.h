@@ -1,28 +1,29 @@
 
-enum Bindings {
-	State,
-	Textures,
-	Samplers,
-	CubeTextures,
-	Materials,
-	Lights,
-	DrawCtx,
-	SoftwareRender,
-	UI_RectBinding,
-	Vertices,
-	CpuVertices,
-	Indices,
-	SkinMatrices,
+UnscopedEnum enum Bindings {
+	Binding_State,
+	Binding_Textures,
+	Binding_Samplers,
+	Binding_CubeTextures,
+	Binding_Materials,
+	Binding_Lights,
+	Binding_DrawCtx,
+	Binding_SoftwareRender,
+	Binding_UI_RectBinding,
+	Binding_Vertices,
+	Binding_CpuVertices,
+	Binding_Indices,
+	Binding_SkinMatrices,
 };
 
-enum class ShaderType {
-	Cube = 1,
-	E_Color,
-	Texture,
-	VertColor,
-	Line,
-	Screen,
-	SoftwareRender,
+UnscopedEnum enum ShaderType {
+	ShaderType_None,
+	ShaderType_Cube,
+	ShaderType_E_Color,
+	ShaderType_Texture,
+	ShaderType_VertColor,
+	ShaderType_Line,
+	ShaderType_Screen,
+	ShaderType_SoftwareRender,
 };
 
 struct GpuState {
@@ -49,12 +50,12 @@ struct Vertex {
 	alignas(4) V2f16 uv;
 };
 
-static const u32 DrawCallFlag_Skeleton = 1<<1;
-static const u32 DrawCallFlag_Indexed = 1<<2;
-static const u32 DrawCallFlag_CpuVertices = 1<<3;
-static const u32 LightType_Point = 0;
-static const u32 LightType_Dir = 1;
-static const u32 LightType_Spot = 2;
+#define DrawCallFlag_Skeleton    (1<<0)
+#define DrawCallFlag_Indexed     (1<<1)
+#define DrawCallFlag_CpuVertices (1<<2)
+#define LightType_Point 0
+#define LightType_Dir   1
+#define LightType_Spot  2
 
 struct DrawCallMesh {
 	u32 count;
@@ -94,7 +95,7 @@ struct Glue(Gpu, Light) {
 	f32 outer_angle;
 };
 
-static const u32 GpuUI_RectFlag_IsFont = 1<<0;
+#define GpuUI_RectFlag_IsFont 1<<0
 
 struct Glue(Gpu, UI_Rect) {
 	alignas(8) V2 dst_p0;

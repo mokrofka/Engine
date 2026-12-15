@@ -163,7 +163,7 @@ struct Mat21 { f32 v[2][1]; };
 struct Mat23 { f32 v[2][3]; };
 struct Mat32 { f32 v[3][2]; };
 
-#define bit_width(x) (64 - __builtin_clzll(x))
+#define bit_width(x) 				 (64 - __builtin_clzll(x))
 u64 clz64(u64 v);
 u32 clz32(u32 v);
 u64 ctz64(u64 v);
@@ -400,8 +400,6 @@ struct Mutex { Futex futex; };
 struct CondVar { Futex futex; };
 struct Semaphore { Futex futex; };
 struct OS_Handle { u64 v; };
-
-struct Region { u64 base,count; };
 
 struct String {
 	u8* str;
@@ -1606,20 +1604,21 @@ MemFormatSize mem_format_size(f32 value);
 
 ////////////////////////////////////////////////////////////////////////
 // @TCTX
-struct Scratch {
-	Temp temp;
-	Scratch();
-	no_debug Scratch(Allocator conflict);
-	no_debug ~Scratch();
-	no_debug operator Allocator() { return {.type = AllocatorType_Arena, .ctx = temp.arena}; }
-};
-
-struct alignas(64) TCTX {
+struct TCTX {
 	Arena arenas[2];
 	u32 id;
 };
 
 void tctx_init();
+Temp tctx_get_scratch();
+Temp tctx_get_scratch_conflict(Allocator conflict);
+struct Scratch {
+	Temp temp;
+	Scratch()  { temp = tctx_get_scratch(); }
+	no_debug Scratch(Allocator conflict) { temp = tctx_get_scratch_conflict(conflict); }
+	no_debug ~Scratch() { temp_end(temp); }
+	no_debug operator Allocator() { return {.type = AllocatorType_Arena, .ctx = temp.arena}; }
+};
 
 ////////////////////////////////////////////////////////////////////////
 // @Str
@@ -1695,7 +1694,7 @@ b32 char_is_number_cont(u8 c);
 
 ////////////////////////////////////////////////////////////////////////
 // String Constructors
-String str_make(Slice<u8> str);
+String str_make(Bytes str);
 String str_range(u8* first, u8* one_past_last);
 
 ////////////////////////////////////////////////////////////////////////
@@ -2559,12 +2558,13 @@ struct RWMutex { u64 v; };
 // struct CondVar { u64 v; };
 struct Barrier { u64 v; };
 
-struct _LockScope {
+struct _MutexScope {
 	Mutex& mutex;
-	_LockScope(Mutex& mutex_);
-	~_LockScope();
+	_MutexScope(Mutex& mutex_);
+	~_MutexScope();
 };
-#define LockScope(m) _LockScope Glue(_lock_scope, __LINE__)(m)
+#define MutexScope2(m) _MutexScope Glue(_lock_scope, __LINE__)(m)
+#define MutexScope(m) DeferLoop(os_mutex_lock(m), os_mutex_unlock(m))
 
 String os_cur_filepath();
 String os_cur_directory();
@@ -2969,7 +2969,7 @@ void thread_pool_init();
 
 ////////////////////////////////////////////////////////////////////////
 // @Profile
-#define PROF_HISTORY_COUNT 4
+#define PROF_HISTORY_COUNT 60
 #define PROF_EVENT_COUNT 4096
 enum {
 	Prof_TrackGpu,
@@ -2983,11 +2983,6 @@ struct ProfEvent {
 	String name;
 	u64 start_tsc;
 	u64 end_tsc;
-};
-
-struct _ProfScope {
-	_ProfScope(String label);
-	~_ProfScope();
 };
 
 struct ProfTrack {
@@ -3009,14 +3004,27 @@ struct ProfState {
 	u32 cur_frame;
 };
 
+void prof_begin_block(String label);
+void prof_end_block();
 void prof_begin_frame();
 void prof_end_frame();
 
+struct _ProfScope {
+	_ProfScope(String label) { prof_begin_block(label); }
+	~_ProfScope() { prof_end_block(); }
+};
+
 #if BUILD_DEV
-	#define ProfScope(Name, ...) _ProfScope Glue(__profiler_block, __LINE__)(Name, ##__VA_ARGS__)
-	#define ProfFunc ProfScope(__func__)
+	#define ProfBeginBlock(str) prof_begin_block(str)
+	#define ProfEndBlock()      prof_end_block()
+	#define ProfScope(str)      DeferLoop(prof_begin_block(str), prof_end_block())
+	#define ProfScope2(Name, ...) _ProfScope Glue(__profiler_block, __LINE__)(Name, ##__VA_ARGS__)
+	#define ProfFunc ProfScope2(__func__)
 #else
-	#define ProfScope(Name, ...)
+	#define ProfBeginBlock(str)
+	#define ProfEndBlock(str)
+	#define ProfScope(str)
+	#define ProfScope2(Name, ...)
 	#define ProfFunc
 #endif
 

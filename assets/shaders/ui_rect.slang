@@ -1,4 +1,3 @@
-// #include "lib.slang"
 #include "com.slang"
 
 VS_Entry UI_VSOutput vs_main(u32 vert_id : SV_VertexID, u32 inst_id : SV_InstanceID) {

@@ -1,7 +1,7 @@
 #pragma once
 #include "base/base.h"
 
-#define TOKEN_TYPE_LIST    \
+#define TokenType_XList    \
 	X(TokenType_Null)         \
 																											\
 	X(TokenType_OpenParen)    \
@@ -29,11 +29,11 @@
 
 enum TokenType {
 #define X(name) name,
-	TOKEN_TYPE_LIST
+	TokenType_XList
 #undef X
 };
 
-#define MetaTypeLIST \
+#define MetaType_XList \
 	X(MetaType_Null) \
 	X(MetaType_u8) \
 	X(MetaType_u32) \
@@ -49,7 +49,7 @@ enum TokenType {
 
 enum MetaType {
 	#define X(x) x,
-	MetaTypeLIST
+	MetaType_XList
 	#undef X
 	MetaType_COUNT,
 };

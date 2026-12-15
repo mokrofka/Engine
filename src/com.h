@@ -16,11 +16,15 @@
 // remove allocator hierarchy
 // write custom blender exporter
 // make game full control of vulkan
+// why I use swapchain format?
+// separate declaring and updating descriptors
+// use enums as index
 
+#define UnscopedEnum
 #include "shader_header.h"
 
 #define IMGUI_DISABLE_OBSOLETE_FUNCTIONS
-#define IM_VEC2_CLASS_EXTRA                        \
+#define IM_VEC2_CLASS_EXTRA \
 	no_debug ImVec2(V2 f) : x(f.x), y(f.y) {} \
 	operator V2() const { return {x, y}; }
 
@@ -47,14 +51,6 @@ namespace im = ImGui;
 #define ImPushID(id) 												DeferLoop(im::PushID(id), im::PopID())
 #define ImPushFont(font, size) 		DeferLoop(im::PushFont(font, size), im::PopFont())
 #define ImPushClipRect(rect)   		DeferLoop(im::PushClipRect(rect.min, rect.max, true), im::PopClipRect())
-
-MakeId(OpaqueId);
-MakeId(ThingId);
-MakeId(LightId);
-struct TextureId {u32 idx;};
-struct MeshId {u32 idx;};
-struct MaterialId {u32 idx;};
-struct FontId {u32 idx;};
 
 #define MAX_THINGS 				(1*KB)
 #define MAX_UI_RECTS 		(1*KB)
@@ -96,6 +92,27 @@ struct FontId {u32 idx;};
 #define BLANK      u32_from_rgba(0, 0, 0, 0)           // Blank (Transparent)
 #define MAGENTA    u32_from_rgba(255, 0, 255, 255)     // Magenta
 #define RAYWHITE   u32_from_rgba(245, 245, 245, 255)   // My own White (raylib logo)
+
+MakeId(OpaqueId);
+MakeId(ThingId);
+MakeId(LightId);
+struct TextureId {u32 idx;};
+struct MeshId {u32 idx;};
+struct MaterialId {u32 idx;};
+struct FontId {u32 idx;};
+
+struct Mesh {
+	u32 base_vert;
+	u32 vert_count;
+	u32 base_index;
+	u32 index_count;
+	Rng3 aabb;
+};
+
+struct Pipeline {
+	GFX_Pipeline pip;
+	GFX_PipelineDesc desc;
+};
 
 struct R_Buffer {
 	u64 buf;
@@ -165,7 +182,7 @@ struct TextureDesc {
 	};
 	GFX_Format format;
 	b32 is_cube;
-	b32 dummy;
+	b32 mipmaps;
 };
 
 struct Texture {
@@ -173,6 +190,32 @@ struct Texture {
 	GFX_View view;
 	b32 is_ready;
 	ImTextureID imgui_id;
+	u32 width;
+	u32 height;
+	u32 mip_count;
+	u32 count;
+	GFX_Format format;
+	u32 descriptor_idx;
+};
+
+struct TexUpload {
+	GFX_Image image;
+	GFX_View view;
+	u64 ticket;
+};
+
+struct GFX_UploadOp {
+	u64 dst;
+	Texture texture;
+	GFX_Image img;
+	u32 mip_count;
+	u32 img_count;
+	GFX_Format format;
+	u32 width;
+	u32 height;
+	Slice<Bytes> src;
+	u64 stage_off;
+	u64 size;
 };
 
 struct MeshDesc {
@@ -181,7 +224,6 @@ struct MeshDesc {
 	Slice<u32> indices;
 	Rng3 aabb;
 	f32 bounds_rad;
-	b32 dummy;
 };
 
 struct MaterialProps {
@@ -234,54 +276,7 @@ struct DrawBatch {
 
 struct ShaderModuleWithPipelines {
 	GFX_Shader shd;
-	Array<GFX_Pipeline, 4> pipelines;
-};
-
-// typedef u32 AttachUsage;
-// enum {
-// 	AttachUsage_Color = 1<<0,
-// 	AttachUsage_Depth = 1<<1,
-// 	AttachUsage_Resolve = 1<<2,
-// 	AttachUsage_Sampled = 1<<3,
-// };
-
-// struct AttachmentDesc {
-// 	GFX_Format fmt;
-// 	u32 samples;
-// 	// AttachUsage usage;
-// };
-
-struct Attachment {
-	GFX_Image image;
-	GFX_View view;
-	GFX_View sampled;
-};
-
-struct RenderTargetDesc {
-	V2u size;
-	b32 color;
-	b32 coolor_sample;
-	b32 depth;
-	b32 depth_sample;
-	u32 samples;
-};
-
-struct RenderTarget {
-	RenderTargetDesc desc;
-	Attachment color;
-	Attachment resolve;
-	Attachment depth;
-};
-
-struct RenderPassDesc {
-	RenderTarget* target;
-	GFX_LoadOp color_load;
-	GFX_StoreOp color_store;
-	V4 color_clear;
-	GFX_LoadOp depth_load;
-	GFX_StoreOp depth_store;
-	f32 depth_clear;
-	b32 only_depth;
+	Array<u32, 4> pipelines;
 };
 
 enum PendingType {
@@ -304,7 +299,7 @@ struct Pending {
 	MeshId mesh_id;
 	TextureId texture_id;
 	Texture texture;
-	GFX_Mesh mesh;
+	Mesh mesh;
 };
 
 // struct TryStage {
@@ -467,6 +462,7 @@ enum WatchOp {
 	WatchOp_NotifyHotreload = 1,
 	WatchOp_RecompileShader,
 	WatchOp_ReloadShader,
+	WatchOp_ReloadUberShader,
 };
 
 struct WatchFile {
@@ -599,9 +595,17 @@ struct Model {
 	Slice<MaterialId> materials;
 };
 
-struct Shader {
+struct Shader2 {
 	u32 pip;
 	ShaderType type;
+};
+
+struct RenderTarget2 {
+	GFX_Image img;
+	GFX_View view;
+	u32 width;
+	u32 height;
+	GFX_Sync sync;
 };
 
 struct GlobalState {
@@ -675,14 +679,17 @@ struct GlobalState {
 	i32 add_lights_count;
 	f32 ambient;
 	
-	Shader shader;
-	Shader color_shader;
+	Shader2 shader;
+	Shader2 color_shader;
 	LightId light;
 
 	f32 scale;
 	f32 old_scale;
 	
+	VkCommandBuffer transition_cmd;
 	Map<ShaderModuleWithPipelines, GFX_MAX_SHADERS> shader_to_module;
+	Array<Pipeline, GFX_MAX_PIPELINES> pipelines;
+
 	Array<Material, MAX_MATERIALS> materials;
 	Array<GFX_PipelineState, 8> pip_states;
 	Array<VArray<DrawCall>, 8> draws;
@@ -694,24 +701,38 @@ struct GlobalState {
 	Animation anim;
 	Model model;
 
-	Array<GFX_Mesh, MAX_MESHES> meshes;
+	Array<Mesh, MAX_MESHES> meshes;
 	Array<Texture, MAX_TEXTURES> textures;
 	Array<Font, MAX_FONTS> fonts;
+	u32 texture_count;
+	u32 cubemap_count;
 
-	GFX_Pipeline z_pass_pip;
-	GFX_Pipeline uber_pip;
-	GFX_Pipeline ui_rect_pip;
-	GFX_Pipeline cur_pip;
-	GFX_Pipeline prev_pip;
+	////////////////////////////////////////////////////////////////////////
+	// Render
+	GFX_Cmd render_cmds[GFX_FRAMES_IN_FLIGHT];
+	GFX_Cmd upload_cmds[GFX_FRAMES_IN_FLIGHT];
+
+	u32 z_pass_pip;
+	u32 uber_pip;
+	u32 ui_rect_pip;
+	u32 cur_pip;
+	u32 prev_pip;
 	GFX_PipelineState prev_pip_state;
 	GFX_Sampler sampler;
 
-	RenderTarget world_rt;
+	RenderTarget2 color_target;
+	RenderTarget2 resolve_target;
+	RenderTarget2 depth_target;
+	GFX_Sync swapchain_sync;
 
 	Array<Vertex, MAX_DEBUG_LINES> draw_lines;
 	Array<V3, KB> persistent_lines;
 	Array<UI_Rect, MAX_DEBUG_LINES> draw_rects;
+	
+	TextureId cur_cubemap;
 
+	///////////////////////////////////
+	// Pending
 	// QueueSPSC<FinishedGpuTask, 256> finished_gpu_queue;
 	Array<Pending, 256> pending;
 	Mutex pending_mutex;
@@ -721,8 +742,25 @@ struct GlobalState {
 	QueueSPSC<WaitingFont, 32> waiting_fonts;
 	Mutex font_mutex;
 
-	TextureId cur_cubemap;
+	///////////////////////////////////
+	// Staging
+	u64 stage_buffer;
+	RingBuffer stage_ring;
+	GFX_Semaphore stage_semaphore;
+	u64 stage_next_value;
+	Mutex stage_mutex;
+	Queue<GFX_UploadOp, 256> stage_ops;
+	Futex stage_epoch;
+	struct StageBatch {
+		VkCommandBuffer cmd;
+		u64 val;
+		u64 ring_end;
+	};
+	Queue<StageBatch, GFX_FRAMES_IN_FLIGHT> inflight;
 
+	///////////////////////////////////
+	// Buffers
+	Mutex gpu_buf_mutex;
 	R_Buffer gpu_vertices;
 	R_Buffer gpu_indices;
 
@@ -739,30 +777,17 @@ struct GlobalState {
 forward_var GlobalState* st;
 
 u64 r_push_buffer(R_Buffer& buf, u64 size);
+void r_stage_wait(u64 ticket);
 
-Attachment make_attachment(V2u size, GFX_Format fmt, u32 samples, b32 sampled);
-void destroy_attachment(Attachment& attachment);
-RenderTarget make_render_target(RenderTargetDesc desc);
-void destroy_render_target(RenderTarget rt);
-void resize_render_target(RenderTarget& rt);
-void begin_render_pass(RenderPassDesc p);
-
-TextureDesc load_texture(String name);
-TextureDesc load_cubemap(String dir);
-MeshDesc load_mesh(Allocator arena, String name);
-TextureId make_texture(TextureDesc desc);
+void load_texture(TextureDesc* desc);
+void load_mesh(Allocator arena, MeshDesc* desc);
 TextureId make_texture_idle(TextureDesc desc);
-MeshId make_mesh(MeshDesc desc);
-MeshId try_make_mesh(MeshDesc desc);
 MaterialId make_material(Material mat);
-GFX_Pipeline make_pipeline(String name, GFX_PipelineDesc desc);
+u32 make_pipeline(String name, GFX_PipelineDesc desc);
 FontId make_font(FontDesc desc);
 FontId make_font_idle(FontDesc desc);
 
-u32 texture_descriptor_idx(TextureId id);
 void set_cubemap(TextureId cubemap);
-
-void update_mesh(MeshId mesh, MeshDesc desc);
 
 void reload_shader(String name);
 void shaders_compile(Allocator arena);
@@ -772,17 +797,18 @@ void apply_pip_state_raw(GFX_PipelineState s);
 void apply_pip_state(GFX_PipelineState s);
 
 void r_init();
-void drawcall_set_mesh(GpuDrawCall& draw, GFX_Mesh mesh);
+void drawcall_set_mesh(GpuDrawCall& draw, Mesh mesh);
 void r_end();
 
+void draw_mesh(Mesh mesh);
 void draw_mesh(MeshId mesh, MaterialId mat, V3 pos, u32 flags = 0);
 void draw_mesh(MeshEnum mesh, MaterialEnum mat, V3 pos, u32 flags = 0);
-void draw_mesh(MeshId mesh, Shader shader, u32 col, V3 pos);
-void draw_mesh(MeshEnum mesh, Shader shader, u32 col, V3 pos);
+void draw_mesh(MeshId mesh, Shader2 shader, u32 col, V3 pos);
+void draw_mesh(MeshEnum mesh, Shader2 shader, u32 col, V3 pos);
 void draw_mesh_trs(MeshId mesh, MaterialId mat, V3 pos, V4 rot, V3 scale, u32 flags = 0);
 void draw_mesh_trs(MeshEnum mesh, MaterialEnum mat, V3 pos, V4 rot, V3 scale);
-void draw_mesh_trs(MeshId mesh, Shader shader, u32 col, V3 pos, V4 rot, V3 scale, u32 flags = 0);
-void draw_mesh_trs(MeshEnum mesh, Shader shader, u32 col, V3 pos, V4 rot, V3 scale);
+void draw_mesh_trs(MeshId mesh, Shader2 shader, u32 col, V3 pos, V4 rot, V3 scale, u32 flags = 0);
+void draw_mesh_trs(MeshEnum mesh, Shader2 shader, u32 col, V3 pos, V4 rot, V3 scale);
 void draw_thing(ThingId id);
 
 void draw_line(V3 a, V3 b, u32 col);
