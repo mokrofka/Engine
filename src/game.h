@@ -15,10 +15,10 @@
 // separate load/make cube/texture
 // remove allocator hierarchy
 // write custom blender exporter
-// make game full control of vulkan
 // why I use swapchain format?
 // separate declaring and updating descriptors
 // use enums as index
+// unity build(many entry points) for shaders!
 
 #define UnscopedEnum
 #include "shader_header.h"
@@ -51,6 +51,15 @@ namespace im = ImGui;
 #define ImPushID(id) 												DeferLoop(im::PushID(id), im::PopID())
 #define ImPushFont(font, size) 		DeferLoop(im::PushFont(font, size), im::PopFont())
 #define ImPushClipRect(rect)   		DeferLoop(im::PushClipRect(rect.min, rect.max, true), im::PopClipRect())
+
+#if BUILD_DEV
+ #define GfxProfBeginBlock(cmd, str) r_prof_begin_block(cmd, str)
+ #define GfxProfEndBlock() r_prof_end_block()
+	#define GfxProfScope(cmd, str) DeferLoop(r_prof_begin_block(cmd, str), r_prof_end_block(cmd))
+#else
+	#define GfxProfBeginBlock(name)
+	#define GfxProfEndBlock()
+#endif
 
 #define MAX_THINGS 				(1*KB)
 #define MAX_UI_RECTS 		(1*KB)
@@ -204,7 +213,7 @@ struct TexUpload {
 	u64 ticket;
 };
 
-struct GFX_UploadOp {
+struct R_UploadOp {
 	u64 dst;
 	Texture texture;
 	GFX_Image img;
@@ -216,6 +225,12 @@ struct GFX_UploadOp {
 	Slice<Bytes> src;
 	u64 stage_off;
 	u64 size;
+};
+
+struct R_ProfEvent {
+	String name;
+	u32 depth : 8;
+	u32 col : 24;
 };
 
 struct MeshDesc {
@@ -686,7 +701,7 @@ struct GlobalState {
 	f32 scale;
 	f32 old_scale;
 	
-	VkCommandBuffer transition_cmd;
+	GFX_Cmd transition_cmd;
 	Map<ShaderModuleWithPipelines, GFX_MAX_SHADERS> shader_to_module;
 	Array<Pipeline, GFX_MAX_PIPELINES> pipelines;
 
@@ -709,6 +724,14 @@ struct GlobalState {
 
 	////////////////////////////////////////////////////////////////////////
 	// Render
+	V2u old_size;
+	u32 cur_image;
+	u32 cur_frame;
+
+	GFX_Semaphore image_available_semaphores[GFX_MAX_IMAGES_IN_FLIGHT];
+	GFX_Semaphore render_complete_semaphores[GFX_MAX_IMAGES_IN_FLIGHT];
+	GFX_Fence in_flight_fences[GFX_FRAMES_IN_FLIGHT];
+
 	GFX_Cmd render_cmds[GFX_FRAMES_IN_FLIGHT];
 	GFX_Cmd upload_cmds[GFX_FRAMES_IN_FLIGHT];
 
@@ -730,6 +753,16 @@ struct GlobalState {
 	Array<UI_Rect, MAX_DEBUG_LINES> draw_rects;
 	
 	TextureId cur_cubemap;
+	
+	///////////////////////////////////
+	// Profiler
+	GFX_Query query_pools[GFX_FRAMES_IN_FLIGHT];
+	GFX_Query stats_query_pools[GFX_FRAMES_IN_FLIGHT];
+	u32 stack_depth;
+	u32 stack_idx[32];
+	u32 inflight_query_count[GFX_FRAMES_IN_FLIGHT];
+	Array<R_ProfEvent, 32> inflight_events[GFX_FRAMES_IN_FLIGHT];
+	GFX_Callibration inflight_cal[GFX_FRAMES_IN_FLIGHT];
 
 	///////////////////////////////////
 	// Pending
@@ -749,14 +782,14 @@ struct GlobalState {
 	GFX_Semaphore stage_semaphore;
 	u64 stage_next_value;
 	Mutex stage_mutex;
-	Queue<GFX_UploadOp, 256> stage_ops;
+	Queue<R_UploadOp, 256> stage_ops;
 	Futex stage_epoch;
 	struct StageBatch {
-		VkCommandBuffer cmd;
+		GFX_Cmd cmd;
 		u64 val;
 		u64 ring_end;
 	};
-	Queue<StageBatch, GFX_FRAMES_IN_FLIGHT> inflight;
+	Queue<StageBatch, GFX_FRAMES_IN_FLIGHT> in_flight;
 
 	///////////////////////////////////
 	// Buffers
@@ -764,18 +797,18 @@ struct GlobalState {
 	R_Buffer gpu_vertices;
 	R_Buffer gpu_indices;
 
-	u64 cpu_vertices; // Vertex
-	u64 cpu_state; // GpuState
-	u64 cpu_materials; // GpuMaterial
-	u64 cpu_drawcalls; // GpuDrawCall
-	// u64 gpu_software_render; // u32
-	u64 cpu_ui_rects; // GpuUI_Rect
-	u64 cpu_skin_matrices; // M4x4
-	u64 cpu_lights; // GpuLight
+	Vertex* cpu_vertices;
+	GpuState* cpu_state;
+	GpuMaterial* cpu_materials;
+	GpuDrawCall* cpu_drawcalls;
+	GpuUI_Rect* cpu_ui_rects;
+	M4x4* cpu_skin_matrices;
+	GpuLight* cpu_lights;
 };
 
 forward_var GlobalState* st;
 
+GFX_Cmd r_cur_cmd();
 u64 r_push_buffer(R_Buffer& buf, u64 size);
 void r_stage_wait(u64 ticket);
 

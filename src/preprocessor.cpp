@@ -10,7 +10,7 @@ i32 main(i32 count, char** args) {
 		map_set(saved, hash(meta_type_str[i]), {});
 	}
 	String files[] = {
-		"com.h",
+		"game.h",
 		"types.h",
 	};
 	Array<String, ArrayCount(files)> buffers = {};

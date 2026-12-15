@@ -9,6 +9,7 @@ typedef VkSampler GFX_Sampler;
 typedef VkCommandBuffer GFX_Cmd;
 typedef VkSemaphore GFX_Semaphore;
 typedef VkFence GFX_Fence;
+typedef VkQueryPool GFX_Query;
 
 struct GFX_Image { VkImage h; VkDeviceMemory mem; };
 
@@ -261,28 +262,18 @@ enum GFX_BindType {
 	GFX_BindType_Sampler,
 };
 
-struct GFX_DescriptorDesc {
-	GFX_BindType type;
-	u32 binding;
-	u32 count;
-};
-
-struct GFX_BufferDesc {
-	u32 binding;
-	u64 size;
-	b32 gpu;
-	u64* out_buf;
-	b32 no_double;
-};
-
-struct GFX_DrawCtx {
-	u32 idx;
-};
+struct GFX_DrawCtx { u32 idx; };
 
 struct GFX_DoubleBuffer {
 	void** p;
 	u64 size;
 };
+
+enum GFX_QueryType {
+	GFX_QueryType_Timestamp,
+	GFX_QueryType_Stats,
+};
+struct GFX_Callibration { u64 tsc, gpu; };
 
 ////////////////////////////////////////////////////////////////////////
 // @Vulkan
@@ -327,10 +318,16 @@ struct GFX_SemaphoreSubmit {
 	VkSemaphore semaphore;
 	u64 value;
 };
+
 struct GFX_Submit {
 	Slice<GFX_SemaphoreSubmit> wait;
 	Slice<GFX_Cmd> cmds;
 	Slice<GFX_SemaphoreSubmit> signal;
+};
+
+struct GFX_PipelineStats {
+	u64 vert_invocations;
+	u64 frag_invocations;
 };
 
 struct VK_Device {
@@ -379,29 +376,16 @@ VkImageAspectFlagBits vk_aspect(GFX_Format fmt);
 b32 vk_sync_needed(GFX_Sync prev, GFX_Sync next);
 VkImageMemoryBarrier2 vk_sync_make_image_barrier(VkImage image, VkImageSubresourceRange range, GFX_Sync prev, GFX_Sync next);
 
-VkCommandBuffer vk_cur_cmd();
 u32 vk_find_memory_idx(u32 type_filter, u32 property_flags);
 
 void vk_loader_load_core();
 void vk_loader_load_instance();
 void vk_loader_load_device();
-void vk_instance_init();
-void vk_device_init();
-void vk_recreate_swapchain();
+void vk_init_instance();
+void vk_init_device();
 
 ////////////////////////////////////////////////////////////////////////
 // @Gfx
-struct GFX_PipelineStats {
-	u64 vert_invocations;
-	u64 frag_invocations;
-};
-
-struct GFX_ProfEvent {
-	String name;
-	u32 depth : 8;
-	u32 col : 24;
-};
-
 struct GFX_State {
 	Arena arena;
 	VkAllocationCallbacks allocator_;
@@ -412,24 +396,8 @@ struct GFX_State {
 	VK_Device device;
 	VK_Swapchain swapchain;
 
-	VkQueryPool query_pools[GFX_FRAMES_IN_FLIGHT];
-	VkQueryPool stats_query_pools[GFX_FRAMES_IN_FLIGHT];
-	u32 stack_depth;
-	u32 stack_idx[32];
-	u32 inflight_query_count[GFX_FRAMES_IN_FLIGHT];
-	Array<GFX_ProfEvent, 32> inflight_events[GFX_FRAMES_IN_FLIGHT];
 	f32 ns_per_tick;
-	struct {
-		u64 gpu_cal;
-		u64 tsc_cal;
-	} inflight_cal[GFX_FRAMES_IN_FLIGHT];
-
-	VkSemaphore image_available_semaphores[GFX_MAX_IMAGES_IN_FLIGHT];
-	VkSemaphore render_complete_semaphores[GFX_MAX_IMAGES_IN_FLIGHT];
-	VkSemaphore compute_complete_semaphores[GFX_MAX_IMAGES_IN_FLIGHT];
-	VkFence in_flight_fences[GFX_FRAMES_IN_FLIGHT];
-
-	VkCommandBuffer render_cmds[GFX_FRAMES_IN_FLIGHT];
+	u32 images_in_flight;
 
 	VkDescriptorPool descriptor_pool;
 	VkDescriptorSetLayout descriptor_set_layout;
@@ -456,12 +424,6 @@ struct GFX_State {
 	u64 gpu_cap;
 	// u64 gpu_buf_address;
 	// u64 cpu_buf_address;
-
-	V2u size;
-	b32 swapchain_resized;
-	u32 images_in_flight;
-	u32 cur_image;
-	u32 cur_frame;
 
 	///////////////////////////////////
 	// Vulkan loader
@@ -503,7 +465,7 @@ struct GFX_State {
 		X(CreateQueryPool) \
 		X(GetQueryPoolResults) \
 		X(CmdResetQueryPool) \
-		X(CmdWriteTimestamp) \
+		X(CmdWriteTimestamp2) \
 		X(CmdBeginQuery) \
 		X(CmdEndQuery) \
 		X(GetCalibratedTimestampsKHR) \
@@ -619,19 +581,20 @@ GFX_View gfx_make_view(GFX_ViewDesc desc);
 GFX_Sampler gfx_make_sampler(GFX_SamplerDesc desc);
 u64 gfx_make_buffer(u64 size, b32 gpu, u64 align = 16);
 GFX_Cmd gfx_make_cmd();
-GFX_Semaphore gfx_make_semaphore(u64 initial_counter);
+GFX_Semaphore gfx_make_semaphore(u64 initial_counter, b32 binary = false);
 GFX_Fence gfx_make_fence();
+GFX_Query gfx_make_query(GFX_QueryType type, u32 count);
 
 void gfx_destroy_image(GFX_Image img);
 void gfx_destroy_view(GFX_View view);
 void gfx_destroy_pipeline(GFX_Pipeline pip);
 
-void gfx_make_bind(GFX_DescriptorDesc desc);
+void gfx_make_bind(GFX_BindType type, u32 binding, u32 count);
 void gfx_bind_buffer(u64 buf, u64 size, u32 binding);
-void gfx_make_binding_buffers(Slice<GFX_BufferDesc> descs);
 void gfx_flush_descriptors();
 void gfx_bind_view(GFX_View view, u32 binding, u32 idx);
 void gfx_bind_sampler(GFX_Sampler sampler, u32 binding, u32 idx);
+void gfx_cmd_bind_descriptor_set(GFX_Cmd cmd);
 
 void gfx_begin_cmd(VkCommandBuffer cmd);
 void gfx_end_cmd(VkCommandBuffer cmd);
@@ -659,13 +622,15 @@ void gfx_cmd_draw_indirect(GFX_Cmd cmd, Rng1u range, u64 buf, u32 offset, u32 st
 
 void gfx_cmd_copy_buffer(GFX_Cmd cmd, u64 dst, u64 src, u64 size);
 void gfx_cmd_copy_buffer_to_image(GFX_Cmd cmd, GFX_Image img, u32 width, u32 height, u32 count, u64 src);
+void gfx_cmd_blit(GFX_Cmd cmd, GFX_Image src, GFX_Image dst, Rng2u src_range, Rng2u dst_range, u32 src_mip, u32 dst_mip);
 
 struct GFX_Barriers {
 	Array<VkImageMemoryBarrier2, 16> images;
 	Array<VkBufferMemoryBarrier2, 16> buffers;
 };
-void gfx_barrier_image(GFX_Barriers& b, GFX_Image img, GFX_Format format, u32 mip_count, GFX_Sync* from, GFX_Sync to, u32 count = 1);
-void gfx_cmd_flush_barriers(VkCommandBuffer cmd, GFX_Barriers& b);
+void gfx_image_barrier(GFX_Barriers& b, GFX_Image img, GFX_Sync* from, GFX_Sync to, u32 base = 0, u32 count = 1, u32 base_mip = 0, u32 mip_count = 1, GFX_Format format = {});
+void gfx_cmd_image_barrier_now(GFX_Cmd cmd, GFX_Image img, GFX_Sync* from, GFX_Sync to, u32 base = 0, u32 count = 1, u32 base_mip = 0, u32 mip_count = 1, GFX_Format format = {});
+void gfx_cmd_flush_barriers(GFX_Cmd cmd, GFX_Barriers& b);
 void gfx_cmd_barrier_everything(GFX_Cmd cmd);
 
 void gfx_submit(GFX_Submit submit, VkFence fence = 0);
@@ -689,8 +654,8 @@ struct GFX_Pass2 {
 	GFX_ColorAtt color;
 	GFX_DepthAtt depth;
 };
-void gfx_cmd_begin_pass(VkCommandBuffer cmd, GFX_Pass2 pass);
-void gfx_cmd_end_pass(VkCommandBuffer cmd);
+void gfx_cmd_begin_pass(GFX_Cmd cmd, GFX_Pass2 pass);
+void gfx_cmd_end_pass(GFX_Cmd cmd);
 
 u64 gfx_semaphore_counter(GFX_Semaphore sem);
 void gfx_wait_semaphore(GFX_Semaphore sem, u64 ticket);
@@ -699,20 +664,16 @@ void gfx_wait_fence(GFX_Fence fence);
 
 void gfx_idle();
 
-void gfx_prof_begin_block(GFX_Cmd cmd, String name);
-void gfx_prof_end_block(GFX_Cmd cmd);
-void gfx_prof_update(GFX_Cmd cmd);
+GFX_Callibration gfx_callibrate();
+void gfx_cmd_write_timestamp(GFX_Cmd cmd, GFX_Query query, u32 idx);
+void gfx_cmd_begin_query(GFX_Cmd cmd, GFX_Query query, u32 idx);
+void gfx_cmd_end_query(GFX_Cmd cmd, GFX_Query query, u32 idx);
+void gfx_query(GFX_Query query, Rng1u range, void* out_buf, GFX_QueryType type);
+void gfx_cmd_reset_query(GFX_Cmd cmd, GFX_Query query, Rng1u range);
+
+void gfx_recreate_swapchain();
+u32 gfx_acquire_next_image(GFX_Semaphore semaphore);
+void gfx_present(GFX_Semaphore wait_semaphore, u32 image_idx);
 
 void gfx_init();
-void gfx_begin();
-void gfx_end();
-
-#if BUILD_DEV
- #define GfxProfBeginBlock(cmd, str) gfx_prof_begin_block(cmd, str)
- #define GfxProfEndBlock() gfx_prof_end_block()
-	#define GfxProfScope(cmd, str) DeferLoop(gfx_prof_begin_block(cmd, str), gfx_prof_end_block(cmd))
-#else
-	#define GfxProfBeginBlock(name)
-	#define GfxProfEndBlock()
-#endif
 

@@ -1,5 +1,5 @@
 #if !BUILD_HOTRELOAD
-#include "com.cpp"
+#include "game.cpp"
 #endif
 #include "base/base.cpp"
 

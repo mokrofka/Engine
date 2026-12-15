@@ -50,7 +50,7 @@ endif()
 if(HOTRELOAD)
 	add_link_options("-rdynamic")
 	add_compile_definitions(BUILD_HOTRELOAD=1 BUILD_X11=1)
-	add_library(game SHARED src/com.cpp)
+	add_library(game SHARED src/game.cpp)
 endif()
 add_executable(exe src/main.cpp vendor/vendor_impl.cpp)
 
