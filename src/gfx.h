@@ -169,38 +169,11 @@ enum GFX_ImageType {
 	GFX_ImageType_Cube,
 };
 
-enum GFX_ImageLayout {
-	GFX_ImageLayout_None,
-	GFX_ImageLayout_ColorAttachment,
-	GFX_ImageLayout_DepthAttachment,
-};
-
-struct GFX_ImageDesc {
-	GFX_ImageType type;
-	u32 width;
-	u32 height;
-	u32 count;
-	b32 mipmaps;
-	GFX_Format format;
-	u32 samples;
-};
-
 enum GFX_ViewType {
 	GFX_ViewType_None,
 	GFX_ViewType_2D,
 	GFX_ViewType_3D,
 	GFX_ViewType_Cube,
-};
-
-struct GFX_ViewDesc {
-	u32 base_mip;
-	u32 mip_count;
-	u32 base;
-	u32 count;
-	b32 stencil;
-	GFX_Image img;
-	GFX_Format format;
-	GFX_ViewType type;
 };
 
 struct GFX_SamplerDesc {
@@ -223,6 +196,8 @@ struct GFX_PipelineDesc {
 	GFX_Format depth;
 	b32 only_vert;
 	b32 only_depth;
+	String vs_main;
+	String fs_main;
 };
 
 struct GFX_DepthState {
@@ -576,8 +551,8 @@ u32 gfx_format_bytesize(GFX_Format fmt);
 
 GFX_Shader gfx_make_shader(Bytes shd);
 GFX_Pipeline gfx_make_pipeline(GFX_PipelineDesc desc);
-GFX_Image gfx_make_image(GFX_ImageDesc desc);
-GFX_View gfx_make_view(GFX_ViewDesc desc);
+GFX_Image gfx_make_image(GFX_ImageType type, u32 width, u32 height, u32 count = 1, GFX_Format format = GFX_Format_RGBA8, u32 samplers = 1, u32 mip_count = 1);
+GFX_View gfx_make_view(GFX_ViewType type, GFX_Image img, GFX_Format format = GFX_Format_RGBA8, u32 base = 0, u32 count = 1, u32 base_mip = 0, u32 mip_count = 1, b32 stencil = false);
 GFX_Sampler gfx_make_sampler(GFX_SamplerDesc desc);
 u64 gfx_make_buffer(u64 size, b32 gpu, u64 align = 16);
 GFX_Cmd gfx_make_cmd();

@@ -489,18 +489,22 @@ GFX_Pipeline gfx_make_pipeline(GFX_PipelineDesc desc) {
 	VkShaderModule module = desc.shader;
 	u32 stages_count = 0;
 	VkPipelineShaderStageCreateInfo stages[2] = {};
+	if(!desc.vs_main.size) desc.vs_main = "vs_main";
+	u8* vs_main = alloca_str_copy(desc.vs_main);
 	stages[stages_count++] = {
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
 		.stage = VK_SHADER_STAGE_VERTEX_BIT,
 		.module = module,
-		.pName = "vs_main",
+		.pName = (char*)vs_main,
 	};
 	if(!desc.only_vert) {
+		if(!desc.fs_main.size) desc.fs_main = "fs_main";
+		u8* fs_main = alloca_str_copy(desc.fs_main);
 		stages[stages_count++] = {
 			.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
 			.stage = VK_SHADER_STAGE_FRAGMENT_BIT,
 			.module = module,
-			.pName = "fs_main",
+			.pName = (char*)fs_main,
 		};
 	}
 
@@ -894,35 +898,28 @@ GFX_Shader gfx_make_shader(Bytes code) {
 	return res;
 }
 
-GFX_Image gfx_make_image(GFX_ImageDesc desc) {
+GFX_Image gfx_make_image(GFX_ImageType type, u32 width, u32 height, u32 count, GFX_Format format, u32 samplers, u32 mip_count) {
 	var& g = st->gfx;
-	DefSet(desc.type, GFX_ImageType_2D);
-	DefSet(desc.count, desc.type == GFX_ImageType_Cube ? 6 : 1);
-	DefSet(desc.format, GFX_Format_RGBA8);
-	DefSet(desc.samples, 1);
-	u32 mip_count = 1;
-	if(desc.mipmaps) {
-		mip_count = Floor(Log2(Max(desc.width, desc.height))) + 1;
-	}
+	Assert(type);
 	VkImageCreateInfo image_info = {
 		.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-		.flags = vk_image_create_flags(desc.type),
-		.imageType = vk_image_type(desc.type),
-		.format = vk_format(desc.format),
-		.extent = {desc.width, desc.height},
+		.flags = vk_image_create_flags(type),
+		.imageType = vk_image_type(type),
+		.format = vk_format(format),
+		.extent = {width, height},
 		.mipLevels = mip_count,
-		.samples = VkSampleCountFlagBits(desc.samples),
+		.samples = VkSampleCountFlagBits(samplers),
 		.tiling = VK_IMAGE_TILING_OPTIMAL,
-		.usage = vk_image_usage(desc.format),
+		.usage = vk_image_usage(format),
 		.sharingMode = VK_SHARING_MODE_EXCLUSIVE,
 		.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
 	};
-	if(desc.type == GFX_ImageType_3D) {
-		image_info.extent.depth = desc.count;
+	if(type == GFX_ImageType_3D) {
+		image_info.extent.depth = count;
 		image_info.arrayLayers = 1;
 	} else {
 		image_info.extent.depth = 1;
-		image_info.arrayLayers = desc.count;
+		image_info.arrayLayers = count;
 	}
 	VkImage img;
 	vk_check(g.CreateImage(vkdevice, &image_info, g.allocator, &img));
@@ -939,25 +936,22 @@ GFX_Image gfx_make_image(GFX_ImageDesc desc) {
 	return {img, mem};
 }
 
-GFX_View gfx_make_view(GFX_ViewDesc desc) {
+GFX_View gfx_make_view(GFX_ViewType type, GFX_Image img, GFX_Format format, u32 base, u32 count, u32 base_mip, u32 mip_count, b32 stencil) {
 	var& g = st->gfx;
-	DefSet(desc.count, 1);
-	Assert(desc.mip_count);
-	if(desc.type == GFX_ViewType_Cube) desc.count = 6;
 	u32 aspect = VK_IMAGE_ASPECT_COLOR_BIT;
-	if(desc.format == GFX_Format_DepthStencil) aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
-	if(desc.stencil) aspect = VK_IMAGE_ASPECT_STENCIL_BIT;
+	if(format == GFX_Format_DepthStencil) aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+	if(stencil) aspect = VK_IMAGE_ASPECT_STENCIL_BIT;
 	VkImageViewCreateInfo view_info = {
 		.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-		.image = desc.img.h,
-		.viewType = vk_image_view_type(desc.type),
-		.format = vk_format(desc.format),
+		.image = img.h,
+		.viewType = vk_image_view_type(type),
+		.format = vk_format(format),
 		.subresourceRange = {
 			.aspectMask = aspect,
-			.baseMipLevel = desc.base_mip,
-			.levelCount = desc.mip_count,
-			.baseArrayLayer = desc.base,
-			.layerCount = desc.count,
+			.baseMipLevel = base_mip,
+			.levelCount = mip_count,
+			.baseArrayLayer = base,
+			.layerCount = count,
 		},
 	};
 	GFX_View view;

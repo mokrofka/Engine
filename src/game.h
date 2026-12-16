@@ -18,7 +18,6 @@
 // why I use swapchain format?
 // separate declaring and updating descriptors
 // use enums as index
-// unity build(many entry points) for shaders!
 
 #define UnscopedEnum
 #include "shader_header.h"
@@ -208,7 +207,7 @@ struct Texture {
 };
 
 struct TexUpload {
-	GFX_Image image;
+	GFX_Image img;
 	GFX_View view;
 	u64 ticket;
 };
@@ -287,11 +286,6 @@ struct DrawCall {
 struct DrawBatch {
 	GFX_PipelineState state;
 	VArray<DrawCall> draws;
-};
-
-struct ShaderModuleWithPipelines {
-	GFX_Shader shd;
-	Array<u32, 4> pipelines;
 };
 
 enum PendingType {
@@ -702,7 +696,7 @@ struct GlobalState {
 	f32 old_scale;
 	
 	GFX_Cmd transition_cmd;
-	Map<ShaderModuleWithPipelines, GFX_MAX_SHADERS> shader_to_module;
+	GFX_Shader shd;
 	Array<Pipeline, GFX_MAX_PIPELINES> pipelines;
 
 	Array<Material, MAX_MATERIALS> materials;
@@ -816,7 +810,6 @@ void load_texture(TextureDesc* desc);
 void load_mesh(Allocator arena, MeshDesc* desc);
 TextureId make_texture_idle(TextureDesc desc);
 MaterialId make_material(Material mat);
-u32 make_pipeline(String name, GFX_PipelineDesc desc);
 FontId make_font(FontDesc desc);
 FontId make_font_idle(FontDesc desc);
 

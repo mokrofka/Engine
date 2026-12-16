@@ -131,8 +131,8 @@ typedef __builtin_va_list VaList;
 #define va_end(ap) 									__builtin_va_end(ap)
 #define va_arg(ap, type) 			__builtin_va_arg(ap, type)
 #define va_copy(dest, src)  __builtin_va_copy(dest, src)
-#define alloca_with_align(size, align) __builtin_alloca_with_align(size, (align)*8) // align in bits
-#define alloca(size) __builtin_alloca(size)
+#define alloca_with_align(size, align) (u8*)__builtin_alloca_with_align(size, (align)*8) // align in bits
+#define alloca(size) (u8*)__builtin_alloca(size)
 
 template<typename T> void swap(T& a, T& b) { T temp = a; a = b; b = temp; }
 
@@ -1736,6 +1736,7 @@ void str_copy(String64& dest, String str);
 String str_next_word(String line, u32& pos);
 String str_trim(String string);
 i32 str_index_of_char(String str, u8 c);
+#define alloca_str_copy(s) ({u8* buf = alloca(s.size); mem_copy(buf, s.str, s.size+1); buf[s.size] = 0; buf;})
 
 ////////////////////////////////////////////////////////////////////////
 // String Path Helpers

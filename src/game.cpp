@@ -20,6 +20,7 @@ void r_prof_begin_block(GFX_Cmd cmd, String name) {
 	gfx_cmd_write_timestamp(cmd, g.query_pools[g.cur_frame], idx*2);
 	gfx_cmd_begin_query(cmd, g.stats_query_pools[g.cur_frame], idx);
 }
+
 void r_prof_end_block(GFX_Cmd cmd) {
 	var& g = *st;
 	if(prof_st.paused) return;
@@ -147,14 +148,14 @@ void load_texture(TextureDesc* desc) {
 		Loop(i, ArrayCount(sides)) {
 			Scratch scratch;
 			String name = strf(scratch, "%s/%s/%s%s", st->textures_dir, desc->name, sides[i], S(".png"));
-			Slice buf = os_file_path_read_all(scratch, name);
+			var buf = os_file_path_read_all(scratch, name);
 			u8* res = stbi_load_from_memory(buf.data, buf.count, (i32*)&desc->width, (i32*)&desc->height, (i32*)&channel_count, required_channel_count);
 			Assert(res);
 			desc->cube[i] = res;
 		}
 	} else {
 		String path = strf(scratch, "%s/%s", st->textures_dir, desc->name);
-		Slice buf = os_file_path_read_all(scratch, path);
+		var buf = os_file_path_read_all(scratch, path);
 		u8* res = stbi_load_from_memory(buf.data, buf.count, (i32*)&desc->width, (i32*)&desc->height, (i32*)&channel_count, required_channel_count);
 		Assert(res);
 		desc->data = res;
@@ -181,21 +182,17 @@ void load_mesh(Allocator arena, MeshDesc* desc) {
 Texture dummy_texture(b32 is_cube) { return is_cube ? st->textures[st->textures_ids[Texture_DummyCubeMap].idx] : st->textures[st->textures_ids[Texture_Dummy].idx]; }
 Mesh dummy_mesh() { return st->meshes[Mesh_Dummy]; }
 
-TexUpload texture_upload(TextureDesc desc) {
+TexUpload upload_texture(TextureDesc desc) {
 	Scratch scratch;
 	u32 count = desc.is_cube ? 6 : 1;
 	u32 mip_count = desc.mipmaps ? bit_width(Max(desc.width, desc.height)) : 1;
 	u64 face_size = desc.width * desc.height * gfx_format_bytesize(desc.format);
 	var data = alloca_slice(Bytes, count);
 	Loop(i, count) data[i] = {desc.cube[i], face_size};
-	GFX_Image image = gfx_make_image({
-		.type = desc.is_cube ? GFX_ImageType_Cube : GFX_ImageType_2D,
-		.width = desc.width, .height = desc.height,
-		.format = desc.format, .mipmaps = desc.mipmaps,
-	});
-	GFX_View view = gfx_make_view({.img = image, .format = desc.format, .type = desc.is_cube ? GFX_ViewType_Cube : GFX_ViewType_2D, .mip_count = mip_count});
-	R_UploadOp ops[] = {{.img = image, .src = data, .img_count = count, .mip_count = mip_count, .format = desc.format, .width = desc.width, .height = desc.height}};
-	return {image, view, r_upload(slice(ops))};
+	GFX_Image img = gfx_make_image(desc.is_cube ? GFX_ImageType_Cube : GFX_ImageType_2D, desc.width, desc.height, count, desc.format, 1, mip_count);
+	GFX_View view = gfx_make_view(desc.is_cube ? GFX_ViewType_Cube : GFX_ViewType_2D, img, desc.format, 0, count, 0, mip_count);
+	R_UploadOp ops[] = {{.img = img, .src = data, .img_count = count, .mip_count = mip_count, .format = desc.format, .width = desc.width, .height = desc.height}};
+	return {img, view, r_upload(slice(ops))};
 }
 
 TextureId make_texture_blocking(TextureDesc desc) {
@@ -204,11 +201,11 @@ TextureId make_texture_blocking(TextureDesc desc) {
 	load_texture(&desc);
 	u32 count = desc.is_cube ? 6 : 1;
 	u32 mip_count = desc.mipmaps ? bit_width(Max(desc.width, desc.height)) : 1;
-	TexUpload u = texture_upload(desc);
+	TexUpload u = upload_texture(desc);
 	r_stage_wait(u.ticket);
 	u32 idx = desc.is_cube ? g.texture_count++ : g.cubemap_count++;
 	gfx_bind_view(u.view, desc.is_cube ? Binding_CubeTextures : Binding_Textures, idx);
-	return {array_push(g.textures, Texture{u.image, u.view, .width = desc.width, .height = desc.height, .count = count, .mip_count = mip_count, .format = desc.format, .descriptor_idx = idx})};
+	return {array_push(g.textures, Texture{u.img, u.view, .width = desc.width, .height = desc.height, .count = count, .mip_count = mip_count, .format = desc.format, .descriptor_idx = idx})};
 }
 
 TextureId make_texture_async(TextureDesc desc) {
@@ -218,13 +215,15 @@ TextureId make_texture_async(TextureDesc desc) {
 		var& g = *st;
 		TextureDesc d = desc;
 		load_texture(&d);
-		TexUpload u = texture_upload(d);
-		MutexScope(st->pending_mutex) {
-			u32 idx = desc.is_cube ? g.texture_count++ : g.cubemap_count++;
-			gfx_bind_view(u.view, desc.is_cube ? Binding_CubeTextures : Binding_Textures, idx);
-			array_push(st->pending, {
+		TexUpload u = upload_texture(d);
+		MutexScope(g.pending_mutex) {
+			u32 count = d.is_cube ? 6 : 1;
+			u32 mip_count = d.mipmaps ? bit_width(Max(d.width, d.height)) : 1;
+			u32 idx = d.is_cube ? g.texture_count++ : g.cubemap_count++;
+			gfx_bind_view(u.view, d.is_cube ? Binding_CubeTextures : Binding_Textures, idx);
+			array_push(g.pending, {
 				.type = PendingType_Texture, .ticket = u.ticket,
-				.texture_id = id, .texture = {u.image, u.view, .width = d.width, .height = d.height, .descriptor_idx = idx}
+				.texture_id = id, .texture = Texture{u.img, u.view, .width = d.width, .height = d.height, .count = count, .mip_count = mip_count, .format = d.format, .descriptor_idx = idx}
 			});
 		}
 	});
@@ -313,27 +312,6 @@ MaterialId make_material(Material mat) {
 		mat.base_color = g.textures_ids[Texture_Dummy];
 	}
 	MaterialId res = MaterialId(array_push(g.materials, mat));
-	return res;
-}
-
-u32 make_pipeline(String name, GFX_PipelineDesc desc) {
-	ProfFunc;
-	Scratch scratch;
-	var& g = *st;
-	GFX_Shader shd = {};
-	ShaderModuleWithPipelines* module = map_get_ptr(g.shader_to_module, hash(name));
-	if(!module) {
-		var code = os_file_path_read_all(scratch, strf(scratch, "%s/%s.spv", st->shader_compiled_dir, name));
-		ProfScope2("make shader");
-		shd = gfx_make_shader(code);
-		module = map_set(g.shader_to_module, hash(name), {.shd = shd});
-	} else shd = module->shd;
-	desc.shader = shd;
-	DefSet(desc.depth, GFX_Format_DepthStencil);
-	DefSet(desc.color, st->gfx.swapchain.format);
-	GFX_Pipeline pip = gfx_make_pipeline(desc);
-	u32 res = array_push(g.pipelines, {.pip = pip, .desc = desc});
-	array_push(module->pipelines, res);
 	return res;
 }
 
@@ -428,12 +406,10 @@ void reload_shader(String name) {
 	Scratch scratch;
 	var& g = *st;
 	log_info("reload '%s' shader", name);
-	ShaderModuleWithPipelines* module = map_get_ptr(g.shader_to_module, hash(name)); Assert(module);
 	var code = os_file_path_read_all(scratch, strf(scratch, "%s/%s.spv", st->shader_compiled_dir, name));
-	module->shd = gfx_make_shader(code);
-	Loop(i, module->pipelines.count) {
-		var& pip = g.pipelines[module->pipelines[i]];
-		pip.desc.shader = module->shd;
+	g.shd = gfx_make_shader(code);
+	for(var& pip : g.pipelines) {
+		pip.desc.shader = g.shd;
 		pip.pip = gfx_make_pipeline(pip.desc);
 	}
 }
@@ -730,20 +706,20 @@ void r_init() {
 		u32 height = os_win_height();
 		var format = g.gfx.swapchain.format;
 		g.color_target = {
-			.img = gfx_make_image({.format = format, .width = width, .height = height, .samples = GFX_DEFAULT_SAMPLE_COUNT}),
+			.img = gfx_make_image(GFX_ImageType_2D, width, height, 1, g.gfx.swapchain.format, GFX_DEFAULT_SAMPLE_COUNT),
 			.width = width, .height = height,
 		};
-		g.color_target.view = gfx_make_view({.type = GFX_ViewType_2D, .img = g.color_target.img, .format = format, .mip_count = 1});
+		g.color_target.view = gfx_make_view(GFX_ViewType_2D, g.color_target.img, format);
 		g.resolve_target = {
-			.img = gfx_make_image({.format = format, .width = width, .height = height, .samples = 1}),
+			.img = gfx_make_image(GFX_ImageType_2D, width, height, 1, g.gfx.swapchain.format, 1),
 			.width = width, .height = height,
 		};
-		g.resolve_target.view = gfx_make_view({.type = GFX_ViewType_2D, .img = g.resolve_target.img, .format = format, .mip_count = 1});
+		g.resolve_target.view = gfx_make_view(GFX_ViewType_2D, g.resolve_target.img, format);
 		g.depth_target = {
-			.img = gfx_make_image({.format = GFX_Format_DepthStencil, .width = width, .height = height, .samples = GFX_DEFAULT_SAMPLE_COUNT}),
+			.img = gfx_make_image(GFX_ImageType_2D, width, height, 1, GFX_Format_DepthStencil, GFX_DEFAULT_SAMPLE_COUNT),
 			.width = width, .height = height,
 		};
-		g.depth_target.view = gfx_make_view({.type = GFX_ViewType_2D, .img = g.depth_target.img, .format = GFX_Format_DepthStencil, .mip_count = 1});
+		g.depth_target.view = gfx_make_view(GFX_ViewType_2D, g.depth_target.img, GFX_Format_DepthStencil);
 
 		g.transition_cmd = gfx_make_cmd();
 		Loop(i, GFX_FRAMES_IN_FLIGHT) g.upload_cmds[i] = gfx_make_cmd();
@@ -784,9 +760,17 @@ void r_init() {
 		shaders_compile_join();
 	}
 	ProfScope("load shaders") {
-		g.uber_pip = make_pipeline("uber", {});
-		g.z_pass_pip = make_pipeline("uber", {.only_vert = true, .only_depth = true});
-		g.ui_rect_pip = make_pipeline("ui_rect", {});
+		g.shd = gfx_make_shader(os_file_path_read_all(scratch, strf(scratch, "%s/%s.spv", st->shader_compiled_dir, S("uber"))));
+		var make_pipeline = [](GFX_PipelineDesc desc) {
+			var& g = *st;
+			DefSet(desc.color, g.gfx.swapchain.format);
+			DefSet(desc.depth, GFX_Format_DepthStencil);
+			GFX_Pipeline pip = gfx_make_pipeline(desc);
+			return array_push(g.pipelines, {.pip = pip, .desc = desc});
+		};
+		g.uber_pip = make_pipeline({.shader = g.shd, .vs_main = "vs_uber", .fs_main = "fs_uber"});
+		g.z_pass_pip = make_pipeline({.shader = g.shd, .vs_main = "vs_uber", .only_vert = true, .only_depth = true});
+		g.ui_rect_pip = make_pipeline({.shader = g.shd, .vs_main = "vs_ui", .fs_main = "fs_ui"});
 	}
 	log_info("Renderer initialized");
 }
@@ -881,20 +865,20 @@ void r_end() {
 		u32 height = os_win_height();
 		var format = g.gfx.swapchain.format;
 		g.color_target = {
-			.img = gfx_make_image({.format = format, .width = width, .height = height, .samples = GFX_DEFAULT_SAMPLE_COUNT}),
+			.img = gfx_make_image(GFX_ImageType_2D, width, height, 1, g.gfx.swapchain.format, GFX_DEFAULT_SAMPLE_COUNT),
 			.width = width, .height = height,
 		};
-		g.color_target.view = gfx_make_view({.type = GFX_ViewType_2D, .img = g.color_target.img, .format = format, .mip_count = 1});
+		g.color_target.view = gfx_make_view(GFX_ViewType_2D, g.color_target.img, format);
 		g.resolve_target = {
-			.img = gfx_make_image({.format = format, .width = width, .height = height, .samples = 1}),
+			.img = gfx_make_image(GFX_ImageType_2D, width, height, 1, g.gfx.swapchain.format, 1),
 			.width = width, .height = height,
 		};
-		g.resolve_target.view = gfx_make_view({.type = GFX_ViewType_2D, .img = g.resolve_target.img, .format = format, .mip_count = 1});
+		g.resolve_target.view = gfx_make_view(GFX_ViewType_2D, g.resolve_target.img, format);
 		g.depth_target = {
-			.img = gfx_make_image({.format = GFX_Format_DepthStencil, .width = width, .height = height, .samples = GFX_DEFAULT_SAMPLE_COUNT}),
+			.img = gfx_make_image(GFX_ImageType_2D, width, height, 1, GFX_Format_DepthStencil, GFX_DEFAULT_SAMPLE_COUNT),
 			.width = width, .height = height,
 		};
-		g.depth_target.view = gfx_make_view({.type = GFX_ViewType_2D, .img = g.depth_target.img, .format = GFX_Format_DepthStencil, .mip_count = 1});
+		g.depth_target.view = gfx_make_view(GFX_ViewType_2D, g.depth_target.img, GFX_Format_DepthStencil);
 		gfx_bind_view(g.resolve_target.view, Binding_Textures, 100);
 		
 		GFX_Barriers b = {};
@@ -1066,7 +1050,6 @@ void r_end() {
 				.load = GFX_LoadOp_Load,
 			},
 		};
-		// begin_render_pass({&g.world_rt, .depth_load = GFX_LoadOp_Load});
 		gfx_cmd_begin_pass(cmd, pass); {
 			bind_pipeline(g.uber_pip);
 			Loop(i, pass_story.ranges.count) {
@@ -1166,14 +1149,12 @@ void r_end() {
 				.height = os_win_height(),
 			},
 		};
-		// gfx_begin_pass({});
 		gfx_cmd_begin_pass(cmd, pass); {
 			gfx_cmd_viewport(cmd, rng2_make(V2(), v2(os_win_size())));
 			bind_pipeline(g.uber_pip);
 			apply_pip_state({.sample_count = 1});
 			g.cpu_drawcalls[drawcall_count] = {
 				.type = ShaderType_Screen,
-				// .cur_resolve_idx = GFX_DEFAULT_SAMPLE_COUNT > 1 ?	g.world_rt.resolve.view.idx : g.world_rt.color.view.idx,
 				.cur_resolve_idx = 100,
 			};
 			gfx_cmd_push_constants(cmd, {drawcall_count++});
@@ -1195,13 +1176,10 @@ void r_end() {
 	///////////////////////////////////
 	// Render
 	GFX_SemaphoreSubmit wait[] = {{g.image_available_semaphores[g.cur_frame]}};
-	VkCommandBuffer cmds[] = {r_cur_cmd()};
+	GFX_Cmd cmds[] = {r_cur_cmd()};
 	GFX_SemaphoreSubmit signal[] = {{g.render_complete_semaphores[g.cur_image]}};
 	gfx_submit({.wait = slice(wait), .cmds = slice(cmds), .signal = slice(signal)}, g.in_flight_fences[g.cur_frame]);
 	gfx_present(signal->semaphore, g.cur_image);
-
-	///////////////////////////////////
-	// Present
 	g.cur_frame = (g.cur_frame + 1) % GFX_FRAMES_IN_FLIGHT;
 }
 
