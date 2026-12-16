@@ -175,12 +175,7 @@ FS_Entry V4 fs_uber(VSOutput in) {
 		case Shader_Texture: {
 			// u32 tex = materials[draw.mat].tex;
 			u32 tex = draw.tex;
-			if(tex != 0) {
-				o = sample_texture(tex, in.uv);
-			} else {
-				o = rgba_from_u32(drawcalls[in.id].color);
-				break;
-			}
+			o = sample_texture(tex, in.uv);
 			// Light light = lights[0];
 			// V3 n = normalize(in.norm_ws);
 			// V3 p = in.pos_ws;

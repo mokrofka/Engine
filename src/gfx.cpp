@@ -569,7 +569,6 @@ void vk_init_instance() {
 	array_push(required_extensions, VK1_SURFACE_NAME);
 
 #if BUILD_DEBUG
-	// Validation layer
 	array_push(required_validation_layer_names, "VK_LAYER_KHRONOS_validation");
 	log_debug("Required layers:");
 	Loop(i, required_validation_layer_names.count) {
@@ -587,11 +586,11 @@ void vk_init_instance() {
 		Loop(j, available_layer_count) {
 			if(str_match(required_validation_layer_names[i], available_layers[j].layerName)) {
 				found = true;
-				log_info("Validation layer %s found", String(required_validation_layer_names[i]));
+				log_info("Validation layer %s found", str_cstr(required_validation_layer_names[i]));
 				break;
 			}
 		}
-		AssertMsg(found, "Required validation layer is missing: %s", String(required_validation_layer_names[i]));
+		AssertMsg(found, "Required validation layer is missing: %s", str_cstr(required_validation_layer_names[i]));
 	}
 
 	// Extensions
@@ -607,16 +606,16 @@ void vk_init_instance() {
 		props = push_array(scratch, VkExtensionProperties, extension_count);
 		g.EnumerateInstanceExtensionProperties(nil, &extension_count, props);
 	}
-	Loop(i, required_extensions.count) {
+	for(String extension : required_extensions) {
 		b32 found = false;
 		Loop(j, extension_count) {
-			if(str_match(required_extensions[i], props[j].extensionName)) {
+			if(str_match(extension, props[j].extensionName)) {
 				found = true;
-				log_info("extension %s found", String(required_extensions[i]));
+				log_info("extension %s found", extension);
 				break;
 			}
 		}
-		AssertMsg(found, "Required extension is missing: %s", String(required_extensions[i]));
+		AssertMsg(found, "Required extension is missing: %s", extension);
 	}
 #endif
 
@@ -711,7 +710,7 @@ void vk_init_device() {
 
 			///////////////////////////////////
 			// Gpu log_info
-			log_info("Available device: '%s'", String(device.properties.deviceName));
+			log_info("Available device: '%s'", str_cstr(device.properties.deviceName));
 			switch(device.properties.deviceType) {
 				InvalidDefaultCase;
 				case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: {

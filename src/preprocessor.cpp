@@ -57,7 +57,7 @@ i32 main(i32 count, char** args) {
 							dstr_push(enum_meta_type_string, meta_type);
 						}
 					}
-					dstr_push(string, String("};\n"));
+					dstr_push(string, "};\n");
 				}
 			}
 		}

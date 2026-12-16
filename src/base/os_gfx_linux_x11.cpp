@@ -498,7 +498,7 @@ String os_clipboard_text_get() {
 			if(reply) {
 				u8* data = (u8*)xcb_get_property_value(reply);
 				u32 len = xcb_get_property_value_length(reply);
-				dstr_push(g.clipboard.str_to_read, String(data, len));
+				dstr_push(g.clipboard.str_to_read, {data, len});
 			}
 			break;
 		}

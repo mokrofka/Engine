@@ -426,7 +426,7 @@ Slice<String> os_watch_check(Allocator arena, OS_Watch watch) {
 	while(offset < read_size) {
 		struct inotify_event* event = (struct inotify_event*)&buf[offset];
 		if(event->len) {
-			array_push(strs, String(event->name));
+			array_push(strs, str_cstr(event->name));
 		}
 		offset += sizeof(struct inotify_event) + event->len;
 	}
@@ -462,7 +462,7 @@ b32 os_file_iter_next(Allocator arena, OS_FileIter* iter, OS_FileInfo* info_out)
 		b32 filtered = 0;
 		struct stat fd_stat;
 		if(good) {
-			String full_path = strf(scratch, "%s/%s", lnx_iter->path, String(lnx_iter->dp->d_name));
+			String full_path = strf(scratch, "%s/%s", lnx_iter->path, str_cstr(lnx_iter->dp->d_name));
 			stat((char*)full_path.str, &fd_stat);
 			filtered = ((S_ISDIR(fd_stat.st_mode) && iter->flags & OS_FileIterFlag_SkipFolders) ||
 															(S_ISREG(fd_stat.st_mode) && iter->flags & OS_FileIterFlag_SkipFiles) ||
@@ -472,7 +472,7 @@ b32 os_file_iter_next(Allocator arena, OS_FileIter* iter, OS_FileInfo* info_out)
 
 		// write output
 		if(good && !filtered) {
-			info_out->name = str_copy(arena, String(lnx_iter->dp->d_name));
+			info_out->name = str_copy(arena, lnx_iter->dp->d_name);
 			info_out->props = os_lnx_file_properties_from_stat(fd_stat);
 			break;
 		}
@@ -625,7 +625,7 @@ OS_Handle os_lib_open(String path) {
 	String path_c = str_copy(scratch, path);
 	void* so = dlopen((char*)path_c.str, RTLD_NOW); 
 	OS_Handle result = {(u64)so};
-	AssertMsg(result.v, "dlopen failed: %s", String(dlerror()));
+	AssertMsg(result.v, "dlopen failed: %s", str_cstr(dlerror()));
 	return result;
 }
 
@@ -639,7 +639,7 @@ void* os_lib_get_proc(OS_Handle lib, String name) {
 	String name_c = str_copy(scratch, name);
 	void* so = (void*)lib.v;
 	void* result = dlsym(so, (char*)name_c.str);
-	AssertMsg(result, "dlsym failed: %s", String(dlerror()));
+	AssertMsg(result, "dlsym failed: %s", str_cstr(dlerror()));
 	return result;
 }
 

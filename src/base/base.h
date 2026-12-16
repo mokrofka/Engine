@@ -1689,6 +1689,7 @@ b32 char_is_number_cont(u8 c);
 // String Constructors
 String str_make(Bytes str);
 String str_range(u8* first, u8* one_past_last);
+String str_cstr(const char* str);
 
 ////////////////////////////////////////////////////////////////////////
 // String Stylization

@@ -162,7 +162,6 @@ void load_texture(TextureDesc* desc) {
 			"front", "back",
 		};
 		Loop(i, ArrayCount(sides)) {
-			Scratch scratch;
 			String name = strf(scratch, "%s/%s/%s%s", st->texture_dir, desc->name, sides[i], S(".png"));
 			var buf = os_file_path_read_all(scratch, name);
 			u8* res = stbi_load_from_memory(buf.data, buf.count, (i32*)&desc->width, (i32*)&desc->height, (i32*)&channel_count, required_channel_count);
@@ -291,6 +290,7 @@ Mesh build_mesh_blocking(MeshDesc desc) {
 		.vert_count = u32(desc.vertices.count),
 		.base_index = base_index,
 		.index_count = u32(desc.indices.count),
+		.aabb = desc.aabb,
 	};
 	return mesh;
 	r_stage_wait(ticket);
@@ -767,11 +767,11 @@ void r_init() {
 		make_texture_blocking_at({Texture_DummyCubeMap}, cube);
 		g.cpu_state->cubemap = g.textures[Texture_DummyCubeMap].descriptor_idx;
 		make_mesh_blocking_at({Mesh_Dummy}, {.name = "dummy.glb"});
-		g.font_ids[Font_Dummy] = make_font_idle({"Roboto-Bold.ttf", 32});
 	}
 	
 	g.meshes.count = Mesh_COUNT;
 	g.textures.count = Texture_COUNT;
+	g.font_ids[Font_Dummy] = make_font_idle({"Roboto-Bold.ttf", 32});
 	for(var& mesh : g.meshes) mesh = g.meshes[Mesh_Dummy];
 	for(var& tex : g.textures) tex = g.textures[Texture_Dummy];
 
@@ -2657,18 +2657,18 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 
 		FileHeader* header = (FileHeader*)cursor.data;
 		NoOp(header);
-		Assert(str_match(String((u8*)&header->magic, 4), "glTF"));
+		Assert(str_match(String{(u8*)&header->magic, 4}, "glTF"));
 		cursor = slice_skip(cursor, sizeof(FileHeader));
 
 		ChunkHeader* json_chunk = (ChunkHeader*)cursor.data;
-		Assert(str_match(String((u8*)&json_chunk->chunk_type, 4), "JSON"));
+		Assert(str_match(String{(u8*)&json_chunk->chunk_type, 4}, "JSON"));
 		cursor = slice_skip(cursor, sizeof(ChunkHeader));
 		json = str_make(slice_prefix(cursor, json_chunk->chunk_length));
 		cursor = slice_skip(cursor, json_chunk->chunk_length);
 
 		ChunkHeader* bin_chunk = (ChunkHeader*)cursor.data;
 		NoOp(bin_chunk);
-		Assert(str_match(String((u8*)&bin_chunk->chunk_type, 3), "BIN"));
+		Assert(str_match(String{(u8*)&bin_chunk->chunk_type, 3}, "BIN"));
 		cursor = slice_skip(cursor, sizeof(ChunkHeader));
 	} else {
 		json = os_file_path_read_all_str(scratch, path);
@@ -3396,7 +3396,7 @@ void watch_update() {
 				InvalidDefaultCase;
 				case WatchOp_RecompileShader: {
 					String shader_filepath = strf(scratch, "%s/%s", g.shader_dir, name);
-					String shader_compiled_filepath = strf(scratch, "%s/%s%s", g.shader_compiled_dir, str_chop_last_dot(name), String(".spv"));
+					String shader_compiled_filepath = strf(scratch, "%s/%s%s", g.shader_compiled_dir, str_chop_last_dot(name), S(".spv"));
 					String args[] = {S("slangc"), shader_filepath, S("-target"), S("spirv"), S("-O0"), S("-g3"), S("-o"), shader_compiled_filepath};
 					os_process_make(slice(args));
 				}break;
@@ -3721,7 +3721,7 @@ void init() {
 	Scratch scratch;
 	var& g = *st;
 	
-	g.asset_dir = strf(g.arena, "%s/%s", os_cur_directory(), String("../assets"));
+	g.asset_dir = strf(g.arena, "%s/%s", os_cur_directory(), S("../assets"));
 	g.shader_dir = str_cat(g.arena, g.asset_dir, "/shaders");
 	g.shader_compiled_dir = str_cat(g.arena, g.shader_dir, "/compiled");
 	g.model_dir = str_cat(g.arena, g.asset_dir, "/models");
@@ -3925,7 +3925,7 @@ void save_game_state() {
 	// 		dstr_push(data, "}\n");
 	// 	}
 	// }
-	os_file_path_write_all(strf(scratch, "%s/saved", os_cur_directory(), String("saved")), dstr_slice(data));
+	os_file_path_write_all(strf(scratch, "%s/saved", os_cur_directory(), S("saved")), dstr_slice(data));
 }
 
 void load_game_state() {
@@ -3937,7 +3937,7 @@ void load_game_state() {
 	}
 	pool_clear(g.things);
 	g.things_count = 0;
-	String str = os_file_path_read_all_str(scratch, strf(scratch, "%s/saved", os_cur_directory(), String("saved")));
+	String str = os_file_path_read_all_str(scratch, strf(scratch, "%s/saved", os_cur_directory(), S("saved")));
 	Slice tokens = tokens_from_str(scratch, str);
 	Parser p = parser_make(tokens);
 	while(p.cur < p.tokens.count) {
@@ -4022,15 +4022,48 @@ void make_lights(u32 count, V2 rng) {
 	}
 }
 
+struct Header {
+	u32 vert_count;
+	u32 vert_off;
+	u32 index_count;
+	u32 index_off;
+};
+
 void init_game() {
 	ProfFunc;
 	Scratch scratch;
 	var& g = *st;
-
+	
 	///////////////////////////////////
 	// Assets
 	{
 		set_cubemap(make_texture_async({.name = "night_cubemap", .is_cube = true}));
+		
+		{
+			Bytes data = os_file_path_read_all(scratch, "/home/Mok/Blender/tmp/cube.bin");
+			Header* h = (Header*)data.data;
+			struct Vertex2 {
+				V3 pos;
+				V3 norm;
+				V2 uv;
+			};
+			var loaded_vert = slice_cast<Vertex2>(slice_off(data, h->vert_off, h->vert_count*sizeof(Vertex2)));
+			var indices = slice_cast<u32>(slice_off(data, h->index_off, h->index_count*sizeof(u32)));
+			var vertices = push_slice(scratch, Vertex, loaded_vert.count);
+			Rng3 aabb = rng3_empty();
+			Loop(i, vertices.count) {
+				vertices[i].pos = v3f16(loaded_vert[i].pos);
+				vertices[i].norm = pack_v3_snorm8(loaded_vert[i].norm);
+				vertices[i].uv = v2f16(loaded_vert[i].uv);
+				rng3_push(aabb, loaded_vert[i].pos);
+			}
+			make_mesh_blocking_at({Mesh_Tmp}, {.vertices = vertices, .indices = indices, .aabb = aabb});
+			
+			var buf = os_file_path_read_all(scratch, "/home/Mok/Blender/tmp/body.png");
+			i32 width, height, c;
+			u8* res = stbi_load_from_memory(buf.data, buf.count, &width, &height, &c, 4);
+			make_texture_blocking_at({Texture_Tmp}, {.data = res, .width = u32(width), .height = u32(height)});
+		}
 
 		Rng3 triangle_aabb = rng3_empty();
 		for(var v : triangle_vertices) rng3_push(triangle_aabb, v3(v.pos));
@@ -4311,6 +4344,8 @@ void update_game() {
 
 	
 	// draw_mesh(This_Mesh, This_Shader, pip_state, Material{}, pos, scale, rot)
+	// draw_mesh({.mesh = {Mesh_Tmp}, .tex = {Texture_Tmp}, .color = RED, .pos = {8,0,0}});
+	draw_mesh({.mesh = {Mesh_Tmp}, .tex = {Texture_Container}, .color = RED, .pos = {8,0,0}});
 
 }
 

@@ -2385,14 +2385,14 @@ Rng3 rng3_make_centered(V3 pos, V3 halfdim) { return {pos - halfdim, pos + halfd
 Rng3 rng3_scale_centered(Rng3 r, V3 scale)  { V3 halfdim = rng3_dim(r)/2; V3 c = rng3_center(r); return {c - v3_hadamard(halfdim, scale), c + v3_hadamard(halfdim, scale)}; }
 Rng3 rng3_scale(Rng3 r, V3 scale)           { return {v3_hadamard(r.min, scale), v3_hadamard(r.max, scale)}; }
 f32 rng3_radius(Rng3 r)																					{ return v3_len(rng3_dim(r)/2); }
-Rng3 rng3_empty()																											{ return {v3(F32_MIN), v3(F32_MAX)}; }
+Rng3 rng3_empty()																											{ return {v3(F32_MAX), v3(F32_MIN)}; }
 void rng3_push(Rng3& r, V3 p)	{
 	if(p.x < r.min.x) r.min.x = p.x;
 	if(p.x > r.max.x) r.max.x = p.x;
-	if(p.y < r.min.x) r.min.y = p.y;
-	if(p.y > r.max.x) r.max.y = p.y;
-	if(p.z < r.min.x) r.min.z = p.z;
-	if(p.z > r.max.x) r.max.z = p.z;
+	if(p.y < r.min.y) r.min.y = p.y;
+	if(p.y > r.max.y) r.max.y = p.y;
+	if(p.z < r.min.z) r.min.z = p.z;
+	if(p.z > r.max.z) r.max.z = p.z;
 }
 Rng3 rng3_transform(Rng3 r, M4x4 m) {
 	V3 t = v3_pos_from_mat4(m);
@@ -3598,6 +3598,7 @@ b32 char_is_number_cont(u8 c)  { return char_is_digit(c) || c == '.' || c == '-'
 // String Constructors
 String str_make(Bytes str) { return {str.data, str.count}; }
 String str_range(u8* first, u8* one_past_last) { return {first, u64(one_past_last - first)}; }
+String str_cstr(const char* str) { return {(u8*)str, cstr_len(str)}; }
 
 ////////////////////////////////////////////////////////////////////////
 // String Stylization
@@ -3802,14 +3803,14 @@ String str_next_word(String line, u32& pos) {
 	while(pos < line.size && char_is_space(line.str[pos])) pos++;
 	u32 word_start = pos;
 	while(pos < line.size && !char_is_space(line.str[pos])) pos++;
-	return String(line.str + word_start, pos - word_start);
+	return {line.str + word_start, pos - word_start};
 }
 
 String str_trim(String str) {
 	u8 *s = str.str, *e = s + str.size;
 	while(s < e && char_is_space(*s)) s++;
 	while(e > s && char_is_space(*(e - 1))) --e;
-	return String(s, u32(e - s));
+	return {s, u32(e - s)};
 }
 
 i32 str_index_of_char(String string, u8 c) {
@@ -3848,7 +3849,7 @@ String str_skip_slash(String s) {
 	for(;p < s.str+s.size; p++) {
 		if(char_is_slash(*p)) {
 			p++;
-			return String(p, u32(s.str + s.size - p));
+			return {p, u32(s.str + s.size - p)};
 		}
 	}
 	return s;
@@ -3911,7 +3912,7 @@ String push_str_wchar(Allocator arena, const wchar_t* in, u32 wchar_length) {
 		buf[i] = in[i];
 	}
 	buf[wchar_length] = 0;
-	return String(buf, wchar_length);
+	return {buf, wchar_length};
 }
 
 // DIdPool id_pool_make(Allocator alloc) { return {.alloc = alloc}; }
@@ -4221,10 +4222,10 @@ VkBool32 vk_debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT message_severi
 	switch(message_severity) {
 		default:break;
 		case VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT: {
-			log_trace(String(callback_data->pMessage));
+			log_trace(callback_data->pMessage);
 		}break;
 		case VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT: {
-			log_info(String(callback_data->pMessage));
+			log_info(callback_data->pMessage);
 		}break;
 		case VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT: {
 			String skip_warnings[] = {
@@ -4241,10 +4242,10 @@ VkBool32 vk_debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT message_severi
 					}
 				}
 			}
-			log_warn(String(callback_data->pMessage));
+			log_warn(callback_data->pMessage);
 		}break;
 		case VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT: {
-			log_error(String(callback_data->pMessage));
+			log_error(callback_data->pMessage);
 		}break;
 	}
 	return false;

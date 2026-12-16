@@ -1,12 +1,12 @@
 #include "meta.h"
 
-unit_local_var String tokens_str_names[] = {
+String tokens_str_names[] = {
 #define X(name) Stringify(name),
 	TokenType_XList
 #undef X
 };
 
-unit_local_var String meta_type_str[] = {
+String meta_type_str[] = {
 #define X(x) [x] = Stringify(x),
 	MetaType_XList
 #undef X
@@ -123,7 +123,7 @@ Slice<Token> tokens_from_str(Allocator arena, String string) {
 		}
 		Token token = {
 			.type = token_type,
-			.str = String(str+off, tok_len),
+			.str = {str+off, tok_len},
 			.column = column,
 			.line = token_line,
 		};

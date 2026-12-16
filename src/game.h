@@ -13,8 +13,7 @@
 // make infinite grid
 // imgui vk backend, handle not loaded & dummy
 // write custom blender exporter
-// why I use swapchain format?
-// separate declaring and updating descriptors
+// export skeleton animation blender
 
 #define UnscopedEnum
 #include "shader_header.h"
@@ -327,6 +326,7 @@ struct WaitingFont {
 	X(Barrack)           \
 	X(Bubble)            \
 	X(T)                 \
+	X(Tmp) \
 
 #define Texture_XList  \
 	X(Dummy)             \
@@ -335,6 +335,7 @@ struct WaitingFont {
 	X(Container)         \
 	X(Barrack)           \
 	X(Bricks)            \
+	X(Tmp)\
 
 enum MeshEnum {
 #define X(name) Glue(Mesh_, name),
