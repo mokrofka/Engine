@@ -4,7 +4,7 @@ UnscopedEnum enum Bindings {
 	Binding_Textures,
 	Binding_Samplers,
 	Binding_CubeTextures,
-	Binding_Materials,
+	// Binding_Materials,
 	Binding_Lights,
 	Binding_DrawCtx,
 	Binding_SoftwareRender,
@@ -16,14 +16,14 @@ UnscopedEnum enum Bindings {
 };
 
 UnscopedEnum enum ShaderType {
-	ShaderType_None,
-	ShaderType_Cube,
-	ShaderType_E_Color,
-	ShaderType_Texture,
-	ShaderType_VertColor,
-	ShaderType_Line,
-	ShaderType_Screen,
-	ShaderType_SoftwareRender,
+	Shader_None,
+	Shader_Cube,
+	Shader_Color,
+	Shader_Texture,
+	Shader_VertColor,
+	Shader_Line,
+	Shader_Screen,
+	Shader_SoftwareRender,
 };
 
 struct GpuState {
@@ -76,13 +76,13 @@ struct Glue(Gpu, DrawCall) {
 	u32 flags;
 };
 
-struct Glue(Gpu, Material) {
-	alignas(16) V3 ambient;
-	alignas(16) V3 diffuse;
-	alignas(16) V3 specular;
-	f32 shininess;
-	u32 tex;
-};
+// struct Glue(Gpu, Material) {
+// 	alignas(16) V3 ambient;
+// 	alignas(16) V3 diffuse;
+// 	alignas(16) V3 specular;
+// 	f32 shininess;
+// 	u32 tex;
+// };
 
 struct Glue(Gpu, Light) {
 	alignas(16) V3 pos;

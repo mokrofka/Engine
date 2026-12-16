@@ -3313,7 +3313,6 @@ void dstr_pushf(DString& a, String fmt, ...) {
 }
 
 DString::operator String() { return String(str, pos); }
-String64::operator String() { return String(str, size); }
 
 u64 cstr_len(const void* c) {
 	u8* p = (u8*)c;
@@ -3799,12 +3798,6 @@ StringNode* str_list_pushf(Allocator arena, StringList& list, String fmt, ...) {
 
 ////////////////////////////////////////////////////////////////////////
 // String utils
-void str_copy(String64& dest, String str) {
-	Assert(str.size <= 64);
-	mem_copy(dest.str, str.str, str.size);
-	dest.size = str.size;
-}
-
 String str_next_word(String line, u32& pos) {
 	while(pos < line.size && char_is_space(line.str[pos])) pos++;
 	u32 word_start = pos;
@@ -3921,36 +3914,22 @@ String push_str_wchar(Allocator arena, const wchar_t* in, u32 wchar_length) {
 	return String(buf, wchar_length);
 }
 
-////////////////////////////////////////////////////////////////////////
-// IdPool
-DIdPool id_pool_make(Allocator alloc) {
-	DIdPool res = {
-		.alloc = alloc,
-	};
-	return res;
-}
-u32 id_pool_push(DIdPool& p) {
-	if(p.count >= p.cap) {
-		if(p.ids) {
-			u32 old_cap = p.cap;
-			p.cap *= DEFAULT_RESIZE_FACTOR;
-			p.ids = mem_realloc_array(p.alloc, p.ids, old_cap, p.cap);
-			for(u32 i = old_cap; i < p.cap; i++) {
-				p.ids[i] = i;
-			}
-		} else {
-			p.cap = DEFAULT_CAPACITY;
-			p.ids = push_array(p.alloc, u32, p.cap);
-			for(u32 i = 0; i < p.cap; i++) {
-				p.ids[i] = i;
-			}
-		}
-	}
-	return p.ids[p.count++];
-}
-void id_pool_remove(DIdPool& p, u32 id) { p.ids[--p.count] = id; }
-void id_pool_destroy(DIdPool& p) { if(p.ids) mem_free(p.alloc, p.ids, p.cap * sizeof(u32)); }
-void id_pool_clear(DIdPool& p) { Loop(i, p.cap) p.ids[i] = i; p.count = 0; }
+// DIdPool id_pool_make(Allocator alloc) { return {.alloc = alloc}; }
+// u32 id_pool_push(DIdPool& p) {
+// 	if(p.count >= p.cap) {
+// 		u32 old_cap = p.cap;
+// 		u32 new_cap = Max(old_cap * DEFAULT_RESIZE_FACTOR, DEFAULT_CAPACITY);
+// 		p.ids = mem_realloc_array(p.alloc, p.ids, old_cap, new_cap);
+// 		p.cap = new_cap;
+// 		for(u32 i = old_cap; i < p.cap; i++) {
+// 			p.ids[i] = i;
+// 		}
+// 	}
+// 	return p.ids[p.count++];
+// }
+// void id_pool_remove(DIdPool& p, u32 id) { p.ids[--p.count] = id; }
+// void id_pool_destroy(DIdPool& p) { if(p.ids) mem_free(p.alloc, p.ids, p.cap * sizeof(u32)); }
+// void id_pool_clear(DIdPool& p) { Loop(i, p.cap) p.ids[i] = i; p.count = 0; }
 
 ///////////////////////////////////
 // Radix

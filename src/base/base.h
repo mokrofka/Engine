@@ -409,12 +409,6 @@ struct String {
 	no_debug String(u8* str, u64 size):str(str),size(size){}
 };
 
-struct String64 {
-	u8 str[64];
-	u32 size;
-	operator String();
-};
-
 struct HotReloadData {
 	void* ctx;
 	String lib_path;
@@ -436,7 +430,6 @@ struct RingBuffer {
 	u64 write;
 	u64 read;
 };
-
 RingBuffer ring_make(void* base, u64 size);
 u64 ring_used(RingBuffer& r);
 u64 ring_free(RingBuffer& r);
@@ -641,6 +634,7 @@ f32x4 simd_sign_bit(f32x4 a);
 f32x4 simd_sign_of(f32x4 a);
 f32x4 simd_clamp(f32x4 a, f32x4 x, f32x4 b);
 f32x4 simd_clamp01(f32x4 x);
+
 enum LogLevel {
 	LogLevel_Trace = 1,
 	LogLevel_Debug,
@@ -648,7 +642,6 @@ enum LogLevel {
 	LogLevel_Warn,
 	LogLevel_Error,
 };
-
 void _log_msg(LogLevel level, String fmt, ...);
 void printv(String fmt, VaList args, b32 newline);
 void print(String fmt, ...);
@@ -1732,7 +1725,6 @@ StringNode* str_list_pushf(Allocator arena, StringList& list, String fmt, ...);
 
 ////////////////////////////////////////////////////////////////////////
 // String utils
-void str_copy(String64& dest, String str);
 String str_next_word(String line, u32& pos);
 String str_trim(String string);
 i32 str_index_of_char(String str, u8 c);
@@ -1917,7 +1909,6 @@ template<typename T, i32 N> struct Pool {
 	u32 max_idx;
 	T data[N];
 };
-
 template<typename T, i32 N> T& pool_get(Pool<T, N>& p, u32 idx) {
 	Assert(idx > 0);
 	return p.data[idx];
@@ -1953,15 +1944,13 @@ template<typename T, i32 N, typename Handle> struct PoolGen {
 	Pool<T, N> pool;
 	u8 gens[N];
 };
-
 template<typename T, i32 N, typename Handle> T& pool_get(PoolGen<T, N, Handle>& p, Handle h) {
 	Assert(pool_is_valid_handle(p, h));
 	return p.pool.data[h.idx];
 }
 template<typename T, i32 N, typename Handle> Handle pool_push_empty(PoolGen<T, N, Handle>& p) {
 	u32 idx = pool_push_empty(p.pool);
-	Handle res = {idx, p.gens[idx]};
-	return res;
+	return {idx, p.gens[idx]};
 }
 template<typename T, i32 N, typename Handle> Handle pool_push(PoolGen<T, N, Handle>& p, T a) {
 	Handle h = pool_push_empty(p);
@@ -1973,13 +1962,8 @@ template<typename T, i32 N, typename Handle> void pool_remove(PoolGen<T, N, Hand
 	p.gens[h.idx]++;
 	pool_remove(p.pool, h.idx);
 }
-template<typename T, i32 N, typename Handle> Handle pool_get_handle(PoolGen<T, N, Handle>& p, u32 idx) {
-	Handle res = {idx, p.gens[idx]};
-	return res;
-}
-template<typename T, i32 N, typename Handle> void pool_clear(PoolGen<T, N, Handle>& p) {
-	pool_clear(p.pool);
-}
+template<typename T, i32 N, typename Handle> Handle pool_get_handle(PoolGen<T, N, Handle>& p, u32 idx) { return {idx, p.gens[idx]}; }
+template<typename T, i32 N, typename Handle> void pool_clear(PoolGen<T, N, Handle>& p) { pool_clear(p.pool); }
 template <typename T, i32 N, typename Handle> b32 pool_is_valid_handle(PoolGen<T, N, Handle>& p, Handle h) {
 	if(h.idx == 0 || p.gens[h.idx] != h.gen) {
 		return false;
@@ -1989,80 +1973,79 @@ template <typename T, i32 N, typename Handle> b32 pool_is_valid_handle(PoolGen<T
 
 ///////////////////////////////////
 // DPool
-template<typename T, typename Handle> struct DPool {
-	static_assert(sizeof(T) >= 4);
-	u32 head;
-	u32 cap;
-	u32 max_idx;
-	Allocator alloc;
-	T* data;
-	u8* gens;
-};
-
-template<typename T, typename Handle> DPool<T, Handle> pool_make(Allocator alloc) {
-	DPool<T, Handle> res = {
-		.alloc = alloc,
-	};
-	return res;
-}
-template<typename T, typename Handle> T& pool_get(DPool<T, Handle>& p, Handle h) {
-	Assert(pool_is_valid_handle(p, h));
-	return p.data[h.idx];
-}
-template<typename T, typename Handle> void pool_grow(DPool<T, Handle>& p) {
-	if(p.data) {
-		u32 cap_old = p.cap;
-		p.cap *= DEFAULT_RESIZE_FACTOR;
-		SoA_Field fields[] = {
-			SoA_push_field(p.data),
-			SoA_push_field(p.gens),
-		};
-		mem_realloc_soa_zero(p.alloc, cap_old, p.cap, slice(fields));
-	} else {
-		p.cap = DEFAULT_CAPACITY;
-		SoA_Field fields[] = {
-			SoA_push_field(p.data),
-			SoA_push_field(p.gens),
-		};
-		mem_alloc_soa_zero(p.alloc, p.cap, slice(fields));
-	}
-}
-template<typename T, typename Handle> Handle pool_push_empty(DPool<T, Handle>& p) {
-	u32 idx = p.head;
-	if(idx > 0) {
-		p.head = *(u32*)&p.data[idx];
-	} else {
-		idx = ++p.max_idx;
-		if(idx >= p.cap) {
-			pool_grow(p);
-		}
-	}
-	Handle res = {idx, p.gens[idx]};
-	return res;
-}
-template<typename T, typename Handle> Handle pool_push(DPool<T, Handle>& p, T a) {
-	Handle h = pool_push_empty(p);
-	p.data[h.idx] = a;
-	return h;
-}
-template<typename T, typename Handle> void pool_remove(DPool<T, Handle>& p, Handle h) {
-	Assert(pool_is_valid_handle(p, h));
-	p.gens[h.idx]++;
-	*(u32*)&p.data[h.idx] = p.head;
-	p.head = h.idx;
-}
-template<typename T, typename Handle> u32 pool_clear(DPool<T, Handle>& p) {
-	p.head = 0;
-	p.max_idx = 0;
-	mem_zero_array(p.data, p.max_idx);
-	mem_zero_array(p.gens, p.max_idx);
-}
-template<typename T, typename Handle> b32 pool_is_valid_handle(DPool<T, Handle>& p, Handle h) {
-	if(h.idx == 0 || p.gens[h.idx] != h.gen) {
-		return false;
-	}
-	return true;
-}
+// template<typename T, typename Handle> struct DPool {
+// 	static_assert(sizeof(T) >= 4);
+// 	u32 head;
+// 	u32 cap;
+// 	u32 max_idx;
+// 	Allocator alloc;
+// 	T* data;
+// 	u8* gens;
+// };
+// template<typename T, typename Handle> DPool<T, Handle> pool_make(Allocator alloc) {
+// 	DPool<T, Handle> res = {
+// 		.alloc = alloc,
+// 	};
+// 	return res;
+// }
+// template<typename T, typename Handle> T& pool_get(DPool<T, Handle>& p, Handle h) {
+// 	Assert(pool_is_valid_handle(p, h));
+// 	return p.data[h.idx];
+// }
+// template<typename T, typename Handle> void pool_grow(DPool<T, Handle>& p) {
+// 	if(p.data) {
+// 		u32 cap_old = p.cap;
+// 		p.cap *= DEFAULT_RESIZE_FACTOR;
+// 		SoA_Field fields[] = {
+// 			SoA_push_field(p.data),
+// 			SoA_push_field(p.gens),
+// 		};
+// 		mem_realloc_soa_zero(p.alloc, cap_old, p.cap, slice(fields));
+// 	} else {
+// 		p.cap = DEFAULT_CAPACITY;
+// 		SoA_Field fields[] = {
+// 			SoA_push_field(p.data),
+// 			SoA_push_field(p.gens),
+// 		};
+// 		mem_alloc_soa_zero(p.alloc, p.cap, slice(fields));
+// 	}
+// }
+// template<typename T, typename Handle> Handle pool_push_empty(DPool<T, Handle>& p) {
+// 	u32 idx = p.head;
+// 	if(idx > 0) {
+// 		p.head = *(u32*)&p.data[idx];
+// 	} else {
+// 		idx = ++p.max_idx;
+// 		if(idx >= p.cap) {
+// 			pool_grow(p);
+// 		}
+// 	}
+// 	Handle res = {idx, p.gens[idx]};
+// 	return res;
+// }
+// template<typename T, typename Handle> Handle pool_push(DPool<T, Handle>& p, T a) {
+// 	Handle h = pool_push_empty(p);
+// 	p.data[h.idx] = a;
+// 	return h;
+// }
+// template<typename T, typename Handle> void pool_remove(DPool<T, Handle>& p, Handle h) {
+// 	Assert(pool_is_valid_handle(p, h));
+// 	p.gens[h.idx]++;
+// 	*(u32*)&p.data[h.idx] = p.head;
+// 	p.head = h.idx;
+// }
+// template<typename T, typename Handle> u32 pool_clear(DPool<T, Handle>& p) {
+// 	p.head = 0;
+// 	p.max_idx = 0;
+// 	mem_zero_array(p.data, p.max_idx);
+// 	mem_zero_array(p.gens, p.max_idx);
+// }
+// template<typename T, typename Handle> b32 pool_is_valid_handle(DPool<T, Handle>& p, Handle h) {
+// 	if(h.idx == 0 || p.gens[h.idx] != h.gen) {
+// 		return false;
+// 	}
+// 	return true;
+// }
 
 ////////////////////////////////////////////////////////////////////////
 // Queue
@@ -2241,40 +2224,38 @@ template<typename T, i32 N> T queue_pop(QueueMPMC<T, N>& q) {
 
 ////////////////////////////////////////////////////////////////////////
 // IdPool
-template<i32 N> struct IdPool {
-	u32 count;
-	static constexpr i32 cap = N;
-	u32 ids[N];
-};
-template<i32 N> void id_pool_init(IdPool<N>& p)            { Loop(i, p.cap) p.ids[i] = i; }
-template<i32 N> u32 id_pool_push(IdPool<N>& p)             { Assert(p.count <= p.cap); return p.ids[p.count++]; }
-template<i32 N> void id_pool_remove(IdPool<N>& p, u32 id)  { p.ids[--p.count] = id; }
-template<i32 N> void id_pool_clear(IdPool<N>& p)           { Loop(i, p.cap) p.ids[i] = i; p.count = 0; }
+// template<i32 N> struct IdPool {
+// 	u32 count;
+// 	static constexpr i32 cap = N;
+// 	u32 ids[N];
+// };
+// template<i32 N> void id_pool_init(IdPool<N>& p)            { Loop(i, p.cap) p.ids[i] = i; }
+// template<i32 N> u32 id_pool_push(IdPool<N>& p)             { Assert(p.count <= p.cap); return p.ids[p.count++]; }
+// template<i32 N> void id_pool_remove(IdPool<N>& p, u32 id)  { p.ids[--p.count] = id; }
+// template<i32 N> void id_pool_clear(IdPool<N>& p)           { Loop(i, p.cap) p.ids[i] = i; p.count = 0; }
 
-struct DIdPool {
-	u32 count;
-	u32 cap;
-	u32* ids;
-	Allocator alloc;
-};
-DIdPool id_pool_make(Allocator alloc);
-u32 id_pool_push(DIdPool& p);
-void id_pool_remove(DIdPool& p, u32 id);
-void id_pool_destroy(DIdPool& p);
-void id_pool_clear(DIdPool& p);
+// struct DIdPool {
+// 	u32 count;
+// 	u32 cap;
+// 	u32* ids;
+// 	Allocator alloc;
+// };
+// DIdPool id_pool_make(Allocator alloc);
+// u32 id_pool_push(DIdPool& p);
+// void id_pool_remove(DIdPool& p, u32 id);
+// void id_pool_destroy(DIdPool& p);
+// void id_pool_clear(DIdPool& p);
 
 ////////////////////////////////////////////////////////////////////////
 // Map
 #define HASH_TOMBSTONE U64_MAX
 #define HASH_UNUSED 0
 #define HASH_Assert(hash) Assert(hash != HASH_UNUSED && hash != HASH_TOMBSTONE)
-
 template<typename V, i32 N> struct Map {
 	u32 count;
 	V data[N];
 	u64 hashes[N];
 };
-
 template<typename T, i32 N> T* map_set(Map<T, N>& m, u64 hash, T val) {
 	Assert(m.count < N*0.75f);
 	HASH_Assert(hash);
@@ -2335,119 +2316,119 @@ template<typename T, i32 N> b32 map_exists(Map<T, N>& m, u64 hash) {
 
 ///////////////////////////////////
 // DMap
-template<typename V> struct DMap {
-	static constexpr f32 LF = 0.8;
-	u32 count;
-	u32 cap;
-	Allocator alloc;
-	V* data;
-	u64* hashes;
-};
-template<typename V> DMap<V> map_make(Allocator alloc) {
-	DMap<V> res = {
-		.alloc = alloc,
-	};
-	return res;
-}
-template<typename T> void map_grow(DMap<T>& m) {
-	if(m.data) {
-		T* old_data = m.data;
-		u64* old_hashes = m.hashes;
-		u32 old_cap = m.cap;
-		m.cap *= DEFAULT_RESIZE_FACTOR;
-		SoA_Field fields[] = {
-			SoA_push_field(m.data),
-			SoA_push_field(m.hashes),
-		};
-		mem_alloc_soa(m.alloc, m.cap, slice(fields));
-		Loop(i, old_cap) {
-			if(old_hashes[i] != HASH_UNUSED && old_hashes[i] != HASH_TOMBSTONE) {
-				map_set(m, old_hashes[i], old_data[i]);
-			}
-		}
-		mem_free(m.alloc, old_data, mem_soa_size(old_cap, slice(fields)));
-	} else {
-		m.cap = DEFAULT_CAPACITY;
-		SoA_Field fields[] = {
-			SoA_push_field(m.data),
-			SoA_push_field(m.hashes),
-		};
-		mem_alloc_soa(m.alloc, m.cap, slice(fields));
-	}
-}
-template<typename T> T* map_set(DMap<T>& m, u64 hash, T val) {
-	if(m.count >= m.cap*m.LF) map_grow(m);
-	u64 idx = mod_pow2(hash, m.cap);
-	while(m.hashes[idx] != HASH_UNUSED) {
-		if(m.hashes[idx] == hash) break;
-		idx = mod_pow2(idx + 1, m.cap);
-	}
-	m.hashes[idx] = hash;
-	m.data[idx] = val;
-	m.count++;
-	return &m.data[idx];
-}
-template<typename T> b32 map_get(DMap<T>& m, u64 hash, T* out) {
-	if(!m.data) return {};
-	u64 idx = mod_pow2(hash, m.cap);
-	Loop(i, m.cap) {
-		if(m.hashes[idx] == hash) {
-			*out = m.data[idx];
-			return true;
-		} 
-		else if(m.hashes[idx] == HASH_UNUSED) break;
-		idx = mod_pow2(idx + 1, m.cap);
-	}
-	return false;
-}
-template<typename T> void map_remove(DMap<T>& m, u64 hash) {
-	u64 idx = mod_pow2(hash, m.cap);
-	Loop(i, m.cap) {
-		if(m.hashes[idx] == hash) {
-			m.hashes[idx] = HASH_TOMBSTONE;
-			m.count--;
-			return;
-		} else if(m.hashes[idx] == HASH_UNUSED) break;
-		idx = mod_pow2(idx + 1, m.cap);
-	}
-}
-template<typename T> void map_clear(DMap<T>& m) {
-	m.count = 0;
-	mem_zero_array(m.hashes, m.cap);
-}
+// template<typename V> struct DMap {
+// 	static constexpr f32 LF = 0.8;
+// 	u32 count;
+// 	u32 cap;
+// 	Allocator alloc;
+// 	V* data;
+// 	u64* hashes;
+// };
+// template<typename V> DMap<V> map_make(Allocator alloc) {
+// 	DMap<V> res = {
+// 		.alloc = alloc,
+// 	};
+// 	return res;
+// }
+// template<typename T> void map_grow(DMap<T>& m) {
+// 	if(m.data) {
+// 		T* old_data = m.data;
+// 		u64* old_hashes = m.hashes;
+// 		u32 old_cap = m.cap;
+// 		m.cap *= DEFAULT_RESIZE_FACTOR;
+// 		SoA_Field fields[] = {
+// 			SoA_push_field(m.data),
+// 			SoA_push_field(m.hashes),
+// 		};
+// 		mem_alloc_soa(m.alloc, m.cap, slice(fields));
+// 		Loop(i, old_cap) {
+// 			if(old_hashes[i] != HASH_UNUSED && old_hashes[i] != HASH_TOMBSTONE) {
+// 				map_set(m, old_hashes[i], old_data[i]);
+// 			}
+// 		}
+// 		mem_free(m.alloc, old_data, mem_soa_size(old_cap, slice(fields)));
+// 	} else {
+// 		m.cap = DEFAULT_CAPACITY;
+// 		SoA_Field fields[] = {
+// 			SoA_push_field(m.data),
+// 			SoA_push_field(m.hashes),
+// 		};
+// 		mem_alloc_soa(m.alloc, m.cap, slice(fields));
+// 	}
+// }
+// template<typename T> T* map_set(DMap<T>& m, u64 hash, T val) {
+// 	if(m.count >= m.cap*m.LF) map_grow(m);
+// 	u64 idx = mod_pow2(hash, m.cap);
+// 	while(m.hashes[idx] != HASH_UNUSED) {
+// 		if(m.hashes[idx] == hash) break;
+// 		idx = mod_pow2(idx + 1, m.cap);
+// 	}
+// 	m.hashes[idx] = hash;
+// 	m.data[idx] = val;
+// 	m.count++;
+// 	return &m.data[idx];
+// }
+// template<typename T> b32 map_get(DMap<T>& m, u64 hash, T* out) {
+// 	if(!m.data) return {};
+// 	u64 idx = mod_pow2(hash, m.cap);
+// 	Loop(i, m.cap) {
+// 		if(m.hashes[idx] == hash) {
+// 			*out = m.data[idx];
+// 			return true;
+// 		} 
+// 		else if(m.hashes[idx] == HASH_UNUSED) break;
+// 		idx = mod_pow2(idx + 1, m.cap);
+// 	}
+// 	return false;
+// }
+// template<typename T> void map_remove(DMap<T>& m, u64 hash) {
+// 	u64 idx = mod_pow2(hash, m.cap);
+// 	Loop(i, m.cap) {
+// 		if(m.hashes[idx] == hash) {
+// 			m.hashes[idx] = HASH_TOMBSTONE;
+// 			m.count--;
+// 			return;
+// 		} else if(m.hashes[idx] == HASH_UNUSED) break;
+// 		idx = mod_pow2(idx + 1, m.cap);
+// 	}
+// }
+// template<typename T> void map_clear(DMap<T>& m) {
+// 	m.count = 0;
+// 	mem_zero_array(m.hashes, m.cap);
+// }
 
-template<typename T, typename Cmp> void sort_insert(Slice<T> slice, Cmp cmp) {
-	for(i32 i = 1; i < slice.count; i++) {
-		T key = slice[i];
-		i32 j = i - 1;
-		while(j >= 0 && cmp(key, slice[j])) {
-			slice[j + 1] = slice[j];
-			j--;
-		}
-		slice[j + 1] = key;
-	}
-}
+// template<typename T, typename Cmp> void sort_insert(Slice<T> slice, Cmp cmp) {
+// 	for(i32 i = 1; i < slice.count; i++) {
+// 		T key = slice[i];
+// 		i32 j = i - 1;
+// 		while(j >= 0 && cmp(key, slice[j])) {
+// 			slice[j + 1] = slice[j];
+// 			j--;
+// 		}
+// 		slice[j + 1] = key;
+// 	}
+// }
 
-template<typename T, typename Cmp> i32 _lomuto_partition(T* arr, i32 low, i32 high, Cmp cmp) {
-	T pivot = arr[high];
-	i32 i = low;
-	for(i32 j = low; j < high; j++) {
-		if(cmp(arr[j], pivot)) {
-			swap(arr[i], arr[j]);
-			i++;
-		}
-	}
-	swap(arr[i], arr[high]);
-	return i;
-}
-template<typename T, typename Cmp> void _quick_sort(Slice<T> arr, i32 low, i32 high, Cmp cmp) {
-	if(low < high) {
-		i32 p = _lomuto_partition(arr.data, low, high, cmp);
-		_quick_sort(arr, low, p - 1, cmp);
-		_quick_sort(arr, p + 1, high, cmp);
-	}
-}
-template<typename T, typename Cmp> void sort_quick(Slice<T> arr, Cmp cmp) { _quick_sort(arr, 0, arr.count-1, cmp); }
+// template<typename T, typename Cmp> i32 _lomuto_partition(T* arr, i32 low, i32 high, Cmp cmp) {
+// 	T pivot = arr[high];
+// 	i32 i = low;
+// 	for(i32 j = low; j < high; j++) {
+// 		if(cmp(arr[j], pivot)) {
+// 			swap(arr[i], arr[j]);
+// 			i++;
+// 		}
+// 	}
+// 	swap(arr[i], arr[high]);
+// 	return i;
+// }
+// template<typename T, typename Cmp> void _quick_sort(Slice<T> arr, i32 low, i32 high, Cmp cmp) {
+// 	if(low < high) {
+// 		i32 p = _lomuto_partition(arr.data, low, high, cmp);
+// 		_quick_sort(arr, low, p - 1, cmp);
+// 		_quick_sort(arr, p + 1, high, cmp);
+// 	}
+// }
+// template<typename T, typename Cmp> void sort_quick(Slice<T> arr, Cmp cmp) { _quick_sort(arr, 0, arr.count-1, cmp); }
 
 template<typename T, typename Cmp> void _merge(T* arr, T* tmp, u32 left, u32 mid, u32 right, Cmp cmp) {
 	u32 i = left;

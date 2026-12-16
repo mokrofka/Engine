@@ -662,16 +662,15 @@ void vk_init_device() {
 	{
 		u32 physical_device_count;
 		vk_check(g.EnumeratePhysicalDevices(g.instance, &physical_device_count, nil));
-		VK_Device* devices = push_array_zero(scratch, VK_Device, physical_device_count);
+		var devices = push_array_zero(scratch, VK_Device, physical_device_count);
 		VkPhysicalDevice* physical_devices = push_array(scratch, VkPhysicalDevice, physical_device_count);
 		vk_check(g.EnumeratePhysicalDevices(g.instance, &physical_device_count, physical_devices));
 		b32 discrete_available = false;
 		u32 discrete_idx = 0;
 		u32 integrated_idx = 0;
 		Loop(i, physical_device_count) {
-			VK_Device& device = devices[i];
+			var& device = devices[i];
 			device.physical_device = physical_devices[i];
-			devices[i].depth_format = VK_FORMAT_D32_SFLOAT;
 			g.GetPhysicalDeviceProperties(physical_devices[i], &device.properties);
 			g.GetPhysicalDeviceFeatures(physical_devices[i], &device.features);
 			g.GetPhysicalDeviceMemoryProperties(physical_devices[i], &device.memory);

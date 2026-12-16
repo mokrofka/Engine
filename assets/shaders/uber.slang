@@ -21,7 +21,7 @@ VS_Entry VSOutput vs_uber(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u
 	}
 
 	switch(draw.type) {
-		case ShaderType_Cube: {
+		case Shader_Cube: {
 			M4x4 view = st.view;
 			view[0][3] = 0;
 			view[1][3] = 0;
@@ -30,10 +30,10 @@ VS_Entry VSOutput vs_uber(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u
 			o.pos = V4(pos.xy, pos.w, pos.w);
 			o.norm = in.pos;
 		}break;
-		case ShaderType_E_Color: {
+		case Shader_Color: {
 			o.pos = st.projection_view * (draw.model * V4(in.pos, 1.0));
 		}break;
-		case ShaderType_Texture: {
+		case Shader_Texture: {
 			V4 pos = V4(in.pos, 1);
 			V3 norm = unpack_v3_snorm8(in.norm);
 
@@ -53,21 +53,21 @@ VS_Entry VSOutput vs_uber(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u
 			o.pos_ws = pos.xyz;
 			o.norm_ws = M3x3(draw.model) * norm;
 		}break;
-		case ShaderType_VertColor: {
+		case Shader_VertColor: {
 			o.pos = st.projection_view * (draw.model * V4(in.pos, 1.0));
 			o.color = rgba_from_u32(in.color);
 		}break;
-		case ShaderType_Line: {
+		case Shader_Line: {
 			o.pos = st.projection_view * V4(in.pos, 1);
 			// o.color = rgba_from_u32(in.color);
 			V4 col = rgba_from_u32(in.color);
 			o.color = col;
 		}break;
-		case ShaderType_Screen: {
+		case Shader_Screen: {
 			o.uv = make_screen_uv(vert_id);
 			o.pos = make_screen_pos(o.uv);
 		}break;
-		case ShaderType_SoftwareRender: {
+		case Shader_SoftwareRender: {
 			o.uv = make_screen_uv(vert_id);
 			o.pos = make_screen_pos(o.uv);
 		}break;
@@ -165,15 +165,16 @@ FS_Entry V4 fs_uber(VSOutput in) {
 	V4 o = {};
 	DrawCall draw = drawcalls[in.id];
 	switch(draw.type) {
-		case ShaderType_Cube: {
+		case Shader_Cube: {
 			o = sample_cube(st.cubemap, in.norm);
 			// sample = sample_texture(in.texture, in.uv);
 		}break;
-		case ShaderType_E_Color: {
+		case Shader_Color: {
 			o = drawcalls[in.id].color;
 		}break;
-		case ShaderType_Texture: {
-			u32 tex = materials[draw.mat].tex;
+		case Shader_Texture: {
+			// u32 tex = materials[draw.mat].tex;
+			u32 tex = draw.tex;
 			if(tex != 0) {
 				o = sample_texture(tex, in.uv);
 			} else {
@@ -194,16 +195,16 @@ FS_Entry V4 fs_uber(VSOutput in) {
 			V3 res = do_light(10, in.pos_ws, normalize(in.norm_ws));
 			o.rgb *= res;
 		}break;
-		case ShaderType_VertColor: {
+		case Shader_VertColor: {
 			o = in.color;
 		}break;
-		case ShaderType_Line: {
+		case Shader_Line: {
 			o = in.color;
 		}break;
-		case ShaderType_Screen: {
+		case Shader_Screen: {
 			o = sample_texture(draw.cur_resolve_idx, in.uv);
 		}break;
-		// case ShaderType_SoftwareRender: {
+		// case Shader_SoftwareRender: {
 		// 	u32 x = (u32)in.pos.x;
 		// 	u32 y = (u32)in.pos.y;
 		// 	o = rgba_from_u32(software_render[(u32)(y * st.res.x + x)]);

@@ -326,18 +326,6 @@ struct VK_Device {
 	VkPhysicalDeviceMemoryProperties memory;
 	u32 gpu_type_idx;
 	u32 cpu_type_idx;
-	VkFormat depth_format;
-};
-
-struct VK_Swapchain {
-	VkSwapchainKHR h;
-	VkSurfaceFormatKHR surface_format;  
-	GFX_Format format;
-	VkPresentModeKHR present_mode;
-	VkImage images[GFX_MAX_IMAGES_IN_FLIGHT];
-	VkImageView views[GFX_MAX_IMAGES_IN_FLIGHT];
-	VkSwapchainKHR h_old;
-	VkImageView old_view[GFX_MAX_IMAGES_IN_FLIGHT];
 };
 
 VkBool32 vk_debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT message_severity, VkDebugUtilsMessageTypeFlagsEXT message_types, const VkDebugUtilsMessengerCallbackDataEXT* callback_data, void* user_data);
@@ -369,7 +357,17 @@ struct GFX_State {
 	VkSurfaceKHR surface;
 	VkDebugUtilsMessengerEXT debug_messenger;
 	VK_Device device;
-	VK_Swapchain swapchain;
+	
+	struct {
+		VkSwapchainKHR h;
+		VkSurfaceFormatKHR surface_format;  
+		GFX_Format format;
+		VkPresentModeKHR present_mode;
+		VkImage images[GFX_MAX_IMAGES_IN_FLIGHT];
+		VkImageView views[GFX_MAX_IMAGES_IN_FLIGHT];
+		VkSwapchainKHR h_old;
+		VkImageView old_view[GFX_MAX_IMAGES_IN_FLIGHT];
+	} swapchain;
 
 	f32 ns_per_tick;
 	u32 images_in_flight;

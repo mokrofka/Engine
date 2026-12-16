@@ -12,12 +12,9 @@
 // that scene, lighting, cvar, console, double buffering, profiler, serialization
 // make infinite grid
 // imgui vk backend, handle not loaded & dummy
-// separate load/make cube/texture
-// remove allocator hierarchy
 // write custom blender exporter
 // why I use swapchain format?
 // separate declaring and updating descriptors
-// use enums as index
 
 #define UnscopedEnum
 #include "shader_header.h"
@@ -108,6 +105,12 @@ struct TextureId {u32 idx;};
 struct MeshId {u32 idx;};
 struct MaterialId {u32 idx;};
 struct FontId {u32 idx;};
+
+enum PipState {
+	PipState_Def,
+	PipState_Line,
+	PipState_COUNT,
+};
 
 struct Mesh {
 	u32 base_vert;
@@ -240,21 +243,6 @@ struct MeshDesc {
 	f32 bounds_rad;
 };
 
-struct MaterialProps {
-	V3 ambient;
-	V3 diffuse;
-	V3 specular;
-	f32 shininess;
-};
-
-struct Material {
-	ShaderType type;
-	u32 pip_state;
-	MaterialProps props;
-	TextureId base_color;
-	u32 idx;
-};
-
 struct Glyph {
 	Rng2u rect;
 	f32 xoff, yoff, xadvance;
@@ -273,13 +261,14 @@ struct Font {
 };
 
 struct DrawCall {
+	u32 pip;
+	ShaderType type;
 	V3 pos;
 	V4 rot;
-	V3 scale;
+	f32 scale;
 	u32 color;
 	MeshId mesh;
-	MaterialId mat;
-	ShaderType type;
+	TextureId tex;
 	u32 flags;
 };
 
@@ -325,7 +314,7 @@ struct WaitingFont {
 	Font font;
 };
 
-#define MESH_LIST     \
+#define Mesh_XList     \
 	X(Dummy)             \
 	X(Cube)              \
 	X(MonkeyGlb)         \
@@ -339,7 +328,7 @@ struct WaitingFont {
 	X(Bubble)            \
 	X(T)                 \
 
-#define TEXTURE_LIST  \
+#define Texture_XList  \
 	X(Dummy)             \
 	X(DummyCubeMap)      \
 	X(Orange)            \
@@ -347,33 +336,18 @@ struct WaitingFont {
 	X(Barrack)           \
 	X(Bricks)            \
 
-#define MATERIAL_LIST \
-	X(Dummy)             \
-	X(Orange)            \
-	X(Container)         \
-	X(Axis)              \
-	X(Line)              \
-	X(Barrack)           \
-
 enum MeshEnum {
 #define X(name) Glue(Mesh_, name),
-	MESH_LIST
+	Mesh_XList
 #undef X
 	Mesh_COUNT,
 };
 
 enum TextureEnum {
 #define X(name) Glue(Texture_, name),
-	TEXTURE_LIST
+	Texture_XList
 #undef X
 	Texture_COUNT,
-};
-
-enum MaterialEnum {
-#define X(name) Glue(Material_, name),
-	MATERIAL_LIST
-#undef X
-	Material_COUNT,
 };
 
 enum FontEnum {
@@ -500,7 +474,7 @@ struct EntityThing {
 struct ThingDesc {
 	V3 pos;
 	V4 rot;
-	V3 scale;
+	f32 scale;
 	V3 vel;
 	u32 color;
 	Rng3 aabb;
@@ -529,7 +503,7 @@ Introspect struct Thing {
 	ThingFlags tflags;
 	V3 pos;
 	V4 rot;
-	V3 scale;
+	f32 scale;
 	Rng3 aabb;
 	V3 vel;
 	MeshId mesh;
@@ -635,21 +609,18 @@ struct GlobalState {
 	String asset_dir;
 	String shader_dir;
 	String shader_compiled_dir;
-	String models_dir;
-	String textures_dir;
-	String fonts_dir;
+	String model_dir;
+	String texture_dir;
+	String font_dir;
 	
-	MeshId meshes_ids[Mesh_COUNT];
-	TextureId textures_ids[Texture_COUNT];
-	MaterialId materials_ids[Material_COUNT];
-	FontId fonts_ids[Font_COUNT];
+	FontId font_ids[Font_COUNT];
 
-	Map<TextureId, MAX_TEXTURES> texture_id_from_str;
-	Map<MeshId, MAX_MESHES> mesh_id_from_str;
-	Map<MaterialId, MAX_MATERIALS> material_id_from_str;
-	Array<String, MAX_TEXTURES> str_from_texture_id;
-	Array<String, MAX_MESHES> str_from_mesh_id;
-	Array<String, MAX_MATERIALS> str_from_material_id;
+	// Map<TextureId, MAX_TEXTURES> texture_id_from_str;
+	// Map<MeshId, MAX_MESHES> mesh_id_from_str;
+	// Map<MaterialId, MAX_MATERIALS> material_id_from_str;
+	// Array<String, MAX_TEXTURES> str_from_texture_id;
+	// Array<String, MAX_MESHES> str_from_mesh_id;
+	// Array<String, MAX_MATERIALS> str_from_material_id;
 
 	struct ShaderCompile {
 		OS_Handle pid;
@@ -688,8 +659,6 @@ struct GlobalState {
 	i32 add_lights_count;
 	f32 ambient;
 	
-	Shader2 shader;
-	Shader2 color_shader;
 	LightId light;
 
 	f32 scale;
@@ -699,9 +668,7 @@ struct GlobalState {
 	GFX_Shader shd;
 	Array<Pipeline, GFX_MAX_PIPELINES> pipelines;
 
-	Array<Material, MAX_MATERIALS> materials;
-	Array<GFX_PipelineState, 8> pip_states;
-	Array<VArray<DrawCall>, 8> draws;
+	VArray<DrawCall> draws[PipState_COUNT];
 	Array<Bone, MAX_BONES> bones;
 	Array<M4x4, MAX_SKIN_MATRICES> inv_matrices;
 	Array<M4x4, MAX_SKIN_MATRICES> global_matrices;
@@ -793,7 +760,7 @@ struct GlobalState {
 
 	Vertex* cpu_vertices;
 	GpuState* cpu_state;
-	GpuMaterial* cpu_materials;
+	// GpuMaterial* cpu_materials;
 	GpuDrawCall* cpu_drawcalls;
 	GpuUI_Rect* cpu_ui_rects;
 	M4x4* cpu_skin_matrices;
@@ -809,7 +776,6 @@ void r_stage_wait(u64 ticket);
 void load_texture(TextureDesc* desc);
 void load_mesh(Allocator arena, MeshDesc* desc);
 TextureId make_texture_idle(TextureDesc desc);
-MaterialId make_material(Material mat);
 FontId make_font(FontDesc desc);
 FontId make_font_idle(FontDesc desc);
 
@@ -818,24 +784,15 @@ void set_cubemap(TextureId cubemap);
 void reload_shader(String name);
 void shaders_compile(Allocator arena);
 void shaders_compile_join();
-void default_pip_state(GFX_PipelineState* s);
-void apply_pip_state_raw(GFX_PipelineState s);
 void apply_pip_state(GFX_PipelineState s);
 
 void r_init();
 void drawcall_set_mesh(GpuDrawCall& draw, Mesh mesh);
 void r_end();
 
-void draw_mesh(Mesh mesh);
-void draw_mesh(MeshId mesh, MaterialId mat, V3 pos, u32 flags = 0);
-void draw_mesh(MeshEnum mesh, MaterialEnum mat, V3 pos, u32 flags = 0);
-void draw_mesh(MeshId mesh, Shader2 shader, u32 col, V3 pos);
-void draw_mesh(MeshEnum mesh, Shader2 shader, u32 col, V3 pos);
-void draw_mesh_trs(MeshId mesh, MaterialId mat, V3 pos, V4 rot, V3 scale, u32 flags = 0);
-void draw_mesh_trs(MeshEnum mesh, MaterialEnum mat, V3 pos, V4 rot, V3 scale);
-void draw_mesh_trs(MeshId mesh, Shader2 shader, u32 col, V3 pos, V4 rot, V3 scale, u32 flags = 0);
-void draw_mesh_trs(MeshEnum mesh, Shader2 shader, u32 col, V3 pos, V4 rot, V3 scale);
-void draw_thing(ThingId id);
+void draw_mesh(DrawCall call);
+// void draw_thing(ThingId id);
+void r_draw_mesh(Mesh mesh);
 
 void draw_line(V3 a, V3 b, u32 col);
 void draw_grid(V3 center, u32 slices, f32 spacing, u32 col);
@@ -857,7 +814,6 @@ void test();
 void dev_init();
 void dev_update();
 
-MeshDesc load_obj(Allocator arena, String name);
 GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb);
 Slice<MeshDesc> gltf_mesh_descs(Allocator arena, GltfInfo2 gltf);
 V3 sample_v3(Sampler s, f32 time);
@@ -919,7 +875,6 @@ void watch_directory_add(String watch_name, WatchOp op, OS_WatchFlags flags = OS
 void watch_update();
 
 ThingDesc default_thing_desc();
-MaterialProps default_material_props();
 Thing& get_thing(ThingId id);
 void push_child_thing(ThingId parent, ThingId child);
 void remove_child_thing(ThingId id);
