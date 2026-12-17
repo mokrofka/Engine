@@ -24,6 +24,7 @@ UnscopedEnum enum ShaderType {
 	Shader_Line,
 	Shader_Screen,
 	Shader_SoftwareRender,
+	Shader_COUNT
 };
 
 struct GpuState {
@@ -39,6 +40,7 @@ struct GpuState {
 	u32 lights_count;
 	u32 cubemap;
 	f32 ambient;
+	b8 light_is_off;
 };
 
 struct Vertex {

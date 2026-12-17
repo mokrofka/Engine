@@ -14,6 +14,7 @@
 // imgui vk backend, handle not loaded & dummy
 // write custom blender exporter
 // export skeleton animation blender
+// make better rendering
 
 #define UnscopedEnum
 #include "shader_header.h"
@@ -230,8 +231,8 @@ struct R_UploadOp {
 
 struct R_ProfEvent {
 	String name;
-	u32 depth : 8;
-	u32 col : 24;
+	u32 depth;
+	u32 col;
 };
 
 struct MeshDesc {
@@ -281,15 +282,6 @@ enum PendingType {
 	PendingType_Mesh,
 };
 
-// struct FinishedGpuTask {
-// 	PendingType type;
-// 	TextureId texture_id;
-// 	MeshId mesh_id;
-// 	GFX_Mesh mesh;
-// 	Texture texture;
-// 	u64 counter;
-// };
-
 struct Pending {
 	PendingType type;
 	u64 ticket;
@@ -298,15 +290,6 @@ struct Pending {
 	Texture texture;
 	Mesh mesh;
 };
-
-// struct TryStage {
-// 	MeshDesc desc;
-// 	u32 vert_buf;
-// 	u32 index_buf;
-// 	u32 vert_base;
-// 	u32 index_base;
-// 	MeshId id;
-// };
 
 struct WaitingFont {
 	FontId id;
@@ -603,6 +586,7 @@ struct GlobalState {
 	M4x4 inv_proj;
 	M4x4 inv_view_proj;
 	V4 ambient_color;
+	b32 light_is_off;
 	u32 fps;
 	
 	GFX_State gfx;

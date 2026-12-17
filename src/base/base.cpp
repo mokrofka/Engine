@@ -3934,67 +3934,44 @@ String push_str_wchar(Allocator arena, const wchar_t* in, u32 wchar_length) {
 
 ///////////////////////////////////
 // Radix
-u32 sort_i32_key_to_u32(i32 x) { return x ^ 0x80000000; }
-u32 sort_f32_key_to_u32(f32 sort_key) {
+u32 sort_u32_key_from_i32(i32 x) { return x ^ 0x80000000; }
+u32 sort_u32_key_from_f32(f32 sort_key) {
 	u32 res = bit_cast(u32, sort_key);
-	if(res & 0x80000000) {
-		res = ~res;
-	} else {
-		res |= 0x80000000;
-	}
+	if(res & 0x80000000) res = ~res;
+	else res |= 0x80000000;
 	return res;
 }
 
-void sort_radix(Slice<SortEntry> arr) {
+void sort_radix32(Slice<SortEntry32> arr) {
 	Scratch scratch;
-	SortEntry* src = arr.data;
-	SortEntry* dst = push_array(scratch, SortEntry, arr.count);
+	SortEntry32* src = arr.data;
+	SortEntry32* dst = push_array(scratch, SortEntry32, arr.count);
+	u32 n = arr.count;
 	for(u32 shift = 0; shift < 32; shift += 8) {
-		u32 counts[256] = {};
-		Loop(i, arr.count) {
-			u32 byte = (src[i].sort_key >> shift) & 0xFF;
-			counts[byte]++;
-		}
-		if(arr.count && counts[(src[0].sort_key >> shift) & 0xff] == arr.count) continue;
+		u32 hist[256] = {};
+		Loop(i, n) hist[(src[i].sort_key >> shift) & 0xFF]++;
+		if(hist[(src[0].sort_key >> shift) & 0xff] == n) continue;
 		u32 sum = 0;
-		Loop(i, 256) {
-			u32 c = counts[i];
-			counts[i] = sum;
-			sum += c;
-		}
-		Loop(i, arr.count) {
-			u32 byte = (src[i].sort_key >> shift) & 0xFF;
-			dst[counts[byte]++] = src[i];
-		}
+		Loop(i, 256) { u32 c = hist[i]; hist[i] = sum; sum += c; }
+		Loop(i, n) dst[hist[(src[i].sort_key >> shift) & 0xFF]++] = src[i];
 		swap(src, dst);
 	}
-	if(src != arr.data) mem_copy(arr.data, src, arr.count * sizeof(SortEntry));
 }
 
 void sort_radix64(Slice<SortEntry64> arr) {
 	Scratch scratch;
 	SortEntry64* src = arr.data;
 	SortEntry64* dst = push_array(scratch, SortEntry64, arr.count);
+	u32 n = arr.count;
 	for(u32 shift = 0; shift < 64; shift += 8) {
-		u32 counts[256] = {};
-		Loop(i, arr.count) {
-			u32 byte = (src[i].sort_key >> shift) & 0xFF;
-			counts[byte]++;
-		}
-		if(arr.count && counts[(src[0].sort_key >> shift) & 0xff] == arr.count) continue;
+		u32 hist[256] = {};
+		Loop(i, n) hist[(src[i].sort_key >> shift) & 0xFF]++;
+		if(hist[(src[0].sort_key >> shift) & 0xff] == n) continue;
 		u32 sum = 0;
-		Loop(i, 256) {
-			u32 c = counts[i];
-			counts[i] = sum;
-			sum += c;
-		}
-		Loop(i, arr.count) {
-			u32 byte = (src[i].sort_key >> shift) & 0xFF;
-			dst[counts[byte]++] = src[i];
-		}
+		Loop(i, 256) { u32 c = hist[i]; hist[i] = sum; sum += c; }
+		Loop(i, n) dst[hist[(src[i].sort_key >> shift) & 0xFF]++] = src[i];
 		swap(src, dst);
 	}
-	if(src != arr.data) mem_copy(arr.data, src, arr.count * sizeof(SortEntry64));
 }
 
 void tctx_init() {

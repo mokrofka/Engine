@@ -150,6 +150,15 @@ void r_stage_wait(u64 ticket) {
 	gfx_wait_semaphore(st->stage_semaphore, ticket);
 }
 
+TextureDesc decode_image(Bytes img) {
+	u32 required_channel_count = 4;
+	u32 channel_count;
+	TextureDesc res = {};
+	res.data = stbi_load_from_memory(img.data, img.count, (i32*)&res.width, (i32*)&res.height, (i32*)&channel_count, required_channel_count);
+	Assert(res.data);
+	return res;
+}
+
 void load_texture(TextureDesc* desc) {
 	Scratch scratch;
 	if(!desc->name.size) return;
@@ -993,6 +1002,7 @@ void r_end() {
 		g.cpu_state->lights_count = it;
 		g.cpu_state->cam_pos = g.cam.pos;
 		g.cpu_state->ambient = g.ambient;
+		g.cpu_state->light_is_off = g.light_is_off;
 	}
 	
 	struct {
@@ -2019,9 +2029,9 @@ void test_sort() {
 		Scratch scratch;
 		log_info("radix");
 		i32 arr[] = {0, -4, -3, 7, 3};
-		var entries = push_slice(scratch, SortEntry, ArrayCount(arr));
-		Loop(i, ArrayCount(arr)) entries[i] = {u32(i), sort_i32_key_to_u32(arr[i])};
-		sort_radix(entries);
+		var entries = push_slice(scratch, SortEntry32, ArrayCount(arr));
+		Loop(i, ArrayCount(arr)) entries[i] = {u32(i), sort_u32_key_from_i32(arr[i])};
+		sort_radix32(entries);
 		Loop(i, ArrayCount(arr)) {
 			print("%i ", arr[entries[i].idx]);
 		}
@@ -2068,12 +2078,12 @@ void test_sort() {
 			Scratch scratch;
 			log_info("Count %i", counts[i]);
 			rand_shuffle(arrs[i]);
-			var entries = push_slice(scratch, SortEntry, counts[i]);
+			var entries = push_slice(scratch, SortEntry32, counts[i]);
 			Loop(j, counts[i]) entries[j] = {u32(j), arrs[i][j]};
 			{
 				u64 s = cpu_now();
 				Scratch scratch;
-				sort_radix(entries);
+				sort_radix32(entries);
 				log_info("%fms", ms_from_tsc(cpu_now()-s));
 			}
 		}
@@ -2265,9 +2275,9 @@ void dev_update() {
 					im::SetKeyboardFocusHere();
 				}
 				im::InputTextWithHint("##q", "Type a window name...", query, sizeof(query));
-				var entries = alloca_slice(SortEntry, g.windows.count);
+				var entries = alloca_slice(SortEntry32, g.windows.count);
 				Loop(i, g.windows.count) entries[i] = {u32(i), ~fuzzy_score(query, g.windows[i].name)};
-				sort_radix(entries);
+				sort_radix32(entries);
 				i32 chosen = -1;
 				Loop(i, g.windows.count) {
 					var& w = g.windows[entries[i].idx];
@@ -2365,6 +2375,7 @@ void dev_update() {
 								mem_zero_array(g.lights.pool.data, MAX_LIGHTS-1);
 							}
 							im::DragFloat("ambient", &g.ambient, 0.01, 0, 1);
+							im::Checkbox("light is off", (bool*)&g.light_is_off);
 						}break;
 						case WindowOp_Profiler: {
 							var& prof = prof_st;
@@ -4027,7 +4038,19 @@ struct Header {
 	u32 vert_off;
 	u32 index_count;
 	u32 index_off;
+	u32 img_size;
+	u32 img_off;
 };
+
+// struct MeshData {
+// 	u32 vert_count;
+// 	u32 vert_off;
+// 	u32 index_count;
+// 	u32 index_off;
+// };
+// struct Header2 {
+// 	u32 mesh_data_count;
+// };
 
 void init_game() {
 	ProfFunc;
@@ -4040,7 +4063,9 @@ void init_game() {
 		set_cubemap(make_texture_async({.name = "night_cubemap", .is_cube = true}));
 		
 		{
-			Bytes data = os_file_path_read_all(scratch, "/home/Mok/Blender/tmp/cube.bin");
+			// Bytes data = os_file_path_read_all(scratch, "/home/Mok/Blender/tmp/cube.bin");
+			Bytes data = os_file_path_read_all(scratch, "/home/Mok/dev/Engine/assets/models/tmp/Cube.001.bin");
+			// Bytes data = os_file_path_read_all(scratch, "/home/Mok/dev/Engine/assets/models/tmp/1_body.bin");
 			Header* h = (Header*)data.data;
 			struct Vertex2 {
 				V3 pos;
@@ -4059,10 +4084,10 @@ void init_game() {
 			}
 			make_mesh_blocking_at({Mesh_Tmp}, {.vertices = vertices, .indices = indices, .aabb = aabb});
 			
-			var buf = os_file_path_read_all(scratch, "/home/Mok/Blender/tmp/body.png");
-			i32 width, height, c;
-			u8* res = stbi_load_from_memory(buf.data, buf.count, &width, &height, &c, 4);
-			make_texture_blocking_at({Texture_Tmp}, {.data = res, .width = u32(width), .height = u32(height)});
+			if(h->img_size) {
+				var img = slice_off(data, h->img_off, h->img_size);
+				make_texture_blocking_at({Texture_Tmp}, decode_image(img));
+			}
 		}
 
 		Rng3 triangle_aabb = rng3_empty();

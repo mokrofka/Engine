@@ -2467,10 +2467,10 @@ template<typename T, typename Cmp> void sort_merge(Allocator alloc, Slice<T> arr
 
 ///////////////////////////////////
 // Radix
-u32 sort_i32_key_to_u32(i32 x);
-u32 sort_f32_key_to_u32(f32 sort_key);
+u32 sort_u32_key_from_i32(i32 x);
+u32 sort_u32_key_from_f32(f32 sort_key);
 
-struct SortEntry {
+struct SortEntry32 {
 	u32 idx;
 	u32 sort_key;
 };
@@ -2478,7 +2478,7 @@ struct SortEntry64 {
 	u64 idx;
 	u64 sort_key;
 };
-void sort_radix(Slice<SortEntry> arr);
+void sort_radix32(Slice<SortEntry32> arr);
 void sort_radix64(Slice<SortEntry64> arr);
 
 ////////////////////////////////////////////////////////////////////////

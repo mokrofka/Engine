@@ -21,7 +21,7 @@ typedef float16_t f16;
 typedef float  f32;
 typedef double f64;
 
-typedef u8  b8;
+typedef bool b8;
 typedef i32 b32;
 
 typedef float2 V2;

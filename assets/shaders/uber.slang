@@ -167,28 +167,17 @@ FS_Entry V4 fs_uber(VSOutput in) {
 	switch(draw.type) {
 		case Shader_Cube: {
 			o = sample_cube(st.cubemap, in.norm);
-			// sample = sample_texture(in.texture, in.uv);
 		}break;
 		case Shader_Color: {
 			o = drawcalls[in.id].color;
 		}break;
 		case Shader_Texture: {
-			// u32 tex = materials[draw.mat].tex;
 			u32 tex = draw.tex;
 			o = sample_texture(tex, in.uv);
-			// Light light = lights[0];
-			// V3 n = normalize(in.norm_ws);
-			// V3 p = in.pos_ws;
-			// V3 delta = light.pos - p;
-			// f32 dist = length(delta);
-			// V3 L = delta / dist;
-			// f32 diffuse = max(dot(n, L), 0);
-			// f32 attenuation = max(1 - dist / light.rad, 0.0);
-			// V3 light_contribution = rgba_from_u32(light.color).xyz * light.intensity * diffuse * attenuation;
-			// o.rgb *= light_contribution;
-
-			V3 res = do_light(10, in.pos_ws, normalize(in.norm_ws));
-			o.rgb *= res;
+			if(!st.light_is_off) {
+				V3 res = do_light(10, in.pos_ws, normalize(in.norm_ws));
+				o.rgb *= res;
+			}
 		}break;
 		case Shader_VertColor: {
 			o = in.color;
