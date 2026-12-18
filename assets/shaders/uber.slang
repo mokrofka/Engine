@@ -19,7 +19,6 @@ VS_Entry VSOutput vs_uber(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u
 			in = vertices[draw.mesh.base + vert_id];
 		}
 	}
-
 	switch(draw.type) {
 		case Shader_Cube: {
 			M4x4 view = st.view;
@@ -195,6 +194,7 @@ FS_Entry V4 fs_uber(VSOutput in) {
 			// if(o.w < 0.1) discard;
 		// }break;
 	}
+	o.w = rgba_from_u32(draw.color).w;
 	return o;
 }
 

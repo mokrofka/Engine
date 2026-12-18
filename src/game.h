@@ -32,21 +32,20 @@
 
 namespace ImGui {IMGUI_API const char*   GetKeyChordName(ImGuiKeyChord key_chord);}
 namespace im = ImGui;
-
-#define ImBegin(str, ...) 						 DeferLoop(im::Begin(str, ##__VA_ARGS__), im::End())
-#define ImBeginChild(str, ...) 		DeferLoop(im::BeginChild(str, ##__VA_ARGS__), im::EndChild())
-#define ImBeginGroup()											DeferLoop(im::BeginGroup(), im::EndGroup())
-#define ImBeginToolTip()									DeferLoopIf(im::BeginTooltip(), im::EndTooltip())
-#define ImBeginTabBar(str)							DeferLoopIf(im::BeginTabBar(str), im::EndTabBar())
-#define ImBeginTabItem(str, ...)	DeferLoopIf(im::BeginTabItem(str, nil, ##__VA_ARGS__), im::EndTabItem())
-#define ImBeginMainMenuBar()					DeferLoopIf(im::BeginMainMenuBar(), im::EndMainMenuBar())
-#define ImBeginMenuBar(str)						DeferLoopIf(im::BeginMenuBar(str), im::EndMenuBar())
-#define ImBeginMenu(str)									DeferLoopIf(im::BeginMenu(str), im::EndMenu())
-#define ImBeginPopup(str, ...)			DeferLoopIf(im::BeginPopup(str, ##__VA_ARGS__), im::EndPopup())
-#define ImGuiTreeNode(str)							DeferLoopIf(im::TreeNode(str), im::TreePop())
-#define ImPushID(id) 												DeferLoop(im::PushID(id), im::PopID())
-#define ImPushFont(font, size) 		DeferLoop(im::PushFont(font, size), im::PopFont())
-#define ImPushClipRect(rect)   		DeferLoop(im::PushClipRect(rect.min, rect.max, true), im::PopClipRect())
+#define ImBegin(str, ...)        DeferLoop(im::Begin(str, ##__VA_ARGS__), im::End())
+#define ImBeginChild(str, ...)   DeferLoop(im::BeginChild(str, ##__VA_ARGS__), im::EndChild())
+#define ImBeginGroup()           DeferLoop(im::BeginGroup(), im::EndGroup())
+#define ImBeginToolTip()         DeferLoopIf(im::BeginTooltip(), im::EndTooltip())
+#define ImBeginTabBar(str)       DeferLoopIf(im::BeginTabBar(str), im::EndTabBar())
+#define ImBeginTabItem(str, ...) DeferLoopIf(im::BeginTabItem(str, nil, ##__VA_ARGS__), im::EndTabItem())
+#define ImBeginMainMenuBar()     DeferLoopIf(im::BeginMainMenuBar(), im::EndMainMenuBar())
+#define ImBeginMenuBar(str)      DeferLoopIf(im::BeginMenuBar(str), im::EndMenuBar())
+#define ImBeginMenu(str)         DeferLoopIf(im::BeginMenu(str), im::EndMenu())
+#define ImBeginPopup(str, ...)   DeferLoopIf(im::BeginPopup(str, ##__VA_ARGS__), im::EndPopup())
+#define ImGuiTreeNode(str)       DeferLoopIf(im::TreeNode(str), im::TreePop())
+#define ImPushID(id)             DeferLoop(im::PushID(id), im::PopID())
+#define ImPushFont(font, size)   DeferLoop(im::PushFont(font, size), im::PopFont())
+#define ImPushClipRect(rect)     DeferLoop(im::PushClipRect(rect.min, rect.max, true), im::PopClipRect())
 
 #if BUILD_DEV
  #define GfxProfBeginBlock(cmd, str) r_prof_begin_block(cmd, str)
@@ -69,6 +68,7 @@ namespace im = ImGui;
 #define MAX_SKIN_MATRICES 16
 #define MAX_BONES 							 16
 #define MAX_RUNTIME_BONES 16
+#define MAX_DRAW_CALLS    (1*KB)
 
 #define LIGHTGRAY  u32_from_rgba(200, 200, 200, 255)   // Light Gray
 #define GRAY       u32_from_rgba(130, 130, 130, 255)   // Gray
@@ -98,17 +98,27 @@ namespace im = ImGui;
 #define MAGENTA    u32_from_rgba(255, 0, 255, 255)     // Magenta
 #define RAYWHITE   u32_from_rgba(245, 245, 245, 255)   // My own White (raylib logo)
 
-MakeId(OpaqueId);
-MakeId(ThingId);
+MakeId(EntId);
 MakeId(LightId);
 struct TextureId {u32 idx;};
 struct MeshId {u32 idx;};
 struct MaterialId {u32 idx;};
 struct FontId {u32 idx;};
 
+enum R_Layer {
+	R_Layer_Opaque,
+	R_Layer_Transparent,
+	R_Layer_UI,
+};
+
+enum MaterialEnum {
+	Material_Container,
+};
+
 enum PipState {
 	PipState_Def,
 	PipState_Line,
+	PipState_Blend,
 	PipState_COUNT,
 };
 
@@ -243,26 +253,26 @@ struct MeshDesc {
 	f32 bounds_rad;
 };
 
-struct Glyph {
-	Rng2u rect;
-	f32 xoff, yoff, xadvance;
-};
+// struct Glyph {
+// 	Rng2u rect;
+// 	f32 xoff, yoff, xadvance;
+// };
 
-struct FontDesc {
-	String name;
-	u32 font_height;
-	u8* data;
-};
+// struct FontDesc {
+// 	String name;
+// 	u32 font_height;
+// 	u8* data;
+// };
 
-struct Font {
-	u32 font_height;
-	TextureId texture;
-	Glyph glyphs[96];
-};
+// struct Font {
+// 	u32 font_height;
+// 	TextureId texture;
+// 	Glyph glyphs[96];
+// };
 
 struct DrawCall {
 	u32 pip;
-	ShaderType type;
+	u32 type;
 	V3 pos;
 	V4 rot;
 	f32 scale;
@@ -272,9 +282,30 @@ struct DrawCall {
 	u32 flags;
 };
 
-struct DrawBatch {
-	GFX_PipelineState state;
-	VArray<DrawCall> draws;
+struct DrawItem {
+	V3 pos;
+	V4 rot;
+	f32 scale;
+	u32 color;
+	u32 tex;
+	u32 flags;
+	u32 material;
+	u32 type;
+};
+
+struct DrawParams {
+	V3 pos;
+	V4 rot = QUAT_IDENTITY;
+	f32 scale = 1;
+	u32 pip = PipState_Def;
+	u32 type  = Shader_Texture;
+	u32 color = WHITE;
+	u32 mesh;
+	u32 tex;
+	u32 layer;
+	u32 flags;
+	u32 material;
+	b32 transparent;
 };
 
 enum PendingType {
@@ -291,10 +322,10 @@ struct Pending {
 	Mesh mesh;
 };
 
-struct WaitingFont {
-	FontId id;
-	Font font;
-};
+// struct WaitingFont {
+// 	FontId id;
+// 	Font font;
+// };
 
 #define Mesh_XList     \
 	X(Dummy)             \
@@ -334,11 +365,6 @@ enum TextureEnum {
 	Texture_COUNT,
 };
 
-enum FontEnum {
-	Font_Dummy,
-	Font_COUNT,
-};
-
 enum WindowOp {
 	WindowOp_Game,
 	WindowOp_Profiler,
@@ -371,25 +397,6 @@ struct Camera2 {
 	V2 zoom2;
 };
 
-struct ProfColors {
-	u32 work;
-	u32 sleep;
-	u32 job;
-	u32 async;
-	u32 selected;
-	u32 hovered;
-	u32 border;
-	u32 text;
-	u32 text_dim;
-	u32 current_frame;
-	u32 frame_ok;     // < 16ms
-	u32 frame_warn;   // 16-20ms
-	u32 frame_bad;    // > 20ms
-	u32 mem_used;
-	u32 mem_committed;
-	u32 mem_cap;
-};
-
 enum JsType {
 	JsType_Null,
 	JsType_Bool,
@@ -399,9 +406,7 @@ enum JsType {
 	JsType_Obj,
 };
 
-struct JsObj {
-	Slice<struct JsField> fields;
-};
+struct JsObj { Slice<struct JsField> fields; };
 
 struct JsVal {
 	JsType type;
@@ -444,18 +449,7 @@ struct WatchDirectory {
 	WatchOp op;
 };
 
-typedef u32 EntityFlags;
-enum {
-	EntityFlag_Referenced = 1,
-	EntityFlag_NotRender,
-};
-
-struct EntityThing {
-	String name;
-	EntityFlags flags;
-};
-
-struct ThingDesc {
+struct EntDesc {
 	V3 pos;
 	V4 rot;
 	f32 scale;
@@ -466,25 +460,12 @@ struct ThingDesc {
 	MaterialId mat_id;
 };
 
-typedef u32 ThingFlags;
-enum {
-	ThingFlag_1 = 1,
-	ThingFlag_2,
-	ThingFlag_3,
-};
-
-#define FIELD
-#define UI_FIELD
-#define PUSH_FIELD
-Introspect struct Thing {
+Introspect struct Ent {
 	u32 parent;
 	u32 next;
 	u32 prev;
 	u32 first;
-	u32 last;
 	String name;
-	EntityFlags flags;
-	ThingFlags tflags;
 	V3 pos;
 	V4 rot;
 	f32 scale;
@@ -493,30 +474,7 @@ Introspect struct Thing {
 	MeshId mesh;
 	MaterialId mat;
 	u32 color;
-	f32 elapsed;
-	f32 angle;
-	u32 serialized_idx;
 	b32 active;
-};
-
-typedef u32 ThingState;
-enum {
-	ThingState_OnFire = 1<<0,
-	ThingState_Flying = 1<<1,
-	ThingState_Poisoned = 1<<2,
-};
-
-#define THING_LIST \
-	X(Thing_Cube0) \
-	X(Thing_Cube1) \
-	X(Thing_Monkey) \
-
-enum ThingEnum {
-	Thing_Null,
-#define X(x) x,
-	THING_LIST
-#undef X
-	ThingEnum_COUNT,
 };
 
 struct GltfInfo {
@@ -548,26 +506,7 @@ struct GltfInfo2 {
 	Slice<M4x4> inv_matrices;
 };
 
-struct ThingIter {
-	Thing* data;
-	u32 count;
-	u32* dense;
-	u8* gens;
-	u32 idx;
-	ThingId id;
-};
-
-struct Model {
-	Slice<MeshId> meshes;
-	Slice<MaterialId> materials;
-};
-
-struct Shader2 {
-	u32 pip;
-	ShaderType type;
-};
-
-struct RenderTarget2 {
+struct RenderTarget {
 	GFX_Image img;
 	GFX_View view;
 	u32 width;
@@ -598,7 +537,7 @@ struct GlobalState {
 	String texture_dir;
 	String font_dir;
 	
-	FontId font_ids[Font_COUNT];
+	// FontId font_ids[Font_COUNT];
 
 	// Map<TextureId, MAX_TEXTURES> texture_id_from_str;
 	// Map<MeshId, MAX_MESHES> mesh_id_from_str;
@@ -637,7 +576,7 @@ struct GlobalState {
 	u64 cur_input[(256+63)/64];
 
 	u32 things_count;
-	PoolGen<Thing, MAX_THINGS, ThingId> things;
+	PoolGen<Ent, MAX_THINGS, EntId> things;
 	u32 lights_count;
 	PoolGen<Light, MAX_LIGHTS, LightId> lights;
 	
@@ -653,20 +592,29 @@ struct GlobalState {
 	GFX_Shader shd;
 	Array<Pipeline, GFX_MAX_PIPELINES> pipelines;
 
-	VArray<DrawCall> draws[PipState_COUNT];
+	Array<DrawItem, MAX_DRAW_CALLS> draw_items;
+	Array<SortEntry64, MAX_DRAW_CALLS> draw_entries;
+	Array<u32, MAX_DRAW_CALLS> inst_idx;
+
+	///////////////////////////////////
+	// Skeleton Anim
 	Array<Bone, MAX_BONES> bones;
 	Array<M4x4, MAX_SKIN_MATRICES> inv_matrices;
 	Array<M4x4, MAX_SKIN_MATRICES> global_matrices;
 	Array<M4x4, MAX_SKIN_MATRICES> skin_matrices;
 	Array<Bone, MAX_RUNTIME_BONES> runtime_bones;
 	Animation anim;
-	Model model;
 
 	Array<Mesh, MAX_MESHES> meshes;
 	Array<Texture, MAX_TEXTURES> textures;
-	Array<Font, MAX_FONTS> fonts;
+	// Array<Font, MAX_FONTS> fonts;
 	u32 texture_count;
 	u32 cubemap_count;
+
+	Array<Vertex, MAX_DEBUG_LINES> draw_lines;
+	Array<V3, KB> persistent_lines;
+	Array<UI_Rect, MAX_DEBUG_LINES> draw_rects;
+	TextureId cur_cubemap;
 
 	////////////////////////////////////////////////////////////////////////
 	// Render
@@ -681,24 +629,23 @@ struct GlobalState {
 	GFX_Cmd render_cmds[GFX_FRAMES_IN_FLIGHT];
 	GFX_Cmd upload_cmds[GFX_FRAMES_IN_FLIGHT];
 
+	GFX_Sampler sampler;
+
+	///////////////////////////////////
+	// Pipelines
 	u32 z_pass_pip;
 	u32 uber_pip;
 	u32 ui_rect_pip;
 	u32 cur_pip;
 	u32 prev_pip;
 	GFX_PipelineState prev_pip_state;
-	GFX_Sampler sampler;
 
-	RenderTarget2 color_target;
-	RenderTarget2 resolve_target;
-	RenderTarget2 depth_target;
+	///////////////////////////////////
+	// Targets
+	RenderTarget color_target;
+	RenderTarget resolve_target;
+	RenderTarget depth_target;
 	GFX_Sync swapchain_sync;
-
-	Array<Vertex, MAX_DEBUG_LINES> draw_lines;
-	Array<V3, KB> persistent_lines;
-	Array<UI_Rect, MAX_DEBUG_LINES> draw_rects;
-	
-	TextureId cur_cubemap;
 	
 	///////////////////////////////////
 	// Profiler
@@ -707,8 +654,8 @@ struct GlobalState {
 	u32 stack_depth;
 	u32 stack_idx[32];
 	u32 inflight_query_count[GFX_FRAMES_IN_FLIGHT];
-	Array<R_ProfEvent, 32> inflight_events[GFX_FRAMES_IN_FLIGHT];
-	GFX_Callibration inflight_cal[GFX_FRAMES_IN_FLIGHT];
+	Array<R_ProfEvent, 32> in_flight_events[GFX_FRAMES_IN_FLIGHT];
+	GFX_Callibration in_flight_cal[GFX_FRAMES_IN_FLIGHT];
 
 	///////////////////////////////////
 	// Pending
@@ -718,7 +665,7 @@ struct GlobalState {
 	// QueueSPSC<TryStage, 256> try_stage_queue;
 	// Mutex try_stage_mutex;
 	Mutex texture_mutex;
-	QueueSPSC<WaitingFont, 32> waiting_fonts;
+	// QueueSPSC<WaitingFont, 32> waiting_fonts;
 	Mutex font_mutex;
 
 	///////////////////////////////////
@@ -745,7 +692,7 @@ struct GlobalState {
 
 	Vertex* cpu_vertices;
 	GpuState* cpu_state;
-	// GpuMaterial* cpu_materials;
+	Material* cpu_materials;
 	GpuDrawCall* cpu_drawcalls;
 	GpuUI_Rect* cpu_ui_rects;
 	M4x4* cpu_skin_matrices;
@@ -761,8 +708,8 @@ void r_stage_wait(u64 ticket);
 void load_texture(TextureDesc* desc);
 void load_mesh(Allocator arena, MeshDesc* desc);
 TextureId make_texture_idle(TextureDesc desc);
-FontId make_font(FontDesc desc);
-FontId make_font_idle(FontDesc desc);
+// FontId make_font(FontDesc desc);
+// FontId make_font_idle(FontDesc desc);
 
 void set_cubemap(TextureId cubemap);
 
@@ -775,7 +722,7 @@ void r_init();
 void drawcall_set_mesh(GpuDrawCall& draw, Mesh mesh);
 void r_end();
 
-void draw_mesh(DrawCall call);
+// void draw_mesh(DrawCall call);
 // void draw_thing(ThingId id);
 void r_draw_mesh(Mesh mesh);
 
@@ -784,8 +731,7 @@ void draw_grid(V3 center, u32 slices, f32 spacing, u32 col);
 void draw_cuboid(Rng3 rng, u32 col);
 void draw_rect(Rng2 rect, u32 col, f32 corner_radius = 0, f32 border_thickness = 0, f32 edge_softness = 0);
 void draw_texture(Rng2 dst, Rng2 src, TextureId tex, u32 col, f32 corner_radius = 0, f32 border_thickness = 0, f32 edge_softness = 0);
-void draw_texture(Rng2 rect, TextureId tex);
-void draw_text(FontId font, V2 pos, String str, u32 col, u32 font_height);
+// void draw_text(FontId font, V2 pos, String str, u32 col, u32 font_height);
 
 void imgui_init();
 void imgui_image(TextureId id, V2 pos);
@@ -859,12 +805,12 @@ void watch_add(String watch_name, WatchOp op);
 void watch_directory_add(String watch_name, WatchOp op, OS_WatchFlags flags = OS_WatchFlag_Modify);
 void watch_update();
 
-ThingDesc default_thing_desc();
-Thing& get_thing(ThingId id);
-void push_child_thing(ThingId parent, ThingId child);
-void remove_child_thing(ThingId id);
+EntDesc default_thing_desc();
+Ent& get_thing(EntId id);
+void push_child_thing(EntId parent, EntId child);
+void remove_child_thing(EntId id);
 
-String dumb_struct(Allocator arena, Slice<MemberDefinition> members, void* ptr, EntityFlags flags = {});
+String dumb_struct(Allocator arena, Slice<MemberDefinition> members, void* ptr);
 void dumb_struct_load(Slice<MemberDefinition> members, void* ptr, Parser* parser);
 
 void init();
@@ -877,11 +823,11 @@ b32 input_key_was_up(Key key);
 b32 input_key_pressed(Key key);
 b32 input_key_released(Key key);
 
-ThingId make_thing(ThingDesc desc);
-void destroy_thing(ThingId id);
+EntId make_thing(EntDesc desc);
+void destroy_thing(EntId id);
 void select_obj();
-void save_game_state();
-void load_game_state();
+// void save_game_state();
+// void load_game_state();
 void make_lights(u32 count, V2 rng);
 void init_game();
 void update_game();

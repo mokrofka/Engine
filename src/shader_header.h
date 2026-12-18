@@ -4,7 +4,7 @@ UnscopedEnum enum Bindings {
 	Binding_Textures,
 	Binding_Samplers,
 	Binding_CubeTextures,
-	// Binding_Materials,
+	Binding_Materials,
 	Binding_Lights,
 	Binding_DrawCtx,
 	Binding_SoftwareRender,
@@ -15,17 +15,38 @@ UnscopedEnum enum Bindings {
 	Binding_SkinMatrices,
 };
 
-UnscopedEnum enum ShaderType {
-	Shader_None,
-	Shader_Cube,
-	Shader_Color,
-	Shader_Texture,
-	Shader_VertColor,
-	Shader_Line,
-	Shader_Screen,
-	Shader_SoftwareRender,
-	Shader_COUNT
+// UnscopedEnum enum ShaderType {
+// 	Shader_None,
+// 	Shader_Cube,
+// 	Shader_Color,
+// 	Shader_Texture,
+// 	Shader_VertColor,
+// 	Shader_Line,
+// 	Shader_Screen,
+// 	Shader_SoftwareRender,
+// 	Shader_COUNT
+// };
+
+#define	Shader_None 0
+#define	Shader_Cube 1
+#define	Shader_Color 2
+#define	Shader_Texture 3
+#define	Shader_VertColor 4
+#define	Shader_Line 5
+#define	Shader_Screen 6
+#define	Shader_SoftwareRender 7
+#define	Shader_COUNT 8
+
+UnscopedEnum enum LightType {
+ LightType_Point,
+ LightType_Dir,
+ LightType_Spot,
+ LightType_COUNT,
 };
+
+#define DrawCallFlag_Skeleton    (1<<0)
+#define DrawCallFlag_Indexed     (1<<1)
+#define DrawCallFlag_CpuVertices (1<<2)
 
 struct GpuState {
 	alignas(16) M4x4 projection_view;
@@ -52,13 +73,6 @@ struct Vertex {
 	alignas(4) V2f16 uv;
 };
 
-#define DrawCallFlag_Skeleton    (1<<0)
-#define DrawCallFlag_Indexed     (1<<1)
-#define DrawCallFlag_CpuVertices (1<<2)
-#define LightType_Point 0
-#define LightType_Dir   1
-#define LightType_Spot  2
-
 struct DrawCallMesh {
 	u32 count;
 	u32 instance_count;
@@ -67,10 +81,16 @@ struct DrawCallMesh {
 	i32 vert_off;
 };
 
+struct Material {
+	u32 color_tex;
+	u32 color;
+	u32 flags;
+};
+
 struct Glue(Gpu, DrawCall) {
-	DrawCallMesh mesh;
 	alignas(16) M4x4 model;
-	ShaderType type;
+	DrawCallMesh mesh;
+	u32 type;
 	u32 tex;
 	u32 mat;
 	u32 cur_resolve_idx;
@@ -78,18 +98,10 @@ struct Glue(Gpu, DrawCall) {
 	u32 flags;
 };
 
-// struct Glue(Gpu, Material) {
-// 	alignas(16) V3 ambient;
-// 	alignas(16) V3 diffuse;
-// 	alignas(16) V3 specular;
-// 	f32 shininess;
-// 	u32 tex;
-// };
-
 struct Glue(Gpu, Light) {
 	alignas(16) V3 pos;
 	alignas(16) V3 dir;
-	u32 type;
+	LightType type;
 	u32 color;
 	f32 intensity;
 	f32 rad;

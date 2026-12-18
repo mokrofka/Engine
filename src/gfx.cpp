@@ -490,7 +490,7 @@ GFX_Pipeline gfx_make_pipeline(GFX_PipelineDesc desc) {
 	u32 stages_count = 0;
 	VkPipelineShaderStageCreateInfo stages[2] = {};
 	if(!desc.vs_main.size) desc.vs_main = "vs_main";
-	u8* vs_main = alloca_str_copy(desc.vs_main);
+	u8* vs_main = str_copy_alloca(desc.vs_main);
 	stages[stages_count++] = {
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
 		.stage = VK_SHADER_STAGE_VERTEX_BIT,
@@ -499,7 +499,7 @@ GFX_Pipeline gfx_make_pipeline(GFX_PipelineDesc desc) {
 	};
 	if(!desc.only_vert) {
 		if(!desc.fs_main.size) desc.fs_main = "fs_main";
-		u8* fs_main = alloca_str_copy(desc.fs_main);
+		u8* fs_main = str_copy_alloca(desc.fs_main);
 		stages[stages_count++] = {
 			.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
 			.stage = VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -1253,20 +1253,20 @@ void gfx_cmd_face_winding(GFX_Cmd cmd, GFX_FaceWinding fw)        { st->gfx.CmdS
 void gfx_cmd_depth_test(GFX_Cmd cmd, b32 disable)                 { st->gfx.CmdSetDepthTestEnable(cmd, !disable); }
 void gfx_cmd_depth_write(GFX_Cmd cmd, b32 enable)                 { st->gfx.CmdSetDepthWriteEnable(cmd, enable); }
 void gfx_cmd_depth_compare(GFX_Cmd cmd, GFX_CompareOp op)         { st->gfx.CmdSetDepthCompareOp(cmd, vk_compare_op(op)); }
-void gfx_cmd_color_blend_enable(GFX_Cmd cmd, b32 enable)          { VkBool32 enabled = enable; st->gfx.CmdSetColorBlendEnableEXT(cmd, 0, 1, &enabled); }
-void gfx_cmd_color_blend_equation(GFX_Cmd cmd, GFX_BlendState bs) {
+void gfx_cmd_color_blend_enable(GFX_Cmd cmd, b32 enable)          { st->gfx.CmdSetColorBlendEnableEXT(cmd, 0, 1, (VkBool32*)&enable); }
+void gfx_cmd_color_blend_equation(GFX_Cmd cmd, GFX_BlendEquation be) {
 	VkColorBlendEquationEXT equation = {
-		.srcColorBlendFactor = vk_blend_factor(bs.src_factor_rgb),
-		.dstColorBlendFactor = vk_blend_factor(bs.dst_factor_rgb),
-		.colorBlendOp = vk_blend_op(bs.op_rgb),
-		.srcAlphaBlendFactor = vk_blend_factor(bs.src_factor_alpha),
-		.dstAlphaBlendFactor = vk_blend_factor(bs.dst_factor_alpha),
-		.alphaBlendOp = vk_blend_op(bs.op_alpha),
+		.srcColorBlendFactor = vk_blend_factor(be.src_factor_rgb),
+		.dstColorBlendFactor = vk_blend_factor(be.dst_factor_rgb),
+		.colorBlendOp = vk_blend_op(be.op_rgb),
+		.srcAlphaBlendFactor = vk_blend_factor(be.src_factor_alpha),
+		.dstAlphaBlendFactor = vk_blend_factor(be.dst_factor_alpha),
+		.alphaBlendOp = vk_blend_op(be.op_alpha),
 	};
 	st->gfx.CmdSetColorBlendEquationEXT(cmd, 0, 1, &equation);
 };
-void gfx_cmd_color_blend_mask(GFX_Cmd cmd, GFX_BlendState bs) {
-	VkColorComponentFlags write_mask = vk_color_write_mask(bs.write_mask);
+void gfx_cmd_color_write_mask(GFX_Cmd cmd, GFX_ColorMask mask) {
+	VkColorComponentFlags write_mask = vk_color_write_mask(mask);
 	st->gfx.CmdSetColorWriteMaskEXT(cmd, 0, 1, &write_mask);
 }
 void gfx_cmd_sample(GFX_Cmd cmd, u32 sample_count) {
@@ -1279,16 +1279,14 @@ void gfx_cmd_sample_mask(GFX_Cmd cmd, u32 sample_count, u32 mask) {
 	st->gfx.CmdSetSampleMaskEXT(cmd, s, &m);
 }
 void gfx_cmd_alpha_to_coverage(GFX_Cmd cmd, b32 enable) { st->gfx.CmdSetAlphaToCoverageEnableEXT(cmd, false); }
-
 void gfx_cmd_bind_pipeline(GFX_Cmd cmd, GFX_Pipeline pip) { st->gfx.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pip); }
-
 void gfx_cmd_push_constants(GFX_Cmd cmd, GFX_DrawCtx constants) {
 	st->gfx.CmdPushConstants(cmd, st->gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(GFX_DrawCtx), &constants);
 }
 void gfx_cmd_draw(GFX_Cmd cmd, u32 base_vert, u32 vert_count, u32 instance_count, u32 base_instance) {
 	st->gfx.CmdDraw(cmd, vert_count, instance_count, base_vert, base_instance);
 }
-void gfx_cmd_draw_indirect(GFX_Cmd cmd, Rng1u rng, u64 buf, u32 offset, u32 stride) {
+void gfx_cmd_draw_indirect(GFX_Cmd cmd, Rng1u rng, u64 buf, u32 stride) {
 	var& g = st->gfx;
 	g.CmdDrawIndirect(cmd, g.cpu_buf, buf + rng.min*stride, rng1u_dim(rng), stride);
 }

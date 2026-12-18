@@ -96,7 +96,7 @@ VkBind(Binding_Textures)       Texture2D textures[];
 VkBind(Binding_Samplers)       SamplerState samplers[];
 VkBind(Binding_CubeTextures)   TextureCube cube_texture[];
 VkBind(Binding_State)          StructuredBuffer<GpuState> state;
-// VkBind(Binding_Materials)      StructuredBuffer<Material> materials;
+VkBind(Binding_Materials)      StructuredBuffer<Material> materials;
 VkBind(Binding_Lights)    					StructuredBuffer<Light> lights;
 VkBind(Binding_DrawCtx)        StructuredBuffer<DrawCall> drawcalls;
 // VkBind(Bindings.SoftwareRender) StructuredBuffer<u32> software_render;

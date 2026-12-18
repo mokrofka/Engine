@@ -669,41 +669,42 @@ void println(String fmt, ...);
 #define EULER    	    2.71828182846f
 #define FLOAT_EPSILON 1e-5f
 
-union V2 {struct{f32 x,y;}; f32 v[2];};
-union V2i {struct{i32 x,y;}; i32 v[2];};
-union V2u {struct{u32 x,y;}; u32 v[2];};
-union V2b {struct{b32 x,y;}; b32 v[2];};
-union V2u8 {struct{u8 x,y;}; u8 v[2];};
-union V2i8 {struct{i8 x,y;}; i8 v[2];};
+union V2u8  {struct{u8 x,y;}; u8 v[2];};
+union V2i8  {struct{i8 x,y;}; i8 v[2];};
 union V2i16 {struct{i16 x,y;}; i16 v[2];};
 union V2u16 {struct{u16 x,y;}; u16 v[2];};
+union V2u   {struct{u32 x,y;}; u32 v[2];};
+union V2i   {struct{i32 x,y;}; i32 v[2];};
 union V2f16 {struct{f16 x,y;}; f16 v[2];};
+union V2    {struct{f32 x,y;}; f32 v[2];};
+typedef V2i V2b;
 
-union V3 {struct{f32 x,y,z;}; struct{V2 xy;}; f32 v[3];};
-union V3u {struct{u32 x,y,z;}; u32 v[3];};
-union V3b {struct{b32 x,y,z;}; b32 v[3];};
-union V3u8 {struct{u8 x,y,z;}; u8 v[3];};
-union V3i8 {struct{i8 x,y,z;}; i8 v[3];};
+union V3u8  {struct{u8 x,y,z;}; u8 v[3];};
+union V3i8  {struct{i8 x,y,z;}; i8 v[3];};
 union V3u16 {struct{u16 x,y,z;}; u16 v[3];};
 union V3i16 {struct{i16 x,y,z;}; i16 v[3];};
+union V3u   {struct{u32 x,y,z;}; u32 v[3];};
+union V3i   {struct{i32 x,y,z;}; i32 v[3];};
 union V3f16 {struct{f16 x,y,z;}; f16 v[3];};
+union V3    {struct{f32 x,y,z;}; struct{V2 xy;}; f32 v[3];};
+typedef V3i V3b;
 
-union V4 {struct{f32 x,y,z,w;}; V3 xyz; f32 v[4];};
+union V4   {struct{f32 x,y,z,w;}; V3 xyz; f32 v[4];};
 union V4u8 {struct{u8 x,y,z,w;}; u8 v[4];};
-union V4u {struct{u32 x,y,z,w;}; u32 v[4];};
+union V4u  {struct{u32 x,y,z,w;}; u32 v[4];};
 struct M2x2 {f32 v[2][2];};
 struct M3x2 {f32 v[3][2];};
 struct M3x3 {f32 v[3][3];};
 struct M4x3 {f32 v[4][3];};
 struct M4x4 {f32 v[4][4];};
 
-struct Rng1u {u32 min,max;};
-struct Rng1i {i32 min,max;};
+struct Rng1u   {u32 min,max;};
+struct Rng1i   {i32 min,max;};
 struct Rng1u64 {u64 min,max;};
-struct Rng1 {f32 min,max; };
-union Rng2 {struct{V2 min,max;}; struct{f32 x0,y0,x1,y1;};};
-union Rng2u {struct{V2u min,max;}; struct{u32 x0,y0,x1,y1;};};
-union Rng3 {struct{V3 min,max;}; struct{f32 x0,y0,z0,x1,y1,z1;};};
+struct Rng1    {f32 min,max; };
+union Rng2     {struct{V2 min,max;}; struct {f32 x0,y0,x1,y1;};};
+union Rng2u    {struct{V2u min,max;}; struct{u32 x0,y0,x1,y1;};};
+union Rng3     {struct{V3 min,max;}; struct {f32 x0,y0,z0,x1,y1,z1;};};
 
 struct Transform { V3 pos; V4 rot; V3 scale; };
 struct Ray 						{ V3 pos; V3 dir; };
@@ -846,6 +847,10 @@ template<typename T> void rand_shuffle(Slice<T> data) {
 template<typename T> T rand_choice(Slice<T> s) { return s[rand_u32()%s.count]; }
 V2 rand_in_disk();
 V3 rand_in_sphere();
+
+u64 rand_u64(u64 gen);
+f32 rand_f32(u64 gen);
+f32 rand_f32_rng(u64 gen, f32 min, f32 max);
 
 V2 v2_rand(V2 a, V2 b);
 V2 v2_rand();
@@ -1729,7 +1734,7 @@ StringNode* str_list_pushf(Allocator arena, StringList& list, String fmt, ...);
 String str_next_word(String line, u32& pos);
 String str_trim(String string);
 i32 str_index_of_char(String str, u8 c);
-#define alloca_str_copy(s) ({u8* buf = alloca(s.size); mem_copy(buf, s.str, s.size+1); buf[s.size] = 0; buf;})
+#define str_copy_alloca(s) ({u8* buf = alloca(s.size); mem_copy(buf, s.str, s.size+1); buf[s.size] = 0; buf;})
 
 ////////////////////////////////////////////////////////////////////////
 // String Path Helpers
@@ -2467,16 +2472,16 @@ template<typename T, typename Cmp> void sort_merge(Allocator alloc, Slice<T> arr
 
 ///////////////////////////////////
 // Radix
-u32 sort_u32_key_from_i32(i32 x);
-u32 sort_u32_key_from_f32(f32 sort_key);
+u32 sort_u32_from_i32(i32 x);
+u32 sort_u32_from_f32(f32 sort_key);
 
 struct SortEntry32 {
+	u32 key;
 	u32 idx;
-	u32 sort_key;
 };
 struct SortEntry64 {
+	u64 key;
 	u64 idx;
-	u64 sort_key;
 };
 void sort_radix32(Slice<SortEntry32> arr);
 void sort_radix64(Slice<SortEntry64> arr);
@@ -2546,8 +2551,8 @@ struct _MutexScope {
 	_MutexScope(Mutex& mutex_);
 	~_MutexScope();
 };
-#define MutexScope2(m) _MutexScope Glue(_lock_scope, __LINE__)(m)
 #define MutexScope(m) DeferLoop(os_mutex_lock(m), os_mutex_unlock(m))
+#define MutexScope2(m) _MutexScope Glue(_lock_scope, __LINE__)(m)
 
 String os_cur_filepath();
 String os_cur_directory();
@@ -3018,6 +3023,7 @@ forward_var u64 cpu_frequency;
 forward_var ThreadPool thread_st;
 forward_var ProfState prof_st;
 forward_var thread_local TCTX tctx;
+
 
 
 

@@ -210,20 +210,20 @@ struct GFX_DepthState {
 	f32 bias_clamp;
 };
 
-struct GFX_BlendState {
-	b32 enabled;
+struct GFX_BlendEquation {
 	GFX_BlendFactor src_factor_rgb;
 	GFX_BlendFactor dst_factor_rgb;
 	GFX_BlendOp op_rgb;
 	GFX_BlendFactor src_factor_alpha;
 	GFX_BlendFactor dst_factor_alpha;
 	GFX_BlendOp op_alpha;
-	GFX_ColorMask write_mask;
 };
 
 struct GFX_PipelineState {
 	GFX_DepthState depth;
-	GFX_BlendState blend;
+	b32 blend_enable;
+	GFX_BlendEquation blend_equation;
+	GFX_ColorMask color_write_mask;
 	GFX_PrimitiveType primitive_type;
 	GFX_CullMode cull_mode;
 	GFX_FaceWinding face_winding;
@@ -581,8 +581,8 @@ void gfx_cmd_depth_test(GFX_Cmd cmd, b32 disable);
 void gfx_cmd_depth_write(GFX_Cmd cmd, b32 enable);
 void gfx_cmd_depth_compare(GFX_Cmd cmd, GFX_CompareOp op);
 void gfx_cmd_color_blend_enable(GFX_Cmd cmd, b32 enable);
-void gfx_cmd_color_blend_equation(GFX_Cmd cmd, GFX_BlendState bs);
-void gfx_cmd_color_blend_mask(GFX_Cmd cmd, GFX_BlendState bs);
+void gfx_cmd_color_blend_equation(GFX_Cmd cmd, GFX_BlendEquation be);
+void gfx_cmd_color_write_mask(GFX_Cmd cmd, GFX_ColorMask mask);
 void gfx_cmd_sample(GFX_Cmd cmd, u32 sample_count);
 void gfx_cmd_sample_mask(GFX_Cmd cmd, u32 sample_count, u32 mask);
 void gfx_cmd_alpha_to_coverage(GFX_Cmd cmd, b32 enable);
@@ -591,7 +591,7 @@ void gfx_cmd_bind_pipeline(GFX_Cmd cmd, GFX_Pipeline pip);
 
 void gfx_cmd_push_constants(GFX_Cmd cmd, GFX_DrawCtx constants);
 void gfx_cmd_draw(GFX_Cmd cmd, u32 base_vert, u32 vert_count, u32 instance_count = 1, u32 base_instance = 0);
-void gfx_cmd_draw_indirect(GFX_Cmd cmd, Rng1u range, u64 buf, u32 offset, u32 stride);
+void gfx_cmd_draw_indirect(GFX_Cmd cmd, Rng1u range, u64 buf, u32 stride);
 
 void gfx_cmd_copy_buffer(GFX_Cmd cmd, u64 dst, u64 src, u64 size);
 void gfx_cmd_copy_buffer_to_image(GFX_Cmd cmd, GFX_Image img, u32 width, u32 height, u32 count, u64 src);
@@ -629,6 +629,7 @@ struct GFX_Pass2 {
 };
 void gfx_cmd_begin_pass(GFX_Cmd cmd, GFX_Pass2 pass);
 void gfx_cmd_end_pass(GFX_Cmd cmd);
+#define gfx_cmd_begin_pass_scope(cmd, pass) DeferLoop(gfx_cmd_begin_pass(cmd, pass), gfx_cmd_end_pass(cmd))
 
 u64 gfx_semaphore_counter(GFX_Semaphore sem);
 void gfx_wait_semaphore(GFX_Semaphore sem, u64 ticket);

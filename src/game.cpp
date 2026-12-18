@@ -6,7 +6,7 @@
 #include "generated.h"
 global_var GlobalState* st;
 
-const GFX_PipelineState pip_states[] = {
+const GFX_PipelineState g_pip_states[] = {
 	[PipState_Def] = {
 			.depth = {
 				.compare = GFX_CompareOp_Less,
@@ -20,7 +20,37 @@ const GFX_PipelineState pip_states[] = {
 				.write_enabled = true,
 			}
 	},
+	[PipState_Blend] = {
+			.depth = {
+				.compare = GFX_CompareOp_Less,
+				.write_enabled = true,
+			},
+			.blend_enable = true,
+			.blend_equation = {
+				.src_factor_rgb = GFX_BlendFactor_SrcAlpha,
+				.dst_factor_rgb = GFX_BlendFactor_OneMinusSrcAlpha,
+				.src_factor_alpha = GFX_BlendFactor_SrcAlpha,
+				.dst_factor_alpha = GFX_BlendFactor_OneMinusSrcAlpha,
+			}
+	},
 };
+
+const Material g_materials[] = {
+	[Material_Container] = {
+		.color_tex = Texture_Container,
+	}
+};
+
+u64 key_opaque(u64 layer, u64 pip, u64 mesh, f32 depth) {
+	return layer << 60 | 0ull << 59 | pip << 48 | mesh << 32 | sort_u32_from_f32(depth);
+}
+u64 key_transparent(u64 layer, f32 depth) {
+	return layer << 60 | 1ull << 59 | ~sort_u32_from_f32(depth);
+}
+u32 key_layer(u64 k)          { return k >> 60; }
+u32 key_is_transparent(u64 k) { return (k >> 59) & 1; }
+u32 key_pip(u64 k)            { return (k >> 48) & ((1 << 11) - 1); }
+u32 key_mesh(u64 k)           { return (k >> 32) & ((1 << 16) - 1); }
 
 GFX_Cmd r_cur_cmd() { return st->render_cmds[st->cur_frame]; }
 
@@ -28,7 +58,7 @@ void r_prof_begin_block(GFX_Cmd cmd, String name) {
 	var& g = *st;
 	if(prof_st.paused) return;
 	g.inflight_query_count[g.cur_frame]++;
-	u32 idx = array_push(g.inflight_events[g.cur_frame], {
+	u32 idx = array_push(g.in_flight_events[g.cur_frame], {
 		.depth = g.stack_depth,
 		.name = name,
 	});
@@ -370,75 +400,75 @@ void make_mesh_async_at(MeshId slot, MeshDesc desc) {
 	build_mesh_async(slot, desc);
 }
 
-FontId make_font(FontDesc desc) {
-	Scratch scratch;
-	var& g = *st;
-	FontId font_id = {array_push(g.fonts, g.fonts[g.font_ids[Font_Dummy].idx])};
-	thread_push({}, {}, [=]() {
-		Scratch scratch;
-		var& g = *st;
-		String path = strf(scratch, "%s/%s", st->font_dir, desc.name);
-		Slice data = os_file_path_read_all(scratch, path);
-		stbtt_bakedchar characters_info[96];
-		u32 font_height = desc.font_height;
-		u32 pixels_size = 96 * Square(font_height);
-		u32 dim = Sqrt(pixels_size);
-		u32 width = round_up(dim, font_height);
-		u32 height = round_up(dim, font_height);
-		u8* pixels = push_buffer(scratch, width*height);
-		stbtt_BakeFontBitmap(data.data, 0, font_height, pixels, width, height, 32, 96, characters_info);
-		TextureId texture_id = make_texture_async({.width = width, .height = height, .data = pixels, .format = GFX_Format_R8});
-		Font font = {.font_height = font_height, .texture = texture_id};
-		Loop(i, ArrayCount(font.glyphs)) {
-			stbtt_bakedchar bakedchar = characters_info[i];
-			font.glyphs[i] = {
-				.rect.x0 = bakedchar.x0,
-				.rect.y0 = bakedchar.y0,
-				.rect.x1 = bakedchar.x1,
-				.rect.y1 = bakedchar.y1,
-				.xoff = bakedchar.xoff,
-				.yoff = bakedchar.yoff,
-				.xadvance = bakedchar.xadvance,
-			};
-		}
-		MutexScope(g.font_mutex) queue_push(g.waiting_fonts, {
-			.id = font_id,
-			.font = font,
-		});
-	});
-	return font_id;
-}
+// FontId make_font(FontDesc desc) {
+// 	Scratch scratch;
+// 	var& g = *st;
+// 	FontId font_id = {array_push(g.fonts, g.fonts[g.font_ids[Font_Dummy].idx])};
+// 	thread_push({}, {}, [=]() {
+// 		Scratch scratch;
+// 		var& g = *st;
+// 		String path = strf(scratch, "%s/%s", st->font_dir, desc.name);
+// 		Slice data = os_file_path_read_all(scratch, path);
+// 		stbtt_bakedchar characters_info[96];
+// 		u32 font_height = desc.font_height;
+// 		u32 pixels_size = 96 * Square(font_height);
+// 		u32 dim = Sqrt(pixels_size);
+// 		u32 width = round_up(dim, font_height);
+// 		u32 height = round_up(dim, font_height);
+// 		u8* pixels = push_buffer(scratch, width*height);
+// 		stbtt_BakeFontBitmap(data.data, 0, font_height, pixels, width, height, 32, 96, characters_info);
+// 		TextureId texture_id = make_texture_async({.width = width, .height = height, .data = pixels, .format = GFX_Format_R8});
+// 		Font font = {.font_height = font_height, .texture = texture_id};
+// 		Loop(i, ArrayCount(font.glyphs)) {
+// 			stbtt_bakedchar bakedchar = characters_info[i];
+// 			font.glyphs[i] = {
+// 				.rect.x0 = bakedchar.x0,
+// 				.rect.y0 = bakedchar.y0,
+// 				.rect.x1 = bakedchar.x1,
+// 				.rect.y1 = bakedchar.y1,
+// 				.xoff = bakedchar.xoff,
+// 				.yoff = bakedchar.yoff,
+// 				.xadvance = bakedchar.xadvance,
+// 			};
+// 		}
+// 		MutexScope(g.font_mutex) queue_push(g.waiting_fonts, {
+// 			.id = font_id,
+// 			.font = font,
+// 		});
+// 	});
+// 	return font_id;
+// }
 
-FontId make_font_idle(FontDesc desc) {
-	Scratch scratch;
-	var& g = *st;
-	String path = strf(scratch, "%s/%s", st->font_dir, desc.name);
-	Slice data = os_file_path_read_all(scratch, path);
-	stbtt_bakedchar characters_info[96];
-	u32 font_height = desc.font_height;
-	u32 pixels_size = 96 * Square(font_height);
-	u32 dim = Sqrt(pixels_size);
-	u32 width = round_up(dim, font_height);
-	u32 height = round_up(dim, font_height);
-	u8* pixels = push_buffer(g.arena, width*height);
-	stbtt_BakeFontBitmap(data.data, 0, font_height, pixels, width, height, 32, 96, characters_info);
-	TextureId texture_id = make_texture_blocking({.width = width, .height = height, .data = pixels, .format = GFX_Format_R8});
-	Font font = {.font_height = font_height, .texture = texture_id};
-	Loop(i, ArrayCount(font.glyphs)) {
-		stbtt_bakedchar bakedchar = characters_info[i];
-		font.glyphs[i] = {
-			.rect.x0 = bakedchar.x0,
-			.rect.y0 = bakedchar.y0,
-			.rect.x1 = bakedchar.x1,
-			.rect.y1 = bakedchar.y1,
-			.xoff = bakedchar.xoff,
-			.yoff = bakedchar.yoff,
-			.xadvance = bakedchar.xadvance,
-		};
-	}
-	FontId res = {array_push(g.fonts, font)};
-	return res;
-}
+// FontId make_font_idle(FontDesc desc) {
+// 	Scratch scratch;
+// 	var& g = *st;
+// 	String path = strf(scratch, "%s/%s", st->font_dir, desc.name);
+// 	Slice data = os_file_path_read_all(scratch, path);
+// 	stbtt_bakedchar characters_info[96];
+// 	u32 font_height = desc.font_height;
+// 	u32 pixels_size = 96 * Square(font_height);
+// 	u32 dim = Sqrt(pixels_size);
+// 	u32 width = round_up(dim, font_height);
+// 	u32 height = round_up(dim, font_height);
+// 	u8* pixels = push_buffer(g.arena, width*height);
+// 	stbtt_BakeFontBitmap(data.data, 0, font_height, pixels, width, height, 32, 96, characters_info);
+// 	TextureId texture_id = make_texture_blocking({.width = width, .height = height, .data = pixels, .format = GFX_Format_R8});
+// 	Font font = {.font_height = font_height, .texture = texture_id};
+// 	Loop(i, ArrayCount(font.glyphs)) {
+// 		stbtt_bakedchar bakedchar = characters_info[i];
+// 		font.glyphs[i] = {
+// 			.rect.x0 = bakedchar.x0,
+// 			.rect.y0 = bakedchar.y0,
+// 			.rect.x1 = bakedchar.x1,
+// 			.rect.y1 = bakedchar.y1,
+// 			.xoff = bakedchar.xoff,
+// 			.yoff = bakedchar.yoff,
+// 			.xadvance = bakedchar.xadvance,
+// 		};
+// 	}
+// 	FontId res = {array_push(g.fonts, font)};
+// 	return res;
+// }
 
 void set_cubemap(TextureId cubemap) {
 	var& g = *st;
@@ -571,9 +601,9 @@ void apply_pip_state(GFX_PipelineState s) {
 	DefSet(s.primitive_type, GFX_PrimitiveType_Triangle);
 	DefSet(s.face_winding, GFX_FaceWinding_CCW);
 	DefSet(s.depth.compare, GFX_CompareOp_Always);
-	DefSet(s.blend.write_mask, GFX_ColorMask_RGBA);
-	DefSet(s.blend.op_rgb, GFX_BlendOp_Add);
-	DefSet(s.blend.op_alpha, GFX_BlendOp_Add);
+	DefSet(s.color_write_mask, GFX_ColorMask_RGBA);
+	DefSet(s.blend_equation.op_rgb, GFX_BlendOp_Add);
+	DefSet(s.blend_equation.op_alpha, GFX_BlendOp_Add);
 	DefSet(s.sample_count, GFX_DEFAULT_SAMPLE_COUNT);
 	b32 new_pip = false;
 	if(g.cur_pip != g.prev_pip) {
@@ -599,20 +629,20 @@ void apply_pip_state(GFX_PipelineState s) {
 	if(new_pip || s.depth.compare != prev.depth.compare) {
 		gfx_cmd_depth_compare(cmd, s.depth.compare);
 	}
-	if(new_pip || s.blend.enabled != prev.blend.enabled) {
-		gfx_cmd_color_blend_enable(cmd, s.blend.enabled);
+	if(new_pip || s.blend_enable != prev.blend_enable) {
+		gfx_cmd_color_blend_enable(cmd, s.blend_enable);
 	}
-	if(s.blend.enabled) {
-		GFX_BlendState b = s.blend;
-		GFX_BlendState pb = prev.blend;
+	if(s.blend_enable) {
+		GFX_BlendEquation b = s.blend_equation;
+		GFX_BlendEquation pb = prev.blend_equation;
 		if(new_pip || b.src_factor_rgb != pb.src_factor_rgb || b.dst_factor_rgb != pb.dst_factor_rgb || b.op_rgb != pb.op_rgb ||
 					b.src_factor_alpha != pb.src_factor_alpha || b.dst_factor_alpha != pb.dst_factor_alpha || b.op_alpha != pb.op_alpha)
 		{
-			gfx_cmd_color_blend_equation(cmd, s.blend);
+			gfx_cmd_color_blend_equation(cmd, s.blend_equation);
 		}
 	}
-	if(new_pip || s.blend.write_mask != prev.blend.write_mask) {
-		gfx_cmd_color_blend_mask(cmd, s.blend);
+	if(new_pip || s.color_write_mask != prev.color_write_mask) {
+		gfx_cmd_color_write_mask(cmd, s.color_write_mask);
 	}
 	if(new_pip || s.sample_count != prev.sample_count) {
 		gfx_cmd_sample(cmd, s.sample_count);
@@ -642,7 +672,7 @@ void r_init() {
 		g.render_complete_semaphores[i] = gfx_make_semaphore(0, true);
 		g.image_available_semaphores[i] = gfx_make_semaphore(0, true);
 	}
-	g.inflight_cal[g.cur_frame] = gfx_callibrate();
+	g.in_flight_cal[g.cur_frame] = gfx_callibrate();
 	
 	g.stage_buffer = gfx_make_buffer(GFX_STAGE_BUFFER_SIZE, 0);
 	g.stage_ring = ring_make(g.gfx.cpu_mapped + g.stage_buffer, GFX_STAGE_BUFFER_SIZE);
@@ -696,11 +726,11 @@ void r_init() {
 				.size = sizeof(GpuState),
 				.out_ptr = &g.cpu_state,
 			},
-			// {
-			// 	.binding = Binding_Materials,
-			// 	.size = sizeof(GpuMaterial) * MAX_MATERIALS,
-			// 	.out_ptr = &g.cpu_materials,
-			// },
+			{
+				.binding = Binding_Materials,
+				.size = sizeof(Material) * MAX_MATERIALS,
+				.out_ptr = &g.cpu_materials,
+			},
 			{
 				.binding = Binding_DrawCtx,
 				.size = sizeof(GpuDrawCall) * MAX_THINGS,
@@ -780,7 +810,7 @@ void r_init() {
 	
 	g.meshes.count = Mesh_COUNT;
 	g.textures.count = Texture_COUNT;
-	g.font_ids[Font_Dummy] = make_font_idle({"Roboto-Bold.ttf", 32});
+	// g.font_ids[Font_Dummy] = make_font_idle({"Roboto-Bold.ttf", 32});
 	for(var& mesh : g.meshes) mesh = g.meshes[Mesh_Dummy];
 	for(var& tex : g.textures) tex = g.textures[Texture_Dummy];
 
@@ -853,11 +883,11 @@ void r_end() {
 				Loop(i, query_count) {
 					u64 start = timestamps[i*2 + 0];
 					u64 end = timestamps[i*2 + 1];
-					var cal = g.inflight_cal[g.cur_frame];
+					var cal = g.in_flight_cal[g.cur_frame];
 					f64 ticks_to_tsc = f64(g.gfx.ns_per_tick) * cpu_frequency / Billion;
 					u64 start_tsc = cal.tsc + (start - cal.gpu) * ticks_to_tsc;
 					u64 end_tsc = cal.tsc + (end - cal.gpu) * ticks_to_tsc;
-					var& event = g.inflight_events[g.cur_frame][i];
+					var& event = g.in_flight_events[g.cur_frame][i];
 					queue_push(track.events, {
 						.depth = event.depth,
 						.name = event.name,
@@ -867,13 +897,13 @@ void r_end() {
 				}
 				track.events_ranges[prof_st.cur_frame % GFX_PROF_HISTORY_COUNT] = {cur_write, track.events.write};
 				queue_release(track.events, rng1u_dim(track.events_ranges[(prof_st.cur_frame - GFX_PROF_HISTORY_COUNT) % GFX_PROF_HISTORY_COUNT]));
-				array_clear(g.inflight_events[g.cur_frame]);
+				array_clear(g.in_flight_events[g.cur_frame]);
 			}
 			gfx_cmd_reset_query(cmd, g.query_pools[g.cur_frame], {0, GFX_MAX_TIME_STAMPS});
 			gfx_cmd_reset_query(cmd, g.stats_query_pools[g.cur_frame], {0, GFX_MAX_TIME_STAMPS});
 			query_count = 0;
 		}
-		g.inflight_cal[g.cur_frame] = gfx_callibrate();
+		g.in_flight_cal[g.cur_frame] = gfx_callibrate();
 	}
 
 	///////////////////////////////////
@@ -927,6 +957,7 @@ void r_end() {
 	g.cpu_state->res.y = os_win_size().y;
 	g.prev_pip = {};
 
+	// update dummy
 	{
 		os_mutex_lock(g.pending_mutex);
 		u64 done = gfx_semaphore_counter(g.stage_semaphore);
@@ -947,14 +978,13 @@ void r_end() {
 		}
 		os_mutex_unlock(g.pending_mutex);
 
-		// Update font?
-		WaitingFont f;
-		while(queue_try_front(g.waiting_fonts, &f)) {
-			if(g.textures[f.font.texture.idx].is_ready) {
-				queue_pop(g.waiting_fonts);
-				g.fonts[f.id.idx] = f.font;
-			} else break;
-		}
+		// WaitingFont f;
+		// while(queue_try_front(g.waiting_fonts, &f)) {
+		// 	if(g.textures[f.font.texture.idx].is_ready) {
+		// 		queue_pop(g.waiting_fonts);
+		// 		g.fonts[f.id.idx] = f.font;
+		// 	} else break;
+		// }
 	}
 
 	// Update skeleton
@@ -1005,6 +1035,9 @@ void r_end() {
 		g.cpu_state->light_is_off = g.light_is_off;
 	}
 	
+	gfx_cmd_viewport(cmd, rng2_make({}, v2(os_win_size())), true);
+	gfx_cmd_scissor(cmd, rng2_make({}, v2(os_win_size())));
+
 	struct {
 		Array<Rng1u, 10> ranges;
 		Array<GFX_PipelineState, 10> states;
@@ -1015,8 +1048,12 @@ void r_end() {
 	u32 drawcall_count = 0;
 	GFX_Pass2 pass = {};
 	GFX_Barriers b = {};
+	g.cur_pip = ~0;
+	g.prev_pip = ~0 - 1000000;
 
 	GfxProfScope(cmd, "world") {
+		sort_radix64(slice(g.draw_entries));
+
 		///////////////////////////////////
 		// Z-Pass
 		pass = {
@@ -1029,12 +1066,11 @@ void r_end() {
 				.clear = 1,
 			},
 		};
-		gfx_cmd_begin_pass(cmd, pass); {
-			gfx_cmd_viewport(cmd, rng2_make({}, v2(os_win_size())), true);
-			gfx_cmd_scissor(cmd, rng2_make({}, v2(os_win_size())));
+		gfx_cmd_begin_pass_scope(cmd, pass) {
 			bind_pipeline(g.z_pass_pip);
+			#if 0
 			Loop(i, PipState_COUNT) {
-				var pip_state = pip_states[i];
+				var pip_state = g_pip_states[i];
 				var& draws = g.draws[i];
 				apply_pip_state(pip_state);
 				u32 base = drawcall_count;
@@ -1054,13 +1090,14 @@ void r_end() {
 				}
 				if(draws.count) {
 					gfx_cmd_push_constants(cmd, {base});
-					gfx_cmd_draw_indirect(cmd, {base, drawcall_count}, (u8*)g.cpu_drawcalls - g.gfx.cpu_mapped, OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
+					gfx_cmd_draw_indirect(cmd, {base, drawcall_count}, (u8*)g.cpu_drawcalls - g.gfx.cpu_mapped + OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
 					array_push(pass_story.ranges, {base, drawcall_count});
 					array_push(pass_story.states, pip_state);
 				}
 				array_clear(draws);
 			}
-		} gfx_cmd_end_pass(cmd);
+			#endif
+		}
 		gfx_image_barrier(b, g.resolve_target.img, &g.resolve_target.sync, GFX_Sync_ColorAttachment);
 		gfx_cmd_flush_barriers(cmd, b);
 		
@@ -1079,16 +1116,52 @@ void r_end() {
 				.load = GFX_LoadOp_Load,
 			},
 		};
-		gfx_cmd_begin_pass(cmd, pass); {
+		gfx_cmd_begin_pass_scope(cmd, pass) {
 			bind_pipeline(g.uber_pip);
+			var& entries = g.draw_entries;
+			for(u32 i = 0; i < entries.count;) {
+				u64 ka = entries[i].key;
+				u32 j = i + 1;
+				if(!key_is_transparent(ka)) {
+					while(j < entries.count) {
+						u64 kb = entries[j].key;
+						if(key_pip(ka) != key_pip(kb)) break;
+						j++;
+					}
+				}
+				Rng1u range = {i, j};
+				LoopRange(i, range) {
+					var& a = g.draw_items[entries[i].idx];
+					var& drawcall = g.cpu_drawcalls[i];
+					drawcall = {
+						.model = m4x4_transform(a.pos, v3(a.scale), a.rot),
+						.color = a.color,
+						.type = a.type,
+						.flags = a.flags,
+						.tex = g.textures[a.tex].descriptor_idx,
+					};
+					Mesh mesh = g.meshes[key_mesh(entries[i].key)];
+					drawcall_set_mesh(drawcall, mesh);
+				}
+				apply_pip_state(g_pip_states[key_pip(ka)]);
+				gfx_cmd_push_constants(cmd, {range.min});
+				gfx_cmd_draw_indirect(cmd, range, (u8*)g.cpu_drawcalls - g.gfx.cpu_mapped + OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
+				i = j;
+			}
+			drawcall_count = entries.count;
+			array_clear(g.draw_entries);
+			array_clear(g.draw_items);
+			
+			#if 0
 			Loop(i, pass_story.ranges.count) {
 				var s = pass_story.states[i];
 				s.depth.compare = GFX_CompareOp_Equal;
 				s.depth.write_enabled = false;
 				apply_pip_state(s);
 				gfx_cmd_push_constants(cmd, {u32(pass_story.ranges[i].min)});
-				gfx_cmd_draw_indirect(cmd, pass_story.ranges[i], (u8*)g.cpu_drawcalls - g.gfx.cpu_mapped, OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
+				gfx_cmd_draw_indirect(cmd, pass_story.ranges[i], (u8*)g.cpu_drawcalls - g.gfx.cpu_mapped + OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
 			}
+			#endif
 
 			// Debug drawing
 			if(g.draw_lines.count) {
@@ -1099,8 +1172,8 @@ void r_end() {
 						.compare = GFX_CompareOp_LessEqual,
 						.write_enabled = true,
 					},
-					.blend = {
-						.enabled = true,
+					.blend_enable = true,
+					.blend_equation = {
 						.src_factor_rgb = GFX_BlendFactor_SrcAlpha,
 						.dst_factor_rgb = GFX_BlendFactor_OneMinusSrcAlpha,
 						.src_factor_alpha = GFX_BlendFactor_SrcAlpha,
@@ -1132,7 +1205,6 @@ void r_end() {
 			r_draw_mesh(mesh);
 	
 			// UI drawing
-			gfx_cmd_viewport(cmd, rng2_make(V2(), v2(os_win_size())));
 			if(g.draw_rects.count) {
 				Loop(i, g.draw_rects.count) {
 					var rect = g.draw_rects[i];
@@ -1153,8 +1225,8 @@ void r_end() {
 				bind_pipeline(g.ui_rect_pip);
 				apply_pip_state({
 					.primitive_type = GFX_PrimitiveType_TriangleStrip,
-					.blend = {
-						.enabled = true,
+					.blend_enable = true,
+					.blend_equation = {
 						.src_factor_rgb = GFX_BlendFactor_SrcAlpha,
 						.dst_factor_rgb = GFX_BlendFactor_OneMinusSrcAlpha,
 						.src_factor_alpha = GFX_BlendFactor_SrcAlpha,
@@ -1164,7 +1236,7 @@ void r_end() {
 				gfx_cmd_draw(0, 4, g.draw_rects.count);
 				array_clear(g.draw_rects);
 			}
-		} gfx_cmd_end_pass(cmd);
+		}
 		gfx_image_barrier(b, g.resolve_target.img, &g.resolve_target.sync, GFX_Sync_ShaderRead);
 		gfx_image_barrier(b, {g.gfx.swapchain.images[g.cur_image]}, &g.swapchain_sync, GFX_Sync_ColorAttachment);
 		gfx_cmd_flush_barriers(cmd, b);
@@ -1179,7 +1251,7 @@ void r_end() {
 				.height = os_win_height(),
 			},
 		};
-		gfx_cmd_begin_pass(cmd, pass); {
+		gfx_cmd_begin_pass_scope(cmd, pass) {
 			gfx_cmd_viewport(cmd, rng2_make(V2(), v2(os_win_size())));
 			bind_pipeline(g.uber_pip);
 			apply_pip_state({.sample_count = 1});
@@ -1193,7 +1265,7 @@ void r_end() {
 			ImGui_ImplVulkan_RenderDrawData(im::GetDrawData(), r_cur_cmd());
 			im::UpdatePlatformWindows();
 			im::RenderPlatformWindowsDefault();
-		} gfx_cmd_end_pass(cmd);
+		}
 		gfx_image_barrier(b, {g.gfx.swapchain.images[g.cur_image]}, &g.swapchain_sync, GFX_Sync_Present);
 		gfx_cmd_flush_barriers(cmd, b);
 	}
@@ -1213,14 +1285,31 @@ void r_end() {
 	g.cur_frame = (g.cur_frame + 1) % GFX_FRAMES_IN_FLIGHT;
 }
 
-void draw_mesh(DrawCall call) {
-	DefSet(call.scale, 1);
-	DefSet(call.type, Shader_Texture);
-	DefSet(call.pip, PipState_Def);
-	V4 zero = {};
-	if(mem_match_struct(&zero, &call.rot)) call.rot = QUAT_IDENTITY;
-	array_push(st->draws[call.pip], call);
+void draw_mesh(DrawParams p) {
+	var& g = *st;
+	f32 depth = v3_dot(p.pos - g.cam.pos, g.cam.dir);
+	u32 i = array_push(g.draw_items, {
+		.pos = p.pos,
+		.rot = p.rot,
+		.scale = p.scale,
+		.color = p.color,
+		.tex = p.tex,
+		.flags = p.flags,
+		.material = p.material,
+		.type = p.type,
+	});
+	u64 key = p.transparent ? key_transparent(p.layer, depth) : key_opaque(p.layer, p.pip, p.mesh, depth);
+	array_push(g.draw_entries, {key, i});
 }
+
+// void draw_mesh(DrawCall call) {
+// 	DefSet(call.scale, 1);
+// 	DefSet(call.type, Shader_Texture);
+// 	DefSet(call.pip, PipState_Def);
+// 	V4 zero = {};
+// 	if(mem_match_struct(&zero, &call.rot)) call.rot = QUAT_IDENTITY;
+// 	array_push(st->draws[call.pip], call);
+// }
 
 void r_draw_mesh(Mesh mesh) {
 	var cmd = r_cur_cmd();
@@ -1327,50 +1416,34 @@ void draw_texture(Rng2 dst, Rng2 src, TextureId tex, u32 color, f32 corner_radiu
 	array_push(g.draw_rects, vert);
 }
 
-void draw_texture(Rng2 rect, TextureId tex) {
-	var& g = *st;
-	var t = g.textures[tex.idx];
-	V2 tex_size = {f32(t.width), f32(t.height)};
-	UI_Rect vert = {
-		.dst_p0 = rect.min,
-		.dst_p1 = rect.max,
-		.src_p0 = V2(),
-		.src_p1 = tex_size,
-		.tex_size = tex_size,
-		.texture = g.textures[tex.idx].descriptor_idx,
-	};
-	for(var& x : vert.colors) x = WHITE;
-	array_push(g.draw_rects, vert);
-}
-
-void draw_text(FontId font, V2 pos, String str, u32 color, u32 font_height) {
-	var& g = *st;
-	var fo = g.fonts[font.idx];
-	var t = g.textures[fo.texture.idx];
-	V2 tex_size = {f32(t.width), f32(t.height)};
-	V2 cursor = pos;
-	f32 scale = (f32)font_height / fo.font_height;
-	Loop(i, str.size) {
-		u8 c = str.str[i];
-		var glyph = fo.glyphs[c - 32];
-		f32 y0 = cursor.y + glyph.yoff * scale;
-		f32 x0 = cursor.x + glyph.xoff * scale;
-		f32 x1 = x0 + rng2u_width(glyph.rect) * scale;
-		f32 y1 = y0 + rng2u_height(glyph.rect) * scale;
-		cursor.x += glyph.xadvance * scale;
-		UI_Rect rect = {
-			.dst_p0 = {x0,y0},
-			.dst_p1 = {x1,y1},
-			.src_p0 = v2(glyph.rect.min),
-			.src_p1 = v2(glyph.rect.max),
-			.tex_size = tex_size,
-			.texture = g.textures[fo.texture.idx].descriptor_idx,
-			.flags = GpuUI_RectFlag_IsFont,
-		};
-		for(var& x : rect.colors) x = color;
-		array_push(g.draw_rects, rect);
-	}
-}
+// void draw_text(FontId font, V2 pos, String str, u32 color, u32 font_height) {
+// 	var& g = *st;
+// 	// var fo = g.fonts[font.idx];
+// 	var t = g.textures[fo.texture.idx];
+// 	V2 tex_size = {f32(t.width), f32(t.height)};
+// 	V2 cursor = pos;
+// 	f32 scale = (f32)font_height / fo.font_height;
+// 	Loop(i, str.size) {
+// 		u8 c = str.str[i];
+// 		var glyph = fo.glyphs[c - 32];
+// 		f32 y0 = cursor.y + glyph.yoff * scale;
+// 		f32 x0 = cursor.x + glyph.xoff * scale;
+// 		f32 x1 = x0 + rng2u_width(glyph.rect) * scale;
+// 		f32 y1 = y0 + rng2u_height(glyph.rect) * scale;
+// 		cursor.x += glyph.xadvance * scale;
+// 		UI_Rect rect = {
+// 			.dst_p0 = {x0,y0},
+// 			.dst_p1 = {x1,y1},
+// 			.src_p0 = v2(glyph.rect.min),
+// 			.src_p1 = v2(glyph.rect.max),
+// 			.tex_size = tex_size,
+// 			.texture = g.textures[fo.texture.idx].descriptor_idx,
+// 			.flags = GpuUI_RectFlag_IsFont,
+// 		};
+// 		for(var& x : rect.colors) x = color;
+// 		array_push(g.draw_rects, rect);
+// 	}
+// }
 
 ImGuiKey imgui_keycode_translate(Key key) {
 	switch(key) {
@@ -1656,7 +1729,7 @@ u32 fuzzy_score(String q, String s) {
 // 	{.pos = V3(-1,  1,  1), /*0.0f, 1.0f, 0.0f,*/ .uv = V2(0, 0)},
 // };
 
-Vertex triangle_vertices[] = {
+Vertex g_triangle_vertices[] = {
 	// {.pos = V3( 0.0f,   0.5f, 0), .uv = V2(0.5f, 0), .color = u32_from_rgba(V4(1,0,0,1))},
 	// {.pos = V3(-0.5f,  -0.5f, 0), .uv = V2(0.0f, 1), .color = u32_from_rgba(V4(0,1,0,1))},
 	// {.pos = V3( 0.5f,  -0.5f, 0), .uv = V2(1.0f, 1), .color = u32_from_rgba(V4(0,0,1,1))},
@@ -1665,31 +1738,13 @@ Vertex triangle_vertices[] = {
 	{.pos = { 0.5f,  -0.5f, 0}, .color = u32_from_rgba({0,0,1,1})},
 };
 
-Vertex axis_vertices[] = {
+Vertex g_axis_vertices[] = {
 	{.pos = {},      .color = u32_from_rgba({1,0,0,1})},
 	{.pos = {1,0,0}, .color = u32_from_rgba({1,0,0,1})},
 	{.pos = {},      .color = u32_from_rgba({0,1,0,1})},
 	{.pos = {0,1,0}, .color = u32_from_rgba({0,1,0,1})},
 	{.pos = {},      .color = u32_from_rgba({0,0,1,1})},
 	{.pos = {0,0,1}, .color = u32_from_rgba({0,0,1,1})},
-};
-
-unit_local_var String meshes_strs[] = {
-#define X(name) [Glue(Mesh_, name)] = Stringify(name),
-	Mesh_XList
-#undef X
-};
-
-unit_local_var String textures_strs[] = {
-#define X(name) [Glue(Texture_, name)] = Stringify(name),
-	Texture_XList
-#undef X
-};
-
-unit_local_var String things_enum_strs[] = {
-#define X(name) [name] = Stringify(name),
-	THING_LIST
-#undef X
 };
 
 const u32 TEST_SAMPLES = 100;
@@ -2030,7 +2085,7 @@ void test_sort() {
 		log_info("radix");
 		i32 arr[] = {0, -4, -3, 7, 3};
 		var entries = push_slice(scratch, SortEntry32, ArrayCount(arr));
-		Loop(i, ArrayCount(arr)) entries[i] = {u32(i), sort_u32_key_from_i32(arr[i])};
+		Loop(i, ArrayCount(arr)) entries[i] = {sort_u32_from_i32(arr[i]), u32(i)};
 		sort_radix32(entries);
 		Loop(i, ArrayCount(arr)) {
 			print("%i ", arr[entries[i].idx]);
@@ -2079,7 +2134,7 @@ void test_sort() {
 			log_info("Count %i", counts[i]);
 			rand_shuffle(arrs[i]);
 			var entries = push_slice(scratch, SortEntry32, counts[i]);
-			Loop(j, counts[i]) entries[j] = {u32(j), arrs[i][j]};
+			Loop(j, counts[i]) entries[j] = {arrs[i][j], u32(j)};
 			{
 				u64 s = cpu_now();
 				Scratch scratch;
@@ -2276,7 +2331,7 @@ void dev_update() {
 				}
 				im::InputTextWithHint("##q", "Type a window name...", query, sizeof(query));
 				var entries = alloca_slice(SortEntry32, g.windows.count);
-				Loop(i, g.windows.count) entries[i] = {u32(i), ~fuzzy_score(query, g.windows[i].name)};
+				Loop(i, g.windows.count) entries[i] = {~fuzzy_score(query, g.windows[i].name), u32(i)};
 				sort_radix32(entries);
 				i32 chosen = -1;
 				Loop(i, g.windows.count) {
@@ -2343,12 +2398,12 @@ void dev_update() {
 					if(im::IsWindowFocused() && im::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_9)) w.toggle_fullscreen = true;
 					switch(w.op) {
 						case WindowOp_Game: {
-							if(im::Button("save state")) {
-								save_game_state();
-							}
-							if(im::Button("load state")) {
-								load_game_state();
-							}
+							// if(im::Button("save state")) {
+							// 	save_game_state();
+							// }
+							// if(im::Button("load state")) {
+							// 	load_game_state();
+							// }
 							im::DragFloat3("cam pos", g.cam.pos.v);
 							im::Text("cam rot x:%f y:%f z:%f yaw: %f pitch: %f", g.cam.dir.x, g.cam.dir.y, g.cam.dir.z, g.cam.yaw, g.cam.pitch);
 							im::DragFloat("cam vel fric", &g.cam.vel_friction, 0.1, 0, 100);
@@ -3424,8 +3479,8 @@ void watch_update() {
 	}
 }
 
-ThingDesc default_thing_desc() {
-	ThingDesc res = {
+EntDesc default_thing_desc() {
+	EntDesc res = {
 		.scale = 1,
 		.rot = QUAT_IDENTITY,
 		.color = WHITE,
@@ -3434,9 +3489,9 @@ ThingDesc default_thing_desc() {
 	return res;
 }
 
-Thing& get_thing(ThingId id) { return pool_get(st->things, id); }
+Ent& get_thing(EntId id) { return pool_get(st->things, id); }
 
-void push_child_thing(ThingId parent, ThingId child) {
+void push_child_thing(EntId parent, EntId child) {
 	var& g = *st;
 	var& p = get_thing(parent);
 	var& c = get_thing(child);
@@ -3450,7 +3505,7 @@ void push_child_thing(ThingId parent, ThingId child) {
 	}
 }
 
-void remove_child_thing(ThingId id) {
+void remove_child_thing(EntId id) {
 	var& g = *st;
 	var& things = g.things.pool.data;
 	var& n = things[id.idx];
@@ -3469,7 +3524,7 @@ void remove_child_thing(ThingId id) {
 	n.prev = 0;
 }
 
-String dumb_struct(Allocator arena, Slice<MemberDefinition> members, void* ptr, EntityFlags flags) {
+String dumb_struct(Allocator arena, Slice<MemberDefinition> members, void* ptr) {
 	Scratch scratch(arena);
 	var res = dstr_make(arena);
 	for(var member : members) {
@@ -3508,14 +3563,14 @@ String dumb_struct(Allocator arena, Slice<MemberDefinition> members, void* ptr, 
 				String v = *(String*)member_ptr;
 				dstr_pushf(res, "%s \"%s\"\n", member.name, v);
 			}break;
-			case MetaType_MeshId: {
-				// MeshId v = *(MeshId*)member_ptr;
-				// dstr_pushf(res, "%s \"%s\"\n", member.name, st->str_from_mesh_id[v.idx]);
-			}break;
-			case MetaType_MaterialId: {
-				// MaterialId v = *(MaterialId*)member_ptr;
-				// dstr_pushf(res, "%s \"%s\"\n", member.name, st->str_from_material_id[v.idx]);
-			}break;
+			// case MetaType_MeshId: {
+			// 	// MeshId v = *(MeshId*)member_ptr;
+			// 	// dstr_pushf(res, "%s \"%s\"\n", member.name, st->str_from_mesh_id[v.idx]);
+			// }break;
+			// case MetaType_MaterialId: {
+			// 	// MaterialId v = *(MaterialId*)member_ptr;
+			// 	// dstr_pushf(res, "%s \"%s\"\n", member.name, st->str_from_material_id[v.idx]);
+			// }break;
 		}
 	}
 	return res;
@@ -3587,8 +3642,8 @@ void dumb_struct_load(Slice<MemberDefinition> members, void* ptr, Parser* parser
 }
 
 struct Observation {
-	ThingId observer;
-	ThingId observed;
+	EntId observer;
+	EntId observed;
 	u32 next_observed, prev_observed;
 	u32 next_observer, prev_observer;
 };
@@ -3597,8 +3652,8 @@ Pool<Observation, 1*KB> observations;
 Map<u32, 1*KB> first_observed;
 Map<u32, 1*KB> first_observer;
 
-Slice<ThingId> find_observed(Allocator arena, ThingId observer) {
-	var res = array_make<ThingId>(arena);
+Slice<EntId> find_observed(Allocator arena, EntId observer) {
+	var res = array_make<EntId>(arena);
 	u64 key = observer.idx;
 	u32 first_idx = 0;
 	if(!map_get(first_observed, key, &first_idx)) {
@@ -3613,8 +3668,8 @@ Slice<ThingId> find_observed(Allocator arena, ThingId observer) {
 	return slice(res);
 }
 
-Slice<ThingId> find_observers(Allocator arena, ThingId observed) {
-	var res = array_make<ThingId>(arena);
+Slice<EntId> find_observers(Allocator arena, EntId observed) {
+	var res = array_make<EntId>(arena);
 	u64 key = observed.idx;
 	u32 first_idx = 0;
 	if(!map_get(first_observed, key, &first_idx)) {
@@ -3629,7 +3684,7 @@ Slice<ThingId> find_observers(Allocator arena, ThingId observed) {
 	return slice(res);
 }
 
-u32 add_observation(ThingId observer, ThingId observed) {
+u32 add_observation(EntId observer, EntId observed) {
 	u32 idx = pool_push(observations, {.observed = observed, .observer = observer});
 	{
 		u64 key = observer.idx;
@@ -3685,7 +3740,7 @@ void remove_observation(u32 idx) {
 	pool_remove(observations, idx);
 }
 
-void print_observed(ThingId id) {
+void print_observed(EntId id) {
 	Scratch scratch;
 	var s = find_observed(scratch, id);
 	print("Thing %i is observed by: ", id.idx);
@@ -3695,7 +3750,7 @@ void print_observed(ThingId id) {
 	println("");
 }
 
-void print_observers(ThingId id) {
+void print_observers(EntId id) {
 	Scratch scratch;
 	var s = find_observers(scratch, id);
 	print("Thing %i is observing: ", id.idx);
@@ -3832,9 +3887,9 @@ b32 input_key_was_up(Key key)   { return bitset_get(st->cur_input, key) == false
 b32 input_key_pressed(Key key)  { return input_key_down(key) && input_key_was_up(key); }
 b32 input_key_released(Key key) { return input_key_up(key) && input_key_was_down(key); }
 
-ThingId make_thing(ThingDesc desc) {
+EntId make_thing(EntDesc desc) {
 	var& g = *st;
-	Thing e = {
+	Ent e = {
 		.pos = desc.pos,
 		.rot = desc.rot,
 		.scale = desc.scale,
@@ -3844,11 +3899,11 @@ ThingId make_thing(ThingDesc desc) {
 		.color = desc.color,
 		.vel = desc.vel,
 	};
-	ThingId id = pool_push(g.things, e);
+	EntId id = pool_push(g.things, e);
 	return id;
 }
 
-void destroy_thing(ThingId id) {
+void destroy_thing(EntId id) {
 	var& g = *st;
 	pool_remove(g.things, id);
 }
@@ -3866,129 +3921,122 @@ void select_obj() {
 	array_push(g.persistent_lines, r.pos + r.dir);
 }
 
-void save_game_state() {
-	Scratch scratch;
-	var& g = *st;
-	DString data = dstr_make(scratch);
+// void save_game_state() {
+// 	Scratch scratch;
+// 	var& g = *st;
+// 	DString data = dstr_make(scratch);
 
-	{
-		dstr_push(data, "Camera {\n");
-		dstr_pushf(data, "pos %s\n", write_v3(scratch, g.cam.pos));
-		dstr_pushf(data, "dir %f %f %f\n", write_v3(scratch, g.cam.dir));
-		dstr_pushf(data, "yaw %f\n", g.cam.yaw);
-		dstr_pushf(data, "pitch %f\n", g.cam.pitch);
-		dstr_pushf(data, "fov %f\n", g.cam.fov);
-		dstr_pushf(data, "accel %f\n", g.cam.accel);
-		dstr_pushf(data, "vel %s\n", write_v3(scratch, g.cam.vel));
-		dstr_pushf(data, "vel_friction %f\n", g.cam.vel_friction);
-		dstr_push(data, "}\n");
-	}
+// 	{
+// 		dstr_push(data, "Camera {\n");
+// 		dstr_pushf(data, "pos %s\n", write_v3(scratch, g.cam.pos));
+// 		dstr_pushf(data, "dir %f %f %f\n", write_v3(scratch, g.cam.dir));
+// 		dstr_pushf(data, "yaw %f\n", g.cam.yaw);
+// 		dstr_pushf(data, "pitch %f\n", g.cam.pitch);
+// 		dstr_pushf(data, "fov %f\n", g.cam.fov);
+// 		dstr_pushf(data, "accel %f\n", g.cam.accel);
+// 		dstr_pushf(data, "vel %s\n", write_v3(scratch, g.cam.vel));
+// 		dstr_pushf(data, "vel_friction %f\n", g.cam.vel_friction);
+// 		dstr_push(data, "}\n");
+// 	}
 
-	{
-		dstr_push(data, "Things {\n");
-		u32 idx = 0;
-		LoopOff(i, 1, MAX_THINGS) {
-			var& e = g.things.pool.data[i];
-			if(!e.active) continue;
-			e.serialized_idx = idx;
-			dstr_push(data, "{\n");
-			dstr_pushf(data, "pos %s\n", write_v3(scratch, e.pos));
-			dstr_pushf(data, "rot %s\n", write_v4(scratch, e.rot));
-			dstr_pushf(data, "scale %f\n", e.scale);
-			// dstr_pushf(data, "mesh \"%s\"\n", g.str_from_mesh_id[e.mesh.idx]);
-			// dstr_pushf(data, "mat \"%s\"\n", g.str_from_material_id[e.mat.idx]);
-			dstr_push(data, "}\n");
-			idx++;
-		}
-		dstr_push(data, "}\n");
-		dstr_push(data, "ThingEnum {\n");
-		LoopEnumNonZero(i, ThingEnum) {
-			// var id = g.thing_enums[i];
-			// if(pool_is_valid_handle(g.things.pool, id)) {
-			// 	var& t = get_thing(id);
-			// 	dstr_pushf(data, "%s %u\n", things_enum_strs[i], t.serialized_idx);
-			// }
-		}
-		dstr_push(data, "}\n");
-	}
+// 	{
+// 		dstr_push(data, "Things {\n");
+// 		u32 idx = 0;
+// 		LoopOff(i, 1, MAX_THINGS) {
+// 			var& e = g.things.pool.data[i];
+// 			if(!e.active) continue;
+// 			e.serialized_idx = idx;
+// 			dstr_push(data, "{\n");
+// 			dstr_pushf(data, "pos %s\n", write_v3(scratch, e.pos));
+// 			dstr_pushf(data, "rot %s\n", write_v4(scratch, e.rot));
+// 			dstr_pushf(data, "scale %f\n", e.scale);
+// 			// dstr_pushf(data, "mesh \"%s\"\n", g.str_from_mesh_id[e.mesh.idx]);
+// 			// dstr_pushf(data, "mat \"%s\"\n", g.str_from_material_id[e.mat.idx]);
+// 			dstr_push(data, "}\n");
+// 			idx++;
+// 		}
+// 		dstr_push(data, "}\n");
+// 		dstr_push(data, "ThingEnum {\n");
+// 		dstr_push(data, "}\n");
+// 	}
 
-	// {
-	// 	dstr_push(data, "Camera {\n");
-	// 	dstr_push(data, dumb_struct(scratch, slice(members_of_Camera), &g.cam));
-	// 	dstr_push(data, "}\n");
-	// }
+// 	// {
+// 	// 	dstr_push(data, "Camera {\n");
+// 	// 	dstr_push(data, dumb_struct(scratch, slice(members_of_Camera), &g.cam));
+// 	// 	dstr_push(data, "}\n");
+// 	// }
 
-	// // Things
-	// dstr_push(data, "Things {\n");
-	// {
-	// 	Thing e = get_thing(g.cube1);
-	// 	dstr_push(data, "cube1 {\n");
-	// 	dstr_push(data, dumb_struct(scratch, slice(members_of_Thing), &e));
-	// 	dstr_push(data, "}\n");
-	// }
-	// dstr_push(data, "}\n");
+// 	// // Things
+// 	// dstr_push(data, "Things {\n");
+// 	// {
+// 	// 	Thing e = get_thing(g.cube1);
+// 	// 	dstr_push(data, "cube1 {\n");
+// 	// 	dstr_push(data, dumb_struct(scratch, slice(members_of_Thing), &e));
+// 	// 	dstr_push(data, "}\n");
+// 	// }
+// 	// dstr_push(data, "}\n");
 
-	// {
-	// 	LoopIter(it, things_begin()) {
-	// 		Thing& e = *it;
-	// 		dstr_push(data, "Thing {\n");
-	// 		dstr_push(data, dumb_struct(scratch, slice(members_of_Thing), &e, e.flags));
-	// 		dstr_push(data, "}\n");
-	// 	}
-	// }
-	os_file_path_write_all(strf(scratch, "%s/saved", os_cur_directory(), S("saved")), dstr_slice(data));
-}
+// 	// {
+// 	// 	LoopIter(it, things_begin()) {
+// 	// 		Thing& e = *it;
+// 	// 		dstr_push(data, "Thing {\n");
+// 	// 		dstr_push(data, dumb_struct(scratch, slice(members_of_Thing), &e, e.flags));
+// 	// 		dstr_push(data, "}\n");
+// 	// 	}
+// 	// }
+// 	os_file_path_write_all(strf(scratch, "%s/saved", os_cur_directory(), S("saved")), dstr_slice(data));
+// }
 
-void load_game_state() {
-	var& g = *st;
-	Scratch scratch;
-	LoopOff(i, 1, MAX_THINGS) {
-		if(!g.things.pool.data[i].active) continue;
-		destroy_thing(pool_get_handle(g.things, i));
-	}
-	pool_clear(g.things);
-	g.things_count = 0;
-	String str = os_file_path_read_all_str(scratch, strf(scratch, "%s/saved", os_cur_directory(), S("saved")));
-	Slice tokens = tokens_from_str(scratch, str);
-	Parser p = parser_make(tokens);
-	while(p.cur < p.tokens.count) {
-		Token tok = tok_advance(p);
-		if(tok.type == TokenType_Identifier) {
-			if(str_match(tok.str, "Camera")) {
-				tok_expect(p, TokenType_OpenBrace);
-				tok_expect(p, TokenType_Identifier); g.cam.pos = parse_v3(p);
-				tok_expect(p, TokenType_Identifier); g.cam.dir = parse_v3(p);
-				tok_expect(p, TokenType_Identifier); g.cam.yaw = parse_f32(p);
-				tok_expect(p, TokenType_Identifier); g.cam.pitch = parse_f32(p);
-				tok_expect(p, TokenType_Identifier); g.cam.fov = parse_f32(p);
-				tok_expect(p, TokenType_Identifier); g.cam.accel = parse_f32(p);
-				tok_expect(p, TokenType_Identifier); g.cam.vel = parse_v3(p);
-				tok_expect(p, TokenType_Identifier); g.cam.vel_friction = parse_f32(p);
-				tok_expect(p, TokenType_CloseBrace);
-			} else if(str_match(tok.str, "Things")) {
-				tok_expect(p, TokenType_OpenBrace);
-				while(tok_match(p, TokenType_OpenBrace)) {
-					ThingDesc desc = {};
-					tok_expect(p, TokenType_Identifier); desc.pos = parse_v3(p);
-					tok_expect(p, TokenType_Identifier); desc.rot = parse_v4(p);
-					tok_expect(p, TokenType_Identifier); desc.scale = parse_f32(p);
-					// tok_expect(p, TokenType_Identifier); map_get(g.mesh_id_from_str, hash(tok_advance(p).str), &desc.mesh_id);
-					// tok_expect(p, TokenType_Identifier); map_get(g.material_id_from_str, hash(tok_advance(p).str), &desc.mat_id);
-					make_thing(desc);
-					tok_expect(p, TokenType_CloseBrace);
-				}
-				tok_expect(p, TokenType_CloseBrace);
-			} else if(str_match(tok.str, "ThingEnum")) {
-				tok_expect(p, TokenType_OpenBrace);
-				while(!tok_match(p, TokenType_CloseBrace)) {
-					// var t = tok_expect(p, TokenType_Identifier);
-					// u32 thing_idx = parse_u32(p) + 1;
-					// u32 enum_idx = map_get(g.str_to_thing_enum, hash(t.str)).value;
-					// g.thing_enums[enum_idx] = pool_get_handle(g.things.pool, thing_idx);
-				}
-			}
-		}
-	}
+// void load_game_state() {
+// 	var& g = *st;
+// 	Scratch scratch;
+// 	LoopOff(i, 1, MAX_THINGS) {
+// 		if(!g.things.pool.data[i].active) continue;
+// 		destroy_thing(pool_get_handle(g.things, i));
+// 	}
+// 	pool_clear(g.things);
+// 	g.things_count = 0;
+// 	String str = os_file_path_read_all_str(scratch, strf(scratch, "%s/saved", os_cur_directory(), S("saved")));
+// 	Slice tokens = tokens_from_str(scratch, str);
+// 	Parser p = parser_make(tokens);
+// 	while(p.cur < p.tokens.count) {
+// 		Token tok = tok_advance(p);
+// 		if(tok.type == TokenType_Identifier) {
+// 			if(str_match(tok.str, "Camera")) {
+// 				tok_expect(p, TokenType_OpenBrace);
+// 				tok_expect(p, TokenType_Identifier); g.cam.pos = parse_v3(p);
+// 				tok_expect(p, TokenType_Identifier); g.cam.dir = parse_v3(p);
+// 				tok_expect(p, TokenType_Identifier); g.cam.yaw = parse_f32(p);
+// 				tok_expect(p, TokenType_Identifier); g.cam.pitch = parse_f32(p);
+// 				tok_expect(p, TokenType_Identifier); g.cam.fov = parse_f32(p);
+// 				tok_expect(p, TokenType_Identifier); g.cam.accel = parse_f32(p);
+// 				tok_expect(p, TokenType_Identifier); g.cam.vel = parse_v3(p);
+// 				tok_expect(p, TokenType_Identifier); g.cam.vel_friction = parse_f32(p);
+// 				tok_expect(p, TokenType_CloseBrace);
+// 			} else if(str_match(tok.str, "Things")) {
+// 				tok_expect(p, TokenType_OpenBrace);
+// 				while(tok_match(p, TokenType_OpenBrace)) {
+// 					ThingDesc desc = {};
+// 					tok_expect(p, TokenType_Identifier); desc.pos = parse_v3(p);
+// 					tok_expect(p, TokenType_Identifier); desc.rot = parse_v4(p);
+// 					tok_expect(p, TokenType_Identifier); desc.scale = parse_f32(p);
+// 					// tok_expect(p, TokenType_Identifier); map_get(g.mesh_id_from_str, hash(tok_advance(p).str), &desc.mesh_id);
+// 					// tok_expect(p, TokenType_Identifier); map_get(g.material_id_from_str, hash(tok_advance(p).str), &desc.mat_id);
+// 					make_thing(desc);
+// 					tok_expect(p, TokenType_CloseBrace);
+// 				}
+// 				tok_expect(p, TokenType_CloseBrace);
+// 			} else if(str_match(tok.str, "ThingEnum")) {
+// 				tok_expect(p, TokenType_OpenBrace);
+// 				while(!tok_match(p, TokenType_CloseBrace)) {
+// 					// var t = tok_expect(p, TokenType_Identifier);
+// 					// u32 thing_idx = parse_u32(p) + 1;
+// 					// u32 enum_idx = map_get(g.str_to_thing_enum, hash(t.str)).value;
+// 					// g.thing_enums[enum_idx] = pool_get_handle(g.things.pool, thing_idx);
+// 				}
+// 			}
+// 		}
+// 	}
 
 	// while(p.cur < p.tokens.count) {
 	// 	Token tok = tok_advance(p);
@@ -4016,7 +4064,7 @@ void load_game_state() {
 	// 		}
 	// 	}
 	// }
-}
+// }
 
 void make_lights(u32 count, V2 rng) {
 	var& g = *st;
@@ -4091,11 +4139,11 @@ void init_game() {
 		}
 
 		Rng3 triangle_aabb = rng3_empty();
-		for(var v : triangle_vertices) rng3_push(triangle_aabb, v3(v.pos));
-		make_mesh_async_at({Mesh_Triangle}, {.vertices = slice(triangle_vertices), .aabb = triangle_aabb});
+		for(var v : g_triangle_vertices) rng3_push(triangle_aabb, v3(v.pos));
+		make_mesh_async_at({Mesh_Triangle}, {.vertices = slice(g_triangle_vertices), .aabb = triangle_aabb});
 		Rng3 axis_aabb = rng3_empty();
-		for(var v : axis_vertices) rng3_push(axis_aabb, v3(v.pos));
-		make_mesh_async_at({Mesh_Axis}, {.vertices = slice(axis_vertices), .aabb = axis_aabb});
+		for(var v : g_axis_vertices) rng3_push(axis_aabb, v3(v.pos));
+		make_mesh_async_at({Mesh_Axis}, {.vertices = slice(g_axis_vertices), .aabb = axis_aabb});
 
 		make_mesh_async_at({Mesh_Cube}, {.name = "cube_ok_uv.glb"});
 		make_mesh_async_at({Mesh_MonkeyGlb}, {.name = "monkey.glb"});
@@ -4325,13 +4373,14 @@ void update_game() {
 		f32 xoff = 0.3f;
 		f32 yoff = 0.3f;
 		V3 pos = g.cam.pos + forward*dist + right*xoff + up*yoff;
-		draw_mesh({.mesh = {Mesh_Axis}, .pip = PipState_Line, .type = Shader_Line, .pos = pos, .scale = 0.1f});
+		draw_mesh({.mesh = Mesh_Axis, .pip = PipState_Line, .type = Shader_Line, .pos = pos, .scale = 0.1f});
 	}
-	draw_mesh({.mesh = {Mesh_Barrack}, .pos = {0,0,-40}, .tex = {Texture_Barrack}});
+	draw_mesh({.mesh = Mesh_Barrack, .pos = {0,0,-40}, .tex = Texture_Barrack});
+	draw_mesh({.mesh = Mesh_Barrack, .pos = {40,0,-40}, .tex = Texture_Barrack, .color = u32_from_rgba({180,12,41, 128}), .pip = PipState_Blend});
 	draw_grid(v3(0), 40, 2, u32_from_rgba(v4(0.8)));
 
 	// draw_mesh(g.meshes_ids[Mesh_T], g.materials_ids[Material_Container], V3(-2,0,2), DrawCallFlag_Skeleton);
-	draw_mesh({.mesh = {Mesh_T}, .tex = {Texture_Container}, .flags = DrawCallFlag_Skeleton});
+	draw_mesh({.mesh = Mesh_T, .tex = Texture_Container, .flags = DrawCallFlag_Skeleton});
 	// draw_mesh(g.meshes_ids[Mesh_T], g.materials_ids[Material_Container], g_pos);
 
 	// draw_mesh(g.meshes_ids[Mesh_Cube], g.materials_ids[Material_Container], V3(2,0,3));
@@ -4346,13 +4395,13 @@ void update_game() {
 	// draw_mesh(g.meshes_ids[Mesh_Cube],a, DrawCall)
 	// pool_get(g.lights, g.light).pos = g.cam.pos;
 	// draw_mesh_trs(Mesh_Cube, g.shader, GREEN, pool_get(g.lights, g.light).pos, QUAT_IDENTITY, V3(0.2));
-	draw_mesh({.mesh = {Mesh_Cube}, .type = Shader_Color, .color = GREEN, .pos = pool_get(g.lights, g.light).pos});
+	draw_mesh({.mesh = Mesh_Cube, .type = Shader_Color, .color = GREEN, .pos = pool_get(g.lights, g.light).pos});
 	LoopOff(i, 1, MAX_LIGHTS) {
 		var& light = g.lights.pool.data[i];
 		if(!light.active) continue;
 		// light.rad = 1000;
 
-		draw_mesh({.mesh = {Mesh_Cube}, .type = Shader_Color, .color = light.color, .pos = light.pos});
+		// draw_mesh({.mesh = Mesh_Cube, .type = Shader_Color, .color = light.color, .pos = light.pos});
 	}
 
 	// V3 pos = v3(0);
@@ -4366,12 +4415,24 @@ void update_game() {
 	// 	V4 q = quat_axis_angle(V3_UP, time_dt);
 	// 	light.pos = quat_rotate(q, light.pos);
 	// }
+	u32 size = 10;
+	Loop(x, size) {
+		Loop(y, size) {
+			Loop(z, size) {
+				V3 pos = V3{f32(x),f32(y),f32(z)} * 3;
+				// draw_mesh({.mesh = Mesh_Cube, .tex = Texture_Orange, .pos = pos, .color = u32_from_rgba({0.8,0.4,0.2,0.3}), .pip = PipState_Blend});
+			}
+		}
+	}
 
-	
 	// draw_mesh(This_Mesh, This_Shader, pip_state, Material{}, pos, scale, rot)
 	// draw_mesh({.mesh = {Mesh_Tmp}, .tex = {Texture_Tmp}, .color = RED, .pos = {8,0,0}});
-	draw_mesh({.mesh = {Mesh_Tmp}, .tex = {Texture_Container}, .color = RED, .pos = {8,0,0}});
+	draw_mesh({.mesh = Mesh_Tmp, .tex = Texture_Container, .color = RED, .pos = {8,0,0}});
+	// draw_mesh2({.mesh = Mesh_Cube, .pos = {2,0,0}});
+	// draw_mesh2({.mesh = Mesh_Barrack, .pos = {2,0,0}});
+	// draw_mesh2({.mesh = Mesh_Tmp, .pos = {2,0,0}, .pip = PipState_Line});
 
 }
+
 
 

@@ -736,6 +736,10 @@ V3 rand_in_sphere() {
 	return {r * c, r * s, z};
 }
 
+u64 rand_u64(u64 gen)																							{ return wyrand(&gen); }
+f32 rand_f32(u64 gen) 																						{ return (rand_u64() >> 40) * 0x1.0p-24f; }
+f32 rand_f32_rng(u64 gen, f32 min, f32 max) { return rand_f32() * (max - min) + min ; }
+
 V2 v2_rand(V2 a, V2 b) { return {rand_f32_rng(a.x, b.x), rand_f32_rng(a.y, b.y)}; }
 V2 v2_rand()         		{ return {rand_f32(), rand_f32()}; }
 V2 v2_rand_11() 							{ return {rand_f32_11(), rand_f32_11()}; }
@@ -3934,8 +3938,8 @@ String push_str_wchar(Allocator arena, const wchar_t* in, u32 wchar_length) {
 
 ///////////////////////////////////
 // Radix
-u32 sort_u32_key_from_i32(i32 x) { return x ^ 0x80000000; }
-u32 sort_u32_key_from_f32(f32 sort_key) {
+u32 sort_u32_from_i32(i32 x) { return x ^ 0x80000000; }
+u32 sort_u32_from_f32(f32 sort_key) {
 	u32 res = bit_cast(u32, sort_key);
 	if(res & 0x80000000) res = ~res;
 	else res |= 0x80000000;
@@ -3949,11 +3953,11 @@ void sort_radix32(Slice<SortEntry32> arr) {
 	u32 n = arr.count;
 	for(u32 shift = 0; shift < 32; shift += 8) {
 		u32 hist[256] = {};
-		Loop(i, n) hist[(src[i].sort_key >> shift) & 0xFF]++;
-		if(hist[(src[0].sort_key >> shift) & 0xff] == n) continue;
+		Loop(i, n) hist[(src[i].key >> shift) & 0xFF]++;
+		if(hist[(src[0].key >> shift) & 0xff] == n) continue;
 		u32 sum = 0;
 		Loop(i, 256) { u32 c = hist[i]; hist[i] = sum; sum += c; }
-		Loop(i, n) dst[hist[(src[i].sort_key >> shift) & 0xFF]++] = src[i];
+		Loop(i, n) dst[hist[(src[i].key >> shift) & 0xFF]++] = src[i];
 		swap(src, dst);
 	}
 }
@@ -3965,11 +3969,11 @@ void sort_radix64(Slice<SortEntry64> arr) {
 	u32 n = arr.count;
 	for(u32 shift = 0; shift < 64; shift += 8) {
 		u32 hist[256] = {};
-		Loop(i, n) hist[(src[i].sort_key >> shift) & 0xFF]++;
-		if(hist[(src[0].sort_key >> shift) & 0xff] == n) continue;
+		Loop(i, n) hist[(src[i].key >> shift) & 0xFF]++;
+		if(hist[(src[0].key >> shift) & 0xff] == n) continue;
 		u32 sum = 0;
 		Loop(i, 256) { u32 c = hist[i]; hist[i] = sum; sum += c; }
-		Loop(i, n) dst[hist[(src[i].sort_key >> shift) & 0xFF]++] = src[i];
+		Loop(i, n) dst[hist[(src[i].key >> shift) & 0xFF]++] = src[i];
 		swap(src, dst);
 	}
 }
