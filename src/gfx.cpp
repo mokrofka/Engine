@@ -410,7 +410,7 @@ u32 vk_find_memory_idx(u32 type_filter, u32 property_flags) {
 	VkPhysicalDeviceMemoryProperties memory_properties = st->gfx.device.memory;
 	u32 idx = -1;
 	Loop(i, memory_properties.memoryTypeCount) {
-		if(has_bit(type_filter, i) && has_flag(memory_properties.memoryTypes[i].propertyFlags, property_flags)) {
+		if((type_filter >> i)&1 && has_flag(memory_properties.memoryTypes[i].propertyFlags, property_flags)) {
 			idx = i;
 			break;
 		}

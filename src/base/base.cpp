@@ -4,7 +4,7 @@
 	#if BUILD_X11
 		#include "os_gfx_linux_x11.cpp"
 	#else
-		#include "os_gfx_linux_wayland.cpp"
+		// #include "os_gfx_linux_wayland.cpp"
 	#endif
 #else
 	#include "os_core_win32.cpp"
@@ -32,6 +32,11 @@ const f64 f64_pow10[] = {
 	1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
 	1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
 };
+
+#if BUILD_MEM_TRACK
+global_var ArenaTrack g_arena_track[MAX_ARENAS];
+global_var Mutex g_arena_track_mutex;
+#endif
 
 b32 is_inf(f32 x)    { return (bit_cast(u32, (x)) & ~F32_SIGN) == F32_EXPONENT; }
 b32 is_nan(f32 x)    { return (bit_cast(u32, (x)) & ~F32_SIGN) > F32_EXPONENT; }
@@ -70,15 +75,11 @@ u64 fls64(u64 v)  																	{ return 63 - clz64(v); }
 u64 remove_lowest_bit(u64 v)       { return v & (v - 1);}
 u32 remove_highest_bit32(u32 v)    { return v ^ (1 << fls32(v)); }
 u64 remove_highest_bit64(u64 v)    { return v ^ (1 << fls64(v)); }
-b32 has_bit(u64 x, u64 pos)        { return (x >> pos) & 1; }
 b32 has_flag(u64 x, u64 f)         { return (x & f) == (f); }
 
-u64 mod_pow2(u64 x, u64 b)   { return x & (b - 1); }
-u64 div_pow2(u64 x, u64 b)   { return x >> ctz64(b); }
 u64 div_ceil(u64 x, u64 b)   { return (x + b - 1) / b; }
 u64 round_up(u64 x, u64 a)   { return div_ceil(x, a) * a; }
 u64 round_down(u64 x, u64 a) { return x / a * a; }
-u64 compose_u64(u32 a, u32 b) { return (u64(a) << 32) | b; }
 u32 next_pow2(u32 x) {
 	x--;
 	x |= x >> 1;
@@ -231,201 +232,203 @@ u64 ring_read_nowrap(RingBuffer& r, void* dst, u64 bytes) {
 	u64 off = 0; AssertOk(ring_try_read_nowrap(r, dst, bytes, &off)); return off;
 }
 
-u8* restrict _coroutine_var(Coroutine& co, u32 size) {
-	Assert(co.stack_pointer + size < COROUTINE_STACK_SIZE);
-	u8* res = co.stack + co.stack_pointer;
-	co.stack_pointer += size;
-	return res;
+void _co_push(Co* co, u32 d, u32 size) {
+	size = align_up(size, 16);
+	Assert(d < CO_MAX_DEPTH && co->pos + size <= CO_ARENA_SIZE);
+	co->base[d] = co->pos;
+	mem_zero(co->arena + co->pos, size);
+	co->pos += size;
 }
-
-////////////////////////////////////////////////////////////////////////
-// Simd
+void _co_pop(Co* co, u32 d) {
+	co->pos     = co->base[d];
+	co->line[d] = 0;
+}
 
 ///////////////////////////////////
 // xmmintrin.h
-#define __DEFAULT_FN_ATTRS __attribute__((__always_inline__, __nodebug__, __min_vector_width__(128)))
-#define __DEFAULT_FN_ATTRS_CONSTEXPR
+// #define __DEFAULT_FN_ATTRS __attribute__((__always_inline__, __nodebug__, __min_vector_width__(128)))
+// #define __DEFAULT_FN_ATTRS_CONSTEXPR
 
-static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_loadu_ps(const float* __p) {
-	struct __loadu_ps {
-		__m128_u __v;
-	} __attribute__((__packed__, __may_alias__));
-	return ((const struct __loadu_ps*)__p)->__v;
-}
-static __inline__ void __DEFAULT_FN_ATTRS _mm_storeu_ps(float *__p, __m128 __a) {
-	struct __storeu_ps {
-		__m128_u __v;
-	} __attribute__((__packed__, __may_alias__));
-	((struct __storeu_ps*)__p)->__v = __a;
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_set1_ps(float __w) {
-	return __extension__(__m128){__w, __w, __w, __w};
-}
-static __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_setr_ps(float __z, float __y, float __x, float __w) {
-	return __extension__(__m128){__z, __y, __x, __w};
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_setzero_ps(void) {
-	return __extension__(__m128){0.0f, 0.0f, 0.0f, 0.0f};
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_add_ps(__m128 __a, __m128 __b) {
-	return (__m128)((__v4sf)__a + (__v4sf)__b);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_sub_ps(__m128 __a, __m128 __b) {
-	return (__m128)((__v4sf)__a - (__v4sf)__b);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_mul_ps(__m128 __a, __m128 __b) {
-	return (__m128)((__v4sf)__a * (__v4sf)__b);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_div_ps(__m128 __a, __m128 __b) {
-	return (__m128)((__v4sf)__a / (__v4sf)__b);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_xor_ps(__m128 __a, __m128 __b) {
-	return (__m128)((__v4su)__a ^ (__v4su)__b);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_and_ps(__m128 __a, __m128 __b) {
-	return (__m128)((__v4su)__a & (__v4su)__b);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_or_ps(__m128 __a, __m128 __b) {
-	return (__m128)((__v4su)__a | (__v4su)__b);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_cmplt_ps(__m128 __a, __m128 __b) {
-	return (__m128)__builtin_ia32_cmpltps((__v4sf)__a, (__v4sf)__b);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_cmple_ps(__m128 __a, __m128 __b) {
-	return (__m128)__builtin_ia32_cmpleps((__v4sf)__a, (__v4sf)__b);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_cmpgt_ps(__m128 __a, __m128 __b) {
-	return (__m128)__builtin_ia32_cmpltps((__v4sf)__b, (__v4sf)__a);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_cmpge_ps(__m128 __a, __m128 __b) {
-	return (__m128)__builtin_ia32_cmpleps((__v4sf)__b, (__v4sf)__a);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_cmpeq_ps(__m128 __a, __m128 __b) {
-	return (__m128)__builtin_ia32_cmpeqps((__v4sf)__a, (__v4sf)__b);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_cmpneq_ps(__m128 __a, __m128 __b) {
-	return (__m128)__builtin_ia32_cmpneqps((__v4sf)__a, (__v4sf)__b);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_min_ps(__m128 __a, __m128 __b) {
-	return __builtin_ia32_minps((__v4sf)__a, (__v4sf)__b);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_max_ps(__m128 __a, __m128 __b) {
-	return __builtin_ia32_maxps((__v4sf)__a, (__v4sf)__b);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_andnot_ps(__m128 __a, __m128 __b) {
-	return (__m128)(~(__v4su)__a & (__v4su)__b);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_sqrt_ps(__m128 __a) {
-	return __builtin_elementwise_sqrt(__a);
-}
-static __inline__ int __DEFAULT_FN_ATTRS_CONSTEXPR _mm_movemask_ps(__m128 __a) {
-	return __builtin_ia32_movmskps((__v4sf)__a);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_unpacklo_ps(__m128 __a, __m128 __b) {
-  return __builtin_shufflevector((__v4sf)__a, (__v4sf)__b, 0, 4, 1, 5);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_unpackhi_ps(__m128 __a, __m128 __b) {
-	return __builtin_shufflevector((__v4sf)__a, (__v4sf)__b, 2, 6, 3, 7);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_movelh_ps(__m128 __a, __m128 __b) {
-	return __builtin_shufflevector((__v4sf)__a, (__v4sf)__b, 0, 1, 4, 5);
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_movehl_ps(__m128 __a, __m128 __b) {
-  return __builtin_shufflevector((__v4sf)__a, (__v4sf)__b, 6, 7, 2, 3);
-}
+// static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_loadu_ps(const float* __p) {
+// 	struct __loadu_ps {
+// 		__m128_u __v;
+// 	} __attribute__((__packed__, __may_alias__));
+// 	return ((const struct __loadu_ps*)__p)->__v;
+// }
+// static __inline__ void __DEFAULT_FN_ATTRS _mm_storeu_ps(float *__p, __m128 __a) {
+// 	struct __storeu_ps {
+// 		__m128_u __v;
+// 	} __attribute__((__packed__, __may_alias__));
+// 	((struct __storeu_ps*)__p)->__v = __a;
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_set1_ps(float __w) {
+// 	return __extension__(__m128){__w, __w, __w, __w};
+// }
+// static __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_setr_ps(float __z, float __y, float __x, float __w) {
+// 	return __extension__(__m128){__z, __y, __x, __w};
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_setzero_ps(void) {
+// 	return __extension__(__m128){0.0f, 0.0f, 0.0f, 0.0f};
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_add_ps(__m128 __a, __m128 __b) {
+// 	return (__m128)((__v4sf)__a + (__v4sf)__b);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_sub_ps(__m128 __a, __m128 __b) {
+// 	return (__m128)((__v4sf)__a - (__v4sf)__b);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_mul_ps(__m128 __a, __m128 __b) {
+// 	return (__m128)((__v4sf)__a * (__v4sf)__b);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_div_ps(__m128 __a, __m128 __b) {
+// 	return (__m128)((__v4sf)__a / (__v4sf)__b);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_xor_ps(__m128 __a, __m128 __b) {
+// 	return (__m128)((__v4su)__a ^ (__v4su)__b);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_and_ps(__m128 __a, __m128 __b) {
+// 	return (__m128)((__v4su)__a & (__v4su)__b);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_or_ps(__m128 __a, __m128 __b) {
+// 	return (__m128)((__v4su)__a | (__v4su)__b);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_cmplt_ps(__m128 __a, __m128 __b) {
+// 	return (__m128)__builtin_ia32_cmpltps((__v4sf)__a, (__v4sf)__b);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_cmple_ps(__m128 __a, __m128 __b) {
+// 	return (__m128)__builtin_ia32_cmpleps((__v4sf)__a, (__v4sf)__b);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_cmpgt_ps(__m128 __a, __m128 __b) {
+// 	return (__m128)__builtin_ia32_cmpltps((__v4sf)__b, (__v4sf)__a);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_cmpge_ps(__m128 __a, __m128 __b) {
+// 	return (__m128)__builtin_ia32_cmpleps((__v4sf)__b, (__v4sf)__a);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_cmpeq_ps(__m128 __a, __m128 __b) {
+// 	return (__m128)__builtin_ia32_cmpeqps((__v4sf)__a, (__v4sf)__b);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_cmpneq_ps(__m128 __a, __m128 __b) {
+// 	return (__m128)__builtin_ia32_cmpneqps((__v4sf)__a, (__v4sf)__b);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_min_ps(__m128 __a, __m128 __b) {
+// 	return __builtin_ia32_minps((__v4sf)__a, (__v4sf)__b);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_max_ps(__m128 __a, __m128 __b) {
+// 	return __builtin_ia32_maxps((__v4sf)__a, (__v4sf)__b);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_andnot_ps(__m128 __a, __m128 __b) {
+// 	return (__m128)(~(__v4su)__a & (__v4su)__b);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS _mm_sqrt_ps(__m128 __a) {
+// 	return __builtin_elementwise_sqrt(__a);
+// }
+// static __inline__ int __DEFAULT_FN_ATTRS_CONSTEXPR _mm_movemask_ps(__m128 __a) {
+// 	return __builtin_ia32_movmskps((__v4sf)__a);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_unpacklo_ps(__m128 __a, __m128 __b) {
+//   return __builtin_shufflevector((__v4sf)__a, (__v4sf)__b, 0, 4, 1, 5);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_unpackhi_ps(__m128 __a, __m128 __b) {
+// 	return __builtin_shufflevector((__v4sf)__a, (__v4sf)__b, 2, 6, 3, 7);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_movelh_ps(__m128 __a, __m128 __b) {
+// 	return __builtin_shufflevector((__v4sf)__a, (__v4sf)__b, 0, 1, 4, 5);
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_movehl_ps(__m128 __a, __m128 __b) {
+//   return __builtin_shufflevector((__v4sf)__a, (__v4sf)__b, 6, 7, 2, 3);
+// }
 
-///////////////////////////////////
-// smmintrin.h
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_blendv_ps(__m128 __V1, __m128 __V2, __m128 __M) {
-	return (__m128)__builtin_ia32_blendvps((__v4sf)__V1, (__v4sf)__V2, (__v4sf)__M);
-}
+// ///////////////////////////////////
+// // smmintrin.h
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_blendv_ps(__m128 __V1, __m128 __V2, __m128 __M) {
+// 	return (__m128)__builtin_ia32_blendvps((__v4sf)__V1, (__v4sf)__V2, (__v4sf)__M);
+// }
 
-#define _MM_FROUND_TO_NEAREST_INT 0x00
-#define _MM_FROUND_TO_NEG_INF 0x01
-#define _MM_FROUND_TO_POS_INF 0x02
-#define _MM_FROUND_TO_ZERO 0x03
-#define _MM_FROUND_CUR_DIRECTION 0x04
+// #define _MM_FROUND_TO_NEAREST_INT 0x00
+// #define _MM_FROUND_TO_NEG_INF 0x01
+// #define _MM_FROUND_TO_POS_INF 0x02
+// #define _MM_FROUND_TO_ZERO 0x03
+// #define _MM_FROUND_CUR_DIRECTION 0x04
 
-#define _MM_FROUND_RAISE_EXC 0x00
-#define _MM_FROUND_NO_EXC 0x08
+// #define _MM_FROUND_RAISE_EXC 0x00
+// #define _MM_FROUND_NO_EXC 0x08
 
-#define _MM_FROUND_NINT (_MM_FROUND_RAISE_EXC | _MM_FROUND_TO_NEAREST_INT)
-#define _MM_FROUND_FLOOR (_MM_FROUND_RAISE_EXC | _MM_FROUND_TO_NEG_INF)
-#define _MM_FROUND_CEIL (_MM_FROUND_RAISE_EXC | _MM_FROUND_TO_POS_INF)
-#define _MM_FROUND_TRUNC (_MM_FROUND_RAISE_EXC | _MM_FROUND_TO_ZERO)
-#define _MM_FROUND_RINT (_MM_FROUND_RAISE_EXC | _MM_FROUND_CUR_DIRECTION)
-#define _MM_FROUND_NEARBYINT (_MM_FROUND_NO_EXC | _MM_FROUND_CUR_DIRECTION)
+// #define _MM_FROUND_NINT (_MM_FROUND_RAISE_EXC | _MM_FROUND_TO_NEAREST_INT)
+// #define _MM_FROUND_FLOOR (_MM_FROUND_RAISE_EXC | _MM_FROUND_TO_NEG_INF)
+// #define _MM_FROUND_CEIL (_MM_FROUND_RAISE_EXC | _MM_FROUND_TO_POS_INF)
+// #define _MM_FROUND_TRUNC (_MM_FROUND_RAISE_EXC | _MM_FROUND_TO_ZERO)
+// #define _MM_FROUND_RINT (_MM_FROUND_RAISE_EXC | _MM_FROUND_CUR_DIRECTION)
+// #define _MM_FROUND_NEARBYINT (_MM_FROUND_NO_EXC | _MM_FROUND_CUR_DIRECTION)
 
-#define _mm_round_ps(X, M) ((__m128)__builtin_ia32_roundps((__v4sf)(__m128)(X), (M)))
-#define _mm_floor_ps(X) _mm_round_ps((X), _MM_FROUND_FLOOR)
+// #define _mm_round_ps(X, M) ((__m128)__builtin_ia32_roundps((__v4sf)(__m128)(X), (M)))
+// #define _mm_floor_ps(X) _mm_round_ps((X), _MM_FROUND_FLOOR)
 
-///////////////////////////////////
-// emmintrin.h
-static __inline__ __m128i __DEFAULT_FN_ATTRS_CONSTEXPR _mm_castps_si128(__m128 __a) {
-	return (__m128i)__a;
-}
-static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_castsi128_ps(__m128i __a) {
-	return (__m128)__a;
-}
-static __inline__ __m128i __DEFAULT_FN_ATTRS_CONSTEXPR _mm_set_epi32(int __i3, int __i2, int __i1, int __i0) {
-  return __extension__(__m128i)(__v4si){__i0, __i1, __i2, __i3};
-}
-static __inline__ __m128i __DEFAULT_FN_ATTRS_CONSTEXPR _mm_set1_epi32(int __i) {
-	return _mm_set_epi32(__i, __i, __i, __i);
-}
+// ///////////////////////////////////
+// // emmintrin.h
+// static __inline__ __m128i __DEFAULT_FN_ATTRS_CONSTEXPR _mm_castps_si128(__m128 __a) {
+// 	return (__m128i)__a;
+// }
+// static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_castsi128_ps(__m128i __a) {
+// 	return (__m128)__a;
+// }
+// static __inline__ __m128i __DEFAULT_FN_ATTRS_CONSTEXPR _mm_set_epi32(int __i3, int __i2, int __i1, int __i0) {
+//   return __extension__(__m128i)(__v4si){__i0, __i1, __i2, __i3};
+// }
+// static __inline__ __m128i __DEFAULT_FN_ATTRS_CONSTEXPR _mm_set1_epi32(int __i) {
+// 	return _mm_set_epi32(__i, __i, __i, __i);
+// }
 
-f32x4 simd_load(void* p)                    { return {_mm_loadu_ps((f32*)p)}; }
-void simd_store(f32x4 x, void* p)           { _mm_storeu_ps((f32*)p, x.p); }
-f32x4 simd_splat(f32 x)                     { return {_mm_set1_ps(x)}; }
-f32x4 simd_make(f32 x, f32 y, f32 z, f32 w) { return {_mm_setr_ps(x,y,z,w)}; }
-f32x4 simd_zero()                           { return {.p = _mm_setzero_ps()}; }
+// f32x4 simd_load(void* p)                    { return {_mm_loadu_ps((f32*)p)}; }
+// void simd_store(f32x4 x, void* p)           { _mm_storeu_ps((f32*)p, x.p); }
+// f32x4 simd_splat(f32 x)                     { return {_mm_set1_ps(x)}; }
+// f32x4 simd_make(f32 x, f32 y, f32 z, f32 w) { return {_mm_setr_ps(x,y,z,w)}; }
+// f32x4 simd_zero()                           { return {.p = _mm_setzero_ps()}; }
 
-f32x4 operator+(f32x4 a, f32x4 b) { return {_mm_add_ps(a.p, b.p)}; }
-f32x4 operator-(f32x4 a, f32x4 b) { return {_mm_sub_ps(a.p, b.p)}; }
-f32x4 operator-(f32x4 a)          { return {simd_zero() - a}; }
-f32x4 operator*(f32x4 a, f32x4 b) { return {_mm_mul_ps(a.p, b.p)}; }
-f32x4 operator/(f32x4 a, f32x4 b) { return {_mm_div_ps(a.p, b.p)}; }
-f32x4 operator^(f32x4 a, f32x4 b) { return {_mm_xor_ps(a.p, b.p)}; }
-f32x4 operator&(f32x4 a, f32x4 b) { return {_mm_and_ps(a.p, b.p)}; }
-f32x4 operator|(f32x4 a, f32x4 b) { return {_mm_or_ps(a.p, b.p)}; }
+// f32x4 operator+(f32x4 a, f32x4 b) { return {_mm_add_ps(a.p, b.p)}; }
+// f32x4 operator-(f32x4 a, f32x4 b) { return {_mm_sub_ps(a.p, b.p)}; }
+// f32x4 operator-(f32x4 a)          { return {simd_zero() - a}; }
+// f32x4 operator*(f32x4 a, f32x4 b) { return {_mm_mul_ps(a.p, b.p)}; }
+// f32x4 operator/(f32x4 a, f32x4 b) { return {_mm_div_ps(a.p, b.p)}; }
+// f32x4 operator^(f32x4 a, f32x4 b) { return {_mm_xor_ps(a.p, b.p)}; }
+// f32x4 operator&(f32x4 a, f32x4 b) { return {_mm_and_ps(a.p, b.p)}; }
+// f32x4 operator|(f32x4 a, f32x4 b) { return {_mm_or_ps(a.p, b.p)}; }
 
-f32x4 operator<(f32x4 a, f32x4 b)  { return {_mm_cmplt_ps(a.p, b.p)}; }
-f32x4 operator<=(f32x4 a, f32x4 b) { return {_mm_cmple_ps(a.p, b.p)}; }
-f32x4 operator>(f32x4 a, f32x4 b)  { return {_mm_cmpgt_ps(a.p, b.p)}; }
-f32x4 operator>=(f32x4 a, f32x4 b) { return {_mm_cmpge_ps(a.p, b.p)}; }
-f32x4 operator==(f32x4 a, f32x4 b) { return {_mm_cmpeq_ps(a.p, b.p)}; }
-f32x4 operator!=(f32x4 a, f32x4 b) { return {_mm_cmpneq_ps(a.p, b.p)}; }
+// f32x4 operator<(f32x4 a, f32x4 b)  { return {_mm_cmplt_ps(a.p, b.p)}; }
+// f32x4 operator<=(f32x4 a, f32x4 b) { return {_mm_cmple_ps(a.p, b.p)}; }
+// f32x4 operator>(f32x4 a, f32x4 b)  { return {_mm_cmpgt_ps(a.p, b.p)}; }
+// f32x4 operator>=(f32x4 a, f32x4 b) { return {_mm_cmpge_ps(a.p, b.p)}; }
+// f32x4 operator==(f32x4 a, f32x4 b) { return {_mm_cmpeq_ps(a.p, b.p)}; }
+// f32x4 operator!=(f32x4 a, f32x4 b) { return {_mm_cmpneq_ps(a.p, b.p)}; }
 
-f32x4& operator+=(f32x4& a, f32x4 b) { a = a + b; return a; }
-f32x4& operator-=(f32x4& a, f32x4 b) { a = a - b; return a; }
-f32x4& operator*=(f32x4& a, f32x4 b) { a = a * b; return a; }
-f32x4& operator/=(f32x4& a, f32x4 b) { a = a / b; return a; }
-f32x4& operator^=(f32x4& a, f32x4 b) { a = a ^ b; return a; }
-f32x4& operator&=(f32x4& a, f32x4 b) { a = a & b; return a; }
-f32x4& operator|=(f32x4& a, f32x4 b) { a = a | b; return a; }
+// f32x4& operator+=(f32x4& a, f32x4 b) { a = a + b; return a; }
+// f32x4& operator-=(f32x4& a, f32x4 b) { a = a - b; return a; }
+// f32x4& operator*=(f32x4& a, f32x4 b) { a = a * b; return a; }
+// f32x4& operator/=(f32x4& a, f32x4 b) { a = a / b; return a; }
+// f32x4& operator^=(f32x4& a, f32x4 b) { a = a ^ b; return a; }
+// f32x4& operator&=(f32x4& a, f32x4 b) { a = a & b; return a; }
+// f32x4& operator|=(f32x4& a, f32x4 b) { a = a | b; return a; }
 
-f32x4 simd_min(f32x4 a, f32x4 b)            { return {_mm_min_ps(a.p, b.p)}; }
-f32x4 simd_max(f32x4 a, f32x4 b)            { return {_mm_max_ps(a.p, b.p)}; }
-f32x4 simd_andnot(f32x4 a, f32x4 b)         { return {_mm_andnot_ps(a.p, b.p)}; };
-f32x4 simd_sqrt(f32x4 a)                    { return {_mm_sqrt_ps(a.p)}; }
-f32x4 simd_blend(f32x4 a, f32x4 m, f32x4 b) { return {_mm_blendv_ps(a.p,m.p,b.p)}; }
-f32x4 simd_floor(f32x4 a)                   { return {_mm_floor_ps(a.p)}; }
-u32 simd_movemask(f32x4 a)                  { return _mm_movemask_ps(a.p); }
-f32x4 simd_unpacklo(f32x4 a, f32x4 b)       { return {_mm_unpacklo_ps(a.p, b.p)}; }
-f32x4 simd_unpackhi(f32x4 a, f32x4 b)       { return {_mm_unpackhi_ps(a.p, b.p)}; }
-f32x4 simd_movelh(f32x4 a, f32x4 b)         { return {_mm_movelh_ps(a.p, b.p)}; }
-f32x4 simd_movehl(f32x4 a, f32x4 b)         { return {_mm_movehl_ps(a.p, b.p)}; }
+// f32x4 simd_min(f32x4 a, f32x4 b)            { return {_mm_min_ps(a.p, b.p)}; }
+// f32x4 simd_max(f32x4 a, f32x4 b)            { return {_mm_max_ps(a.p, b.p)}; }
+// f32x4 simd_andnot(f32x4 a, f32x4 b)         { return {_mm_andnot_ps(a.p, b.p)}; };
+// f32x4 simd_sqrt(f32x4 a)                    { return {_mm_sqrt_ps(a.p)}; }
+// f32x4 simd_blend(f32x4 a, f32x4 m, f32x4 b) { return {_mm_blendv_ps(a.p,m.p,b.p)}; }
+// f32x4 simd_floor(f32x4 a)                   { return {_mm_floor_ps(a.p)}; }
+// u32 simd_movemask(f32x4 a)                  { return _mm_movemask_ps(a.p); }
+// f32x4 simd_unpacklo(f32x4 a, f32x4 b)       { return {_mm_unpacklo_ps(a.p, b.p)}; }
+// f32x4 simd_unpackhi(f32x4 a, f32x4 b)       { return {_mm_unpackhi_ps(a.p, b.p)}; }
+// f32x4 simd_movelh(f32x4 a, f32x4 b)         { return {_mm_movelh_ps(a.p, b.p)}; }
+// f32x4 simd_movehl(f32x4 a, f32x4 b)         { return {_mm_movehl_ps(a.p, b.p)}; }
 
-f32x4 simd_cast_itof(f32x4 a) { return {_mm_castsi128_ps(a.p)}; }
-f32x4 simd_cast_ftoi(f32x4 a) { return {_mm_castps_si128(a.p)}; }
+// f32x4 simd_cast_itof(f32x4 a) { return {_mm_castsi128_ps(a.p)}; }
+// f32x4 simd_cast_ftoi(f32x4 a) { return {_mm_castps_si128(a.p)}; }
 
-const f32x4 f32x4SignMask = simd_cast_itof(f32x4(_mm_set1_epi32(U32_MAX-1)));
+// #define F32X4_SIGN_MASK simd_cast_itof(f32x4(_mm_set1_epi32(U32_MAX-1)))
 
-f32x4 simd_abs(f32x4 a)                     { return simd_andnot(f32x4(f32x4SignMask), a); }
-f32x4 simd_sign_bit(f32x4 a)                { return a & f32x4(f32x4SignMask); };
-f32x4 simd_sign_of(f32x4 a)                 { return simd_splat(1) | simd_sign_bit(a); };
-f32x4 simd_clamp(f32x4 a, f32x4 x, f32x4 b) { return simd_min(simd_max(a, x), b); }
-f32x4 simd_clamp01(f32x4 x)                 { return simd_clamp(simd_zero(), x, simd_splat(1)); }
+// f32x4 simd_abs(f32x4 a)                     { return simd_andnot(f32x4(F32X4_SIGN_MASK), a); }
+// f32x4 simd_sign_bit(f32x4 a)                { return a & f32x4(F32X4_SIGN_MASK); };
+// f32x4 simd_sign_of(f32x4 a)                 { return simd_splat(1) | simd_sign_bit(a); };
+// f32x4 simd_clamp(f32x4 a, f32x4 x, f32x4 b) { return simd_min(simd_max(a, x), b); }
+// f32x4 simd_clamp01(f32x4 x)                 { return simd_clamp(simd_zero(), x, simd_splat(1)); }
 
 void _log_msg(LogLevel level, String fmt, ...) {
 	Scratch scratch;
@@ -479,6 +482,7 @@ f32 Asin(f32 x)                        { return __builtin_asinf(x); }
 f32 Acos(f32 x)                        { return __builtin_acosf(x); }
 f32 Atan2(f32 y, f32 x)                { return __builtin_atan2f(y,x); }
 f32 Sqrt(f32 x)                        { return __builtin_sqrtf(x); }
+f32 Cbrt(f32 x)																								{ return __builtin_cbrtf(x); }
 f32 Pow(f32 a, f32 b)                  { return __builtin_powf(a, b); }
 f32 Floor(f32 x)                       { return __builtin_floorf(x); }
 f32 Ceil(f32 x)                        { return __builtin_ceilf(x); }
@@ -498,7 +502,7 @@ f32 round_to(f32 x, f32 step) { return Round(x / step) * step; }
 f32 round_floor(f32 x) { return Floor(x + 0.5f); }
 f32 round_floor_to(f32 x, f32 step) { return round_floor(x / step) * step; }
 
-f64 mod_trunc(f64 x, f64 m) { return x - Trunc(x / m) * m; };
+f32 mod_trunc(f32 x, f32 m) { return x - Trunc(x / m) * m; };
 f32 fract(f32 x) { return x - Floor(x); }
 f32 fract_to(f32 x, f32 step) { return x - floor_to(x, step); }
 
@@ -710,42 +714,48 @@ u64 rand_u64()																														{ return wyrand(&_seed); }
 u64 rand_u64_max(u64 max) 																		{ return wy2u0k(rand_u64(), max); }
 u32 rand_u32()                              { return rand_u64(); }
 u32 rand_u32_max(u32 max)                   { return rand_u64_max(max); }
-u32 rand_u32_rng(u32 min, u32 max)          { return rand_u32_max(max - min) + min; }
+u32 rand_u32_range(u32 min, u32 max)        { return rand_u32_max(max - min) + min; }
 i32 rand_i32()                              { return rand_u32(); }
 i32 rand_i32_max(i32 max)																			{ return rand_u32_max(max); }
-i32 rand_i32_rng(i32 min, i32 max)          { return rand_u32_rng(min, max); }
+i32 rand_i32_range(i32 min, i32 max)        { return rand_u32_range(min, max); }
 f32 rand_f32() 																										   { return (rand_u64() >> 40) * 0x1.0p-24f; }
 f32 rand_f32_11()                           { return rand_f32() * 2.0f - 1.0f; }
 f32 rand_f32_max(f32 max)																			{ return rand_f32() * max; }
-f32 rand_f32_rng(f32 min, f32 max)          { return rand_f32() * (max - min) + min ; }
-f32 rand_f32_around(f32 base, f32 radius)   { return rand_f32_rng(base-radius, base+radius); }
-f32 rand_f32_signed(f32 magnitude)          { return rand_f32_rng(-magnitude, magnitude); }
+f32 rand_f32_range(f32 min, f32 max)        { return rand_f32() * (max - min) + min ; }
+f32 rand_f32_around(f32 base, f32 radius)   { return rand_f32_range(base-radius, base+radius); }
+f32 rand_f32_signed(f32 magnitude)          { return rand_f32_range(-magnitude, magnitude); }
 b32 rand_b32()                              { return rand_u64() & 1; }
 void rand_seed(u64 seed)                				{ _seed = seed; }
-V2 rand_in_disk() {
-	f32 rand = rand_f32();
-	f32 r = Sqrt(rand);
-	f32 s,c; Sincos(TAU * rand, &s, &c);
+V2 rand_on_circle() {
+	f32 a = rand_f32() * TAU;
+	f32 s,c; Sincos(a, &s, &c);
+	return {c,s};
+}
+V2 rand_in_circle() {
+	f32 a = rand_f32() * TAU;
+	f32 r = Sqrt(rand_f32());
+	f32 s,c; Sincos(a, &s, &c);
 	return {r * c, r * s};
 }
-V3 rand_in_sphere() {
-	f32 r = rand_f32();
-	f32 z = 1 - 2 * r;
-	r = Sqrt(1 - z * z);
-	f32 s,c; Sincos(TAU * r, &s, &c);
+V3 rand_on_sphere() {
+	f32 z = rand_f32_11();
+	f32 phi = rand_f32() * TAU;
+	f32 r = Sqrt(1.0f - z*z);
+	f32 s,c; Sincos(phi, &s,&c);
 	return {r * c, r * s, z};
 }
+V3 rand_in_sphere() {
+	V3 d = rand_on_sphere();
+	f32 s = Cbrt(rand_f32());
+	return {d.x * s, d.y * s, d.z * s};
+}
 
-u64 rand_u64(u64 gen)																							{ return wyrand(&gen); }
-f32 rand_f32(u64 gen) 																						{ return (rand_u64() >> 40) * 0x1.0p-24f; }
-f32 rand_f32_rng(u64 gen, f32 min, f32 max) { return rand_f32() * (max - min) + min ; }
-
-V2 v2_rand(V2 a, V2 b) { return {rand_f32_rng(a.x, b.x), rand_f32_rng(a.y, b.y)}; }
-V2 v2_rand()         		{ return {rand_f32(), rand_f32()}; }
-V2 v2_rand_11() 							{ return {rand_f32_11(), rand_f32_11()}; }
-V3 v3_rand(V3 a, V3 b) { return {rand_f32_rng(a.x, b.x), rand_f32_rng(a.y, b.y), rand_f32_rng(a.z, b.z)}; }
-V3 v3_rand()											{ return {rand_f32(), rand_f32(), rand_f32()}; }
-V3 v3_rand_11()								{ return {rand_f32_11(), rand_f32_11(), rand_f32_11()}; }
+V2 v2_rand_range(V2 a, V2 b) { return {rand_f32_range(a.x, b.x), rand_f32_range(a.y, b.y)}; }
+V2 v2_rand()         		      { return {rand_f32(), rand_f32()}; }
+V2 v2_rand_11() 							      { return {rand_f32_11(), rand_f32_11()}; }
+V3 v3_rand_range(V3 a, V3 b) { return {rand_f32_range(a.x, b.x), rand_f32_range(a.y, b.y), rand_f32_range(a.z, b.z)}; }
+V3 v3_rand()											      { return {rand_f32(), rand_f32(), rand_f32()}; }
+V3 v3_rand_11()								      { return {rand_f32_11(), rand_f32_11(), rand_f32_11()}; }
 
 ////////////////////////////////////////////////////////////////////////
 // Misc
@@ -2215,49 +2225,44 @@ M4x4 m4x4_inverse_rigid(M4x4 m) {
 
 ///////////////////////////////////
 // Dim1
-Rng1u rng1u_shift(Rng1u r, u32 x)       { return Rng1u{r.min + x, r.max + x}; }
-Rng1u rng1u_pad(Rng1u r, u32 x)         { return Rng1u(r.min - x, r.max + x); }
+Rng1u rng1u_shift(Rng1u r, u32 x)       { return {r.min + x, r.max + x}; }
+Rng1u rng1u_pad(Rng1u r, u32 x)         { return {r.min - x, r.max + x}; }
 u32 rng1u_center(Rng1u r)               { return (r.min+r.max)/2; }
-b32 rng1u_contains(Rng1u r, u32 x)      { return (r.min <= x && x < r.max); }
+b32 rng1u_contains(Rng1u r, u32 x)      { return r.min <= x && x < r.max; }
 u32 rng1u_dim(Rng1u r)                  { return r.max - r.min; }
-Rng1u rng1u_union(Rng1u a, Rng1u b)     { return Rng1u(Min(a.min, b.min), Max(a.max, b.max)); }
-Rng1u rng1u_intersect(Rng1u a, Rng1u b) { return Rng1u(Max(a.min, b.min), Min(a.max, b.max)); }
+Rng1u rng1u_union(Rng1u a, Rng1u b)     { return {Min(a.min, b.min), Max(a.max, b.max)}; }
+Rng1u rng1u_intersect(Rng1u a, Rng1u b) { return {Max(a.min, b.min), Min(a.max, b.max)}; }
 u32 rng1u_clamp(Rng1u r, u32 x)         { return Clamp(x, r.min, r.max); }
 
-Rng1i rng1i_shift(Rng1i r, i32 x)       { return Rng1i(r.min + x, r.max + x); }
-Rng1i rng1i_pad(Rng1i r, i32 x)         { return Rng1i(r.min - x, r.max + x); }
+Rng1i rng1i_shift(Rng1i r, i32 x)       { return {r.min + x, r.max + x}; }
+Rng1i rng1i_pad(Rng1i r, i32 x)         { return {r.min - x, r.max + x}; }
 i32 rng1i_center(Rng1i r)               { return (r.min+r.max)/2; }
-b32 rng1i_contains(Rng1i r, i32 x)      { return (r.min <= x && x < r.max); }
+b32 rng1i_contains(Rng1i r, i32 x)      { return r.min <= x && x < r.max; }
 i32 rng1i_dim(Rng1i r)                  { return r.max - r.min; }
-Rng1i rng1i_union(Rng1i a, Rng1i b)     { return Rng1i(Min(a.min, b.min), Max(a.max, b.max)); }
-Rng1i rng1i_intersect(Rng1i a, Rng1i b) { return Rng1i(Max(a.min, b.min), Min(a.max, b.max)); }
+Rng1i rng1i_union(Rng1i a, Rng1i b)     { return {Min(a.min, b.min), Max(a.max, b.max)}; }
+Rng1i rng1i_intersect(Rng1i a, Rng1i b) { return {Max(a.min, b.min), Min(a.max, b.max)}; }
 i32 rng1i_clamp(Rng1i r, i32 x)         { return Clamp(x, r.min, r.max); }
 
-Rng1u64 rng1u64_shift(Rng1u64 r, u64 x)         { return Rng1u64(r.min + x, r.max + x); }
-Rng1u64 rng1u64_pad(Rng1u64 r, u64 x)           { return Rng1u64(r.min - x, r.max + x); }
+Rng1u64 rng1u64_shift(Rng1u64 r, u64 x)         { return {r.min + x, r.max + x}; }
+Rng1u64 rng1u64_pad(Rng1u64 r, u64 x)           { return {r.min - x, r.max + x}; }
 u64 rng1u64_center(Rng1u64 r)                   { return (r.min+r.max)/2; }
-b32 rng1u64_contains(Rng1u64 r, u64 x)          { return (r.min <= x && x < r.max); }
+b32 rng1u64_contains(Rng1u64 r, u64 x)          { return r.min <= x && x < r.max; }
 u64 rng1u64_dim(Rng1u64 r)                      { return r.max - r.min; }
-Rng1u64 rng1u64_union(Rng1u64 a, Rng1u64 b)     { return Rng1u64(Min(a.min, b.min), Max(a.max, b.max)); }
-Rng1u64 rng1u64_intersect(Rng1u64 a, Rng1u64 b) { return Rng1u64(Max(a.min, b.min), Min(a.max, b.max)); }
+Rng1u64 rng1u64_union(Rng1u64 a, Rng1u64 b)     { return {Min(a.min, b.min), Max(a.max, b.max)}; }
+Rng1u64 rng1u64_intersect(Rng1u64 a, Rng1u64 b) { return {Max(a.min, b.min), Min(a.max, b.max)}; }
 u64 rng1u64_clamp(Rng1u64 r, u64 x)             { return Clamp(x, r.min, r.max); }
 
-Rng1 rng1_shift(Rng1 r, f32 x)         { return Rng1(r.min + x, r.max + x); }
-Rng1 rng1_pad(Rng1 r, f32 x)           { return Rng1(r.min - x, r.max + x); }
+Rng1 rng1_shift(Rng1 r, f32 x)         { return {r.min + x, r.max + x}; }
+Rng1 rng1_pad(Rng1 r, f32 x)           { return {r.min - x, r.max + x}; }
 f32 rng1_center(Rng1 r)                { return (r.min+r.max)/2; }
-b32 rng1_contains(Rng1 r, f32 x)       { return (r.min <= x && x < r.max); }
+b32 rng1_contains(Rng1 r, f32 x)       { return r.min <= x && x < r.max; }
 f32 rng1_dim(Rng1 r)                   { return r.max - r.min; }
-Rng1 rng1_union(Rng1 a, Rng1 b)        { return Rng1(Min(a.min, b.min), Max(a.max, b.max)); }
-Rng1 rng1_intersect(Rng1 a, Rng1 b)    { return Rng1(Max(a.min, b.min), Min(a.max, b.max)); }
+Rng1 rng1_union(Rng1 a, Rng1 b)        { return {Min(a.min, b.min), Max(a.max, b.max)}; }
+Rng1 rng1_intersect(Rng1 a, Rng1 b)    { return {Max(a.min, b.min), Min(a.max, b.max)}; }
 b32 rng1_overlaps(Rng1 a, Rng1 b)      { return a.min < b.max && b.min < a.max; }
 f32 rng1_clamp(Rng1 r, f32 x)          { return Clamp(x, r.min, r.max); }
 
-f32 rng1_lerp(Rng1 r, f32 t)         					{ return lerp(r.min, r.max, t); } 
-f32 rng1_unlerp(Rng1 r, f32 x)       					{ return unlerp(r.min, r.max, x); }
-f32 rng1_remap(f32 x, Rng1 from, Rng1 to) { return remap(x, from.min,from.max, to.min,to.max); }
-Rng1 rng1_subrng(Rng1 r, Rng1 sub)   					{ return Rng1(r.min + sub.min, r.min+sub.min + rng1_dim(sub)); }
-Rng1 rng1_subrng01(Rng1 r, Rng1 sub) 					{ f32 w = rng1_dim(r); return Rng1(r.min + w*sub.min, r.min + w*sub.max); }
-f32 rng1_align_center(Rng1 r, f32 size) 		{ return r.min + (rng1_dim(r) - size) * 0.5f; }
+f32 rng1_align_dim(Rng1 r, f32 size) 		{ return r.min + (rng1_dim(r) - size) * 0.5f; }
 
 ///////////////////////////////////
 // Dim2
@@ -2278,32 +2283,10 @@ Rng2 rng2_union(Rng2 a, Rng2 b)        { return {V2{Min(a.min.x, b.min.x), Min(a
 Rng2 rng2_intersection(Rng2 a, Rng2 b) { return {V2{Max(a.min.x, b.min.x), Max(a.min.y, b.min.y)}, V2{Min(a.max.x, b.max.x), Min(a.max.y, b.max.y)}}; }
 b32 rng2_intersect(Rng2 a, Rng2 b)     { return (a.min.x < b.max.x && b.min.x < a.max.x) && (a.min.y < b.max.y && b.min.y < a.max.y); }
 V2 rng2_clamp(Rng2 r, V2 x)            { return {Clamp(x.x, r.min.x, r.max.x), Clamp(x.y, r.min.y, r.max.y)}; }
-Rng1 rng2_rng_x(Rng2 r)													   { return {r.min.x,r.max.x}; }
-Rng1 rng2_rng_y(Rng2 r)													   { return {r.min.y,r.max.y}; }
 
-Rng2 rng2_lerp(Rng2 a, Rng2 b, f32 t) { return {v2_lerp(a.min, b.min, t), v2_lerp(a.max, b.max, t)}; }
-V2 rng2_remap(V2 p, Rng2 from, Rng2 to) {
-	return {
-		rng1_remap(p.x, rng2_rng_x(from), rng2_rng_x(to)),
-		rng1_remap(p.y, rng2_rng_y(from), rng2_rng_y(to))
-	};
-}
-V2 rng2_remap(V2 p, V2 from, Rng2 to) {
-	return {
-		rng1_remap(p.x, Rng1{0,from.x}, rng2_rng_x(to)),
-		rng1_remap(p.y, Rng1{0,from.y}, rng2_rng_y(to))
-	};
-}
-Rng2 rng2_remap(Rng2 r, Rng2 from, Rng2 to) { return {rng2_remap(r.min, from, to), rng2_remap(r.max, from, to)}; }
-Rng2 rng2_remap(Rng2 r, V2 from, Rng2 to) 		{ return {rng2_remap(r.min, from, to), rng2_remap(r.max, from, to)}; }
-Rng2 rng2_make(V2 min, V2 size)             { return {min, min+size}; }
-Rng2 rng2_make_centered(V2 pos, V2 halfdim) { return {pos - halfdim, pos + halfdim}; }
-Rng2 rng2_scale_centered(Rng2 r, V2 scale)  { V2 halfdim = rng2_dim(r)/2; V2 c = rng2_center(r); return {c - v2_hadamard(halfdim, scale), c + v2_hadamard(halfdim, scale)}; }
-Rng2 rng2_scale(Rng2 r, V2 scale)           { return {v2_hadamard(r.min, scale), v2_hadamard(r.max, scale)}; }
-Rng2 rng2_subrng_x(Rng2 r, Rng1 sub)        { return {V2{r.min.x + sub.min, r.min.y}, V2{r.min.x+sub.min + rng1_dim(sub), r.max.y}}; }
-Rng2 rng2_subrng_y(Rng2 r, Rng1 sub)        { return {V2{r.min.x, r.min.y + sub.min}, V2{r.min.x, r.max.y+sub.min + rng1_dim(sub)}}; }
-Rng2 rng2_subrng_x01(Rng2 r, Rng1 sub)      { f32 w = rng2_dim(r).x; return {V2{r.min.x + w*sub.min, r.min.y}, V2{r.min.x + w*sub.max, r.max.y}}; }
-Rng2 rng2_subrng_y01(Rng2 r, Rng1 sub)      { f32 w = rng2_dim(r).y; return {V2{r.min.x, r.min.y + w*sub.min}, V2{r.min.x, r.max.y + w*sub.max}}; }
+Rng2 rng2_size(V2 min, V2 size)        { return {min, min+size}; }
+Rng2 rng2_centered(V2 pos, V2 halfdim) { return {pos - halfdim, pos + halfdim}; }
+Rng2 rng2_scale_centered(Rng2 r, V2 scale) { V2 halfdim = rng2_dim(r)/2; V2 c = rng2_center(r); return {c - v2_hadamard(halfdim, scale), c + v2_hadamard(halfdim, scale)}; }
 Rng2 rng2_cut_left(Rng2* r, f32 amount) {
 	f32 x = Min(r->min.x + amount, r->max.x);
 	Rng2 cut = {r->min, V2{x, r->max.y}};
@@ -2328,43 +2311,11 @@ Rng2 rng2_cut_bottom(Rng2* r, f32 amount) {
 	r->max.y = y;
 	return cut;
 }
-void rng2_split_x(Rng2 r, f32 t, Rng2* left, Rng2* right) {
-	f32 x = rng1_lerp({r.min.x, r.max.x}, t);
-	*left = {r.min, V2{x,r.max.y}};
-	*right = {V2{x,r.min.y}, r.max};
-}
-void rng2_split_y(Rng2 r, f32 t, Rng2* top, Rng2* bottom) {
-	f32 y = rng1_lerp({r.min.y, r.max.y}, t);
-	*top = {r.min, V2{r.max.x,y}};
-	*bottom = {V2{r.min.x,y}, r.max};
-}
-Rng2 rng2_col(Rng2 r, i32 idx, i32 count) {
-	f32 col_w = rng2_dim(r).x / count;
-	V2 min = r.min+V2{col_w*idx,0};
-	V2 max = {min.x+col_w, r.max.y};
-	return {min, max};
-}
-Rng2 rng2_row(Rng2 r, i32 idx, i32 count) {
-	f32 col_h = rng2_dim(r).y / count;
-	V2 min = r.min+V2{0, col_h*idx};
-	V2 max = {r.max.x, min.y+col_h};
-	return {min, max};
-}
-Rng2 rng2_grid_cell(Rng2 r, i32 row, i32 col, i32 rows, i32 cols) {
- Rng2 row_rect = rng2_row(r, row, rows);
- return rng2_col(row_rect, col, cols);
-}
-Rng2 rng2_align_dim_at_center(Rng2 r, V2 size) { V2 c = rng2_center(r); V2 half = size/2; return {c - half, c + half}; }
-Rng2 rng2_aspect_fit(Rng2 r, Rng2 fit) {
-	V2 rd = rng2_dim(r), fd = rng2_dim(fit);
-	f32 scale = Min(rd.x / fd.x, rd.y / fd.y);
-	V2 size = {fd.x * scale, fd.y * scale};
-	return rng2_align_dim_at_center(r, size);
-}
-Rng2 rng2_top(Rng2 r, f32 height) { return {r.min, V2{r.max.x, r.min.y + height}}; }
+Rng2 rng2_align_dim(Rng2 r, V2 size) { V2 c = rng2_center(r); V2 half = size/2; return {c - half, c + half}; }
+Rng2 rng2_top(Rng2 r, f32 height)    { return {r.min, V2{r.max.x, r.min.y + height}}; }
 Rng2 rng2_bottom(Rng2 r, f32 height) { return {V2{r.min.x, r.max.y - height}, r.max}; }
-Rng2 rng2_left(Rng2 r, f32 width) { return {r.min, V2{r.min.x + width, r.max.y}}; }
-Rng2 rng2_right(Rng2 r, f32 width) { return {V2{r.max.x - width, r.min.y}, r.max}; }
+Rng2 rng2_left(Rng2 r, f32 width)    { return {r.min, V2{r.min.x + width, r.max.y}}; }
+Rng2 rng2_right(Rng2 r, f32 width)   { return {V2{r.max.x - width, r.min.y}, r.max}; }
 
 ///////////////////////////////////
 // Dim3
@@ -2384,10 +2335,9 @@ Rng3 rng3_intersection(Rng3 a, Rng3 b) {
 b32 rng3_intersect(Rng3 a, Rng3 b) { return (a.min.x < b.max.x && b.min.x < a.max.x) && (a.min.y < b.max.y && b.min.y < a.max.y) && (a.min.z < b.max.z && b.min.z < a.max.z); }
 V3 rng3_clamp(Rng3 r, V3 x) { return {Clamp(x.x, r.min.x, r.max.x), Clamp(x.y, r.min.y, r.max.y), Clamp(x.z, r.min.z, r.max.z)}; }
 
-Rng3 rng3_make(V3 min, V3 size)             { return {min, min+size}; }
-Rng3 rng3_make_centered(V3 pos, V3 halfdim) { return {pos - halfdim, pos + halfdim}; }
+Rng3 rng3_size(V3 min, V3 size)             { return {min, min+size}; }
+Rng3 rng3_centered(V3 pos, V3 halfdim)      { return {pos - halfdim, pos + halfdim}; }
 Rng3 rng3_scale_centered(Rng3 r, V3 scale)  { V3 halfdim = rng3_dim(r)/2; V3 c = rng3_center(r); return {c - v3_hadamard(halfdim, scale), c + v3_hadamard(halfdim, scale)}; }
-Rng3 rng3_scale(Rng3 r, V3 scale)           { return {v3_hadamard(r.min, scale), v3_hadamard(r.max, scale)}; }
 f32 rng3_radius(Rng3 r)																					{ return v3_len(rng3_dim(r)/2); }
 Rng3 rng3_empty()																											{ return {v3(F32_MAX), v3(F32_MIN)}; }
 void rng3_push(Rng3& r, V3 p)	{
@@ -2400,16 +2350,16 @@ void rng3_push(Rng3& r, V3 p)	{
 }
 Rng3 rng3_transform(Rng3 r, M4x4 m) {
 	V3 t = v3_pos_from_mat4(m);
-	Rng3 out = {t,t};
+	Rng3 res = {t,t};
 	Loop(i, 3) {
 		Loop(j, 3) {
 			f32 a = m.v[i][j] * r.min.v[j];
 			f32 b = m.v[i][j] * r.max.v[j];
-			out.min.v[i] += Min(a, b);
-			out.max.v[i] += Max(a, b);
+			res.min.v[i] += Min(a, b);
+			res.max.v[i] += Max(a, b);
 		}
 	}
-	return out;
+	return res;
 }
 
 f32 smoothstep(f32 t)   { return t*t*(3-2*t); }
@@ -2576,18 +2526,57 @@ Arena arena__make(ArenaParams params) {
 		.res = params.reserve_size,
 		.lock = params.lock,
 	};
+#if BUILD_MEM_TRACK
+	ArenaTrack* track;
+	MutexScope(g_arena_track_mutex) {
+		Loop(i, ArrayCount(g_arena_track)) {
+			track = &g_arena_track[i];
+			if(!track->active) {
+				track->active = true;
+				break;
+			}
+		}
+	}
+	Assert(track && params.file.size < 64 && params.name.size < 64);
+	mem_copy(track->name_buf, params.name.str, params.name.size);
+	mem_copy(track->file_buf, params.file.str, params.file.size);
+	track->name = {track->name_buf, params.name.size};
+	track->file = {track->file_buf, params.file.size};
+	track->line = params.line;
+	res.track = track;
+#endif
 	return res;
 }
 
-void arena_destroy(Arena a) { os_release(a.base, a.res); }
+void arena_destroy(Arena a) {
+	os_release(a.base, a.res);
+#if BUILD_MEM_TRACK
+	MutexScope(g_arena_track_mutex) {
+		Loop(i, ArrayCount(g_arena_track)) {
+			if(a.track == &g_arena_track[i]) {
+				*a.track = { .active = false };
+				break;
+			}
+		}
+	}
+#endif
+}
 void arena_release_to(Arena& a, u64 pos) {
 	if(pos < a.pos) {
 		mem_guard_dealloc(a.base + pos, a.pos - pos);
 		asan_poison_mem_region(a.base + pos, a.pos - pos);
 	}
 	a.pos = pos;
+#if BUILD_MEM_TRACK
+	a.track->pos = pos;
+#endif
 }
-void arena_clear(Arena& a) { arena_release_to(a, 0); }
+void arena_clear(Arena& a) {
+	arena_release_to(a, 0);
+#if BUILD_MEM_TRACK
+	a.track->pos = 0;
+#endif
+}
 
 u8* arena_alloc(Arena& a, u64 size, u64 align) {
 	if(size == 0) return 0;
@@ -2607,6 +2596,10 @@ u8* arena_alloc(Arena& a, u64 size, u64 align) {
 	mem_guard_alloc(a.base + a.pos, end - a.pos);
 	a.pos = end;
 	if(a.lock) os_mutex_unlock(a.mutex);
+#if BUILD_MEM_TRACK
+	a.track->pos = a.pos;
+	a.track->cmt = a.cmt;
+#endif
 	return a.base + pos;
 }
 
@@ -3722,6 +3715,7 @@ String str_copy(Allocator arena, String s) {
 String strfv(Allocator arena, String fmt, VaList args) {
 #if !BUILD_ASAN
 	if(arena.type == AllocatorType_Arena) {
+		Arena* a = (Arena*)arena.ctx;
 		if(a->lock) os_mutex_lock(a->mutex);
 		u8* buf = a->base + a->pos;
 		u64 avail = a->cmt - a->pos;
@@ -3918,23 +3912,6 @@ String push_str_wchar(Allocator arena, const wchar_t* in, u32 wchar_length) {
 	buf[wchar_length] = 0;
 	return {buf, wchar_length};
 }
-
-// DIdPool id_pool_make(Allocator alloc) { return {.alloc = alloc}; }
-// u32 id_pool_push(DIdPool& p) {
-// 	if(p.count >= p.cap) {
-// 		u32 old_cap = p.cap;
-// 		u32 new_cap = Max(old_cap * DEFAULT_RESIZE_FACTOR, DEFAULT_CAPACITY);
-// 		p.ids = mem_realloc_array(p.alloc, p.ids, old_cap, new_cap);
-// 		p.cap = new_cap;
-// 		for(u32 i = old_cap; i < p.cap; i++) {
-// 			p.ids[i] = i;
-// 		}
-// 	}
-// 	return p.ids[p.count++];
-// }
-// void id_pool_remove(DIdPool& p, u32 id) { p.ids[--p.count] = id; }
-// void id_pool_destroy(DIdPool& p) { if(p.ids) mem_free(p.alloc, p.ids, p.cap * sizeof(u32)); }
-// void id_pool_clear(DIdPool& p) { Loop(i, p.cap) p.ids[i] = i; p.count = 0; }
 
 ///////////////////////////////////
 // Radix

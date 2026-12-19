@@ -1035,15 +1035,15 @@ void r_end() {
 		g.cpu_state->light_is_off = g.light_is_off;
 	}
 	
-	gfx_cmd_viewport(cmd, rng2_make({}, v2(os_win_size())), true);
-	gfx_cmd_scissor(cmd, rng2_make({}, v2(os_win_size())));
+	gfx_cmd_viewport(cmd, rng2_size({}, v2(os_win_size())), true);
+	gfx_cmd_scissor(cmd, rng2_size({}, v2(os_win_size())));
 
-	struct {
-		Array<Rng1u, 10> ranges;
-		Array<GFX_PipelineState, 10> states;
-	} pass_story = {};
+	// struct {
+	// 	Array<Rng1u, 10> ranges;
+	// 	Array<GFX_PipelineState, 10> states;
+	// } pass_story = {};
 	
-	var frustum = frustum_from_viewproj(g.view_proj);
+	// var frustum = frustum_from_viewproj(g.view_proj);
 
 	u32 drawcall_count = 0;
 	GFX_Pass2 pass = {};
@@ -1252,7 +1252,7 @@ void r_end() {
 			},
 		};
 		gfx_cmd_begin_pass_scope(cmd, pass) {
-			gfx_cmd_viewport(cmd, rng2_make(V2(), v2(os_win_size())));
+			gfx_cmd_viewport(cmd, rng2_size(V2(), v2(os_win_size())));
 			bind_pipeline(g.uber_pip);
 			apply_pip_state({.sample_count = 1});
 			g.cpu_drawcalls[drawcall_count] = {
@@ -1756,11 +1756,11 @@ void test_arena_alloc() {
 	Array<u32, TEST_SAMPLES> sizes = {};
 	Array<u32, TEST_SAMPLES> values = {};
 	Loop(i, TEST_SAMPLES) {
-		u32 size = rand_u32_rng(8, 1*KB);
+		u32 size = rand_u32_range(8, 1*KB);
 		u64 align = rand_choice(slice(test_alignments));
 		arr[i] = push_buffer(arena, size, align);
 		sizes[i] = size;
-		values[i] = rand_u32_rng(0, 255);
+		values[i] = rand_u32_range(0, 255);
 		mem_set(arr[i], values[i], size);
 	}
 	Loop(i, TEST_SAMPLES) {
@@ -1785,7 +1785,7 @@ void test_pow2_alloc() {
 	Array<AllocCtx, TEST_SAMPLES> arr = {};
 
 	Loop(i, TEST_SAMPLES) {
-		u64 size = rand_u32_rng(8, 1*KB);
+		u64 size = rand_u32_range(8, 1*KB);
 		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, {mem_alloc(alloc, size, align), size});
 		mem_zero(arr[i].data, size);
@@ -1799,7 +1799,7 @@ void test_pow2_alloc() {
 
 	array_clear(arr);
 	Loop(i, TEST_SAMPLES) {
-		u64 size = rand_u32_rng(8, 1*KB);
+		u64 size = rand_u32_range(8, 1*KB);
 		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, {mem_alloc(alloc, size, align), size});
 		mem_zero(arr[i].data, size);
@@ -1819,7 +1819,7 @@ void test_tlsf_oob_alloc() {
 	Array<TlsfOOBHandle, TEST_SAMPLES> arr = {};
 
 	Loop(i, TEST_SAMPLES) {
-		u64 size = rand_u32_rng(8, 1*KB);
+		u64 size = rand_u32_range(8, 1*KB);
 		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, tlsf_oob_alloc(alloc, size, align));
 	}
@@ -1832,7 +1832,7 @@ void test_tlsf_oob_alloc() {
 
 	array_clear(arr);
 	Loop(i, TEST_SAMPLES) {
-		u64 size = rand_u32_rng(8, 1*KB);
+		u64 size = rand_u32_range(8, 1*KB);
 		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, tlsf_oob_alloc(alloc, size, align));
 	}
@@ -1855,7 +1855,7 @@ void test_tlsf_alloc() {
 	Array<AllocCtx, TEST_SAMPLES> arr = {};
 
 	Loop(i, TEST_SAMPLES) {
-		u64 size = rand_u32_rng(8, 1*KB);
+		u64 size = rand_u32_range(8, 1*KB);
 		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, {mem_alloc(alloc, size, align), size});
 		mem_zero(arr[i].data, size);
@@ -1869,7 +1869,7 @@ void test_tlsf_alloc() {
 
 	array_clear(arr);
 	Loop(i, TEST_SAMPLES) {
-		u64 size = rand_u32_rng(8, 1*KB);
+		u64 size = rand_u32_range(8, 1*KB);
 		u64 align = rand_choice(slice(test_alignments));
 		array_push(arr, {mem_alloc(alloc, size, align), size});
 		mem_zero(arr[i].data, size);
@@ -2182,33 +2182,27 @@ void test_js() {
 	}
 }
 
-void test_co1(Coroutine& co, f32 dt) {
+CoStatus test_co1(Co* co) {
 	co_begin(co);
-
 	log_info("child");
-	co_wait(1);
-	co_yield();
-	log_info("child waits");
-	co_wait(1);
-
 	co_end();
 }
 
-void test_co(Coroutine& co, f32 dt) {
-	f32 wait_time = 1;
-	var& a = co_var(co, u32);
-	co_begin(co);
+CoStatus test_co(Co* co) {
+	u32* ctx;
+	co_begin_l(co, ctx);
 
 	log_info("start");
-	co_wait(wait_time);
 	co_yield();
 
-	log_info("waited 0, %i", a++);
-	co_wait(wait_time);
-	co_call(test_co1(co, dt));
-	log_info("waited 1, %i", a);
-	co_wait(wait_time);
-	log_info("waited 2, %i", a);
+	log_info("waited 0, %i", (*ctx)++);
+	co_await(test_co1(co));
+	
+	co_yield();
+	log_info("waited 1, %i", (*ctx)++);
+	
+	co_yield();
+	log_info("waited 2, %i", (*ctx)++);
 
 	co_end();
 }
@@ -2241,6 +2235,12 @@ void dev_init() {
 		.chord = ImGuiMod_Ctrl | ImGuiKey_2,
 		.chord_name = str_copy(g.arena, "Ctrl+2"),
 		.op = WindowOp_Profiler,
+	});
+	array_push(g.windows, {
+		.name = str_copy(g.arena, "memory"),
+		.chord = ImGuiMod_Ctrl | ImGuiKey_3,
+		.chord_name = str_copy(g.arena, "Ctrl+3"),
+		.op = WindowOp_Memory,
 	});
 }
 
@@ -2469,7 +2469,7 @@ void dev_update() {
 							}
 							im::PlotHistogram("##plot", frames_ms, history_count, first_tsc_idx, 0, 12, 20, {im::GetContentRegionAvail().x,30});
 
-							Rng2 timeline_rect = rng2_make(im::GetCursorScreenPos(), im::GetContentRegionAvail());
+							Rng2 timeline_rect = rng2_size(im::GetCursorScreenPos(), im::GetContentRegionAvail());
 
 							V2 cursor = timeline_rect.min + timeline_off;
 							V2 size_actual = rng2_dim(timeline_rect);
@@ -2544,7 +2544,7 @@ void dev_update() {
 												if(text_size.x * 2 < rng2_width(rect)) {
 													bar_text = strf(scratch, "%s (%.2f ms)", event.name, ms);
 													text_size = im::CalcTextSize(bar_text);
-													text_pos = rng2_align_dim_at_center(rect, text_size).min;
+													text_pos = rng2_align_dim(rect, text_size).min;
 												}
 												rect = rng2_pad(rect, {-2,0});
 												ImPushClipRect(rect) draw->AddText(text_pos, fg_text_col, bar_text);
@@ -2574,7 +2574,17 @@ void dev_update() {
 							}
 						}break;
 						case WindowOp_Memory: {
-
+							im::Text("%.2fmb commited", MB_from_bytes(os_commited_size()));
+							var entries = alloca_slice(SortEntry32, MAX_ARENAS);
+							Loop(i, MAX_ARENAS) entries[i] = {~u32(g_arena_track[i].pos), u32(i)};
+							sort_radix32(entries);
+							Loop(i, MAX_ARENAS) {
+								ArenaTrack& track = g_arena_track[entries[i].idx];
+								if(track.active) {
+									im::Text("%*s pos: %.2fmb, cmt: %.2fmb", str_varg(track.name), MB_from_bytes(track.pos), MB_from_bytes(track.cmt));
+									im::ProgressBar(f32(track.pos) / (track.cmt ? track.cmt : 1));
+								}
+							}
 						}break;
 					}
 					w.focused = im::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
@@ -4070,10 +4080,10 @@ void make_lights(u32 count, V2 rng) {
 	var& g = *st;
 	Loop(i, count) {
 		Light light = {
-			.pos = v3_rand(V3{-1300, 0, -600}, V3{1200, 800, 500}),
-			.intensity = rand_f32_rng(0.3f, 1),
-			.color = u32_from_rgb(v3_rand(V3{}, v3(1))),
-			.rad = rand_f32_rng(rng.x, rng.y),
+			.pos = v3_rand_range(V3{-1300, 0, -600}, V3{1200, 800, 500}),
+			.intensity = rand_f32_range(0.3f, 1),
+			.color = u32_from_rgb(v3_rand_range(V3{}, v3(1))),
+			.rad = rand_f32_range(rng.x, rng.y),
 			.active = true,
 		};
 		pool_push(g.lights, light);
@@ -4419,7 +4429,7 @@ void update_game() {
 	Loop(x, size) {
 		Loop(y, size) {
 			Loop(z, size) {
-				V3 pos = V3{f32(x),f32(y),f32(z)} * 3;
+				// V3 pos = V3{f32(x),f32(y),f32(z)} * 3;
 				// draw_mesh({.mesh = Mesh_Cube, .tex = Texture_Orange, .pos = pos, .color = u32_from_rgba({0.8,0.4,0.2,0.3}), .pip = PipState_Blend});
 			}
 		}
@@ -4431,7 +4441,6 @@ void update_game() {
 	// draw_mesh2({.mesh = Mesh_Cube, .pos = {2,0,0}});
 	// draw_mesh2({.mesh = Mesh_Barrack, .pos = {2,0,0}});
 	// draw_mesh2({.mesh = Mesh_Tmp, .pos = {2,0,0}, .pip = PipState_Line});
-
 }
 
 

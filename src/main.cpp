@@ -3,6 +3,7 @@
 #endif
 #include "base/base.cpp"
 
+
 extern "C" void update(HotReloadData* data);
 
 i32 main(i32 count, char* args[]) {

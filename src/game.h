@@ -54,6 +54,7 @@ namespace im = ImGui;
 #else
 	#define GfxProfBeginBlock(name)
 	#define GfxProfEndBlock()
+	#define GfxProfScope(cmd, str)
 #endif
 
 #define MAX_THINGS 				(1*KB)
