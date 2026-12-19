@@ -862,8 +862,8 @@ void vk_init_device() {
 	}
 }
 
-u64 gfx_choose_address(u64 off) { return off < GFX_GPU_ADDRESS_OFF ? off : off - GFX_GPU_ADDRESS_OFF; }
-VkBuffer gfx_choose_buffer(u64 off) { return off < GFX_GPU_ADDRESS_OFF ? st->gfx.cpu_buf : st->gfx.gpu_buf; }
+u64 gfx_choose_address(u64 buf) { return InRange(u64(st->gfx.cpu_mapped), buf, u64(st->gfx.cpu_mapped) + GFX_CPU_MEM_SIZE) ? buf - u64(st->gfx.cpu_mapped) : buf; }
+VkBuffer gfx_choose_buffer(u64 buf) { return InRange(u64(st->gfx.cpu_mapped), buf, u64(st->gfx.cpu_mapped) + GFX_CPU_MEM_SIZE) ? st->gfx.cpu_buf : st->gfx.gpu_buf; }
 
 ////////////////////////////////////////////////////////////////////////
 // @Gfx
@@ -995,11 +995,12 @@ u64 gfx_make_buffer(u64 size, b32 gpu, u64 align) {
 	var& g = st->gfx;
 	u64 off = 0;
 	if(gpu) {
-		off = offset_push(g.gpu_pos, size, align) + GFX_GPU_ADDRESS_OFF;
+		off = offset_push(g.gpu_pos, size, align);
 		Assert(g.gpu_pos < g.gpu_cap);
 	} else {
 		off = offset_push(g.cpu_pos, size, align);
 		Assert(g.cpu_pos < g.cpu_cap);
+		off += u64(g.cpu_mapped);
 	}
 	return off;
 }
@@ -1288,7 +1289,7 @@ void gfx_cmd_draw(GFX_Cmd cmd, u32 base_vert, u32 vert_count, u32 instance_count
 }
 void gfx_cmd_draw_indirect(GFX_Cmd cmd, Rng1u rng, u64 buf, u32 stride) {
 	var& g = st->gfx;
-	g.CmdDrawIndirect(cmd, g.cpu_buf, buf + rng.min*stride, rng1u_dim(rng), stride);
+	g.CmdDrawIndirect(cmd, gfx_choose_buffer(buf), gfx_choose_address(buf) + rng.min*stride, rng1u_dim(rng), stride);
 }
 
 void gfx_cmd_copy_buffer(GFX_Cmd cmd, u64 dst, u64 src, u64 size) {

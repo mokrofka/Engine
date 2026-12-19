@@ -15,6 +15,8 @@
 // write custom blender exporter
 // export skeleton animation blender
 // make better rendering
+// tiled rendering?
+// debug camera
 
 #define UnscopedEnum
 #include "shader_header.h"
@@ -70,6 +72,10 @@ namespace im = ImGui;
 #define MAX_BONES 							 16
 #define MAX_RUNTIME_BONES 16
 #define MAX_DRAW_CALLS    (1*KB)
+
+#define	GFX_FRAMES_IN_FLIGHT   		2
+#define	GFX_PROF_HISTORY_COUNT (PROF_HISTORY_COUNT - GFX_FRAMES_IN_FLIGHT)
+#define	GFX_MAX_TIME_STAMPS 					KB
 
 #define LIGHTGRAY  u32_from_rgba(200, 200, 200, 255)   // Light Gray
 #define GRAY       u32_from_rgba(130, 130, 130, 255)   // Gray
@@ -129,6 +135,7 @@ struct Mesh {
 	u32 base_index;
 	u32 index_count;
 	Rng3 aabb;
+	f32 rad;
 };
 
 struct Pipeline {
@@ -292,6 +299,8 @@ struct DrawItem {
 	u32 flags;
 	u32 material;
 	u32 type;
+	u32 pip;
+	u32 mesh;
 };
 
 struct DrawParams {
@@ -370,6 +379,7 @@ enum WindowOp {
 	WindowOp_Game,
 	WindowOp_Profiler,
 	WindowOp_Memory,
+	WindowOp_Gpu,
 };
 
 struct WindowDef {
@@ -596,6 +606,7 @@ struct GlobalState {
 	Array<DrawItem, MAX_DRAW_CALLS> draw_items;
 	Array<SortEntry64, MAX_DRAW_CALLS> draw_entries;
 	Array<u32, MAX_DRAW_CALLS> inst_idx;
+	u64 culled_draws[(MAX_DRAW_CALLS+63)/64];
 
 	///////////////////////////////////
 	// Skeleton Anim
@@ -657,6 +668,8 @@ struct GlobalState {
 	u32 inflight_query_count[GFX_FRAMES_IN_FLIGHT];
 	Array<R_ProfEvent, 32> in_flight_events[GFX_FRAMES_IN_FLIGHT];
 	GFX_Callibration in_flight_cal[GFX_FRAMES_IN_FLIGHT];
+	Array<GFX_PipelineStats, 32> stats;
+	Array<String, 32> stats_names;
 
 	///////////////////////////////////
 	// Pending

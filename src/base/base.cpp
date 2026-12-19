@@ -2225,6 +2225,7 @@ M4x4 m4x4_inverse_rigid(M4x4 m) {
 
 ///////////////////////////////////
 // Dim1
+Rng1u rng1u_size(u32 p, u32 s)          { return {p, p + s}; }
 Rng1u rng1u_shift(Rng1u r, u32 x)       { return {r.min + x, r.max + x}; }
 Rng1u rng1u_pad(Rng1u r, u32 x)         { return {r.min - x, r.max + x}; }
 u32 rng1u_center(Rng1u r)               { return (r.min+r.max)/2; }
@@ -3937,6 +3938,7 @@ void sort_radix32(Slice<SortEntry32> arr) {
 		Loop(i, n) dst[hist[(src[i].key >> shift) & 0xFF]++] = src[i];
 		swap(src, dst);
 	}
+	if(src != arr.data) mem_copy(arr.data, src, n * sizeof(*src));
 }
 
 void sort_radix64(Slice<SortEntry64> arr) {
@@ -3953,6 +3955,7 @@ void sort_radix64(Slice<SortEntry64> arr) {
 		Loop(i, n) dst[hist[(src[i].key >> shift) & 0xFF]++] = src[i];
 		swap(src, dst);
 	}
+	if(src != arr.data) mem_copy(arr.data, src, n * sizeof(*src));
 }
 
 void tctx_init() {

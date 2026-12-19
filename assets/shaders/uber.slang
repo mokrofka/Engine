@@ -7,6 +7,8 @@ V4 make_screen_pos(V2 uv) { return V4(uv * 2.0 - 1.0, 0, 1); }
 
 VS_Entry VSOutput vs_uber(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u32 inst_id: SV_InstanceID) {
 	u32 drawcall_idx = push.idx + draw_id;
+	// u32 drawcall_data_idx = drawcall_off[drawcall_idx] + inst_id;
+
 	DrawCall draw = drawcalls[drawcall_idx];
 	VSOutput o;
 	Vertex in;

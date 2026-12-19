@@ -1134,6 +1134,7 @@ M4x4 m4x4_inverse_rigid(M4x4 m);
 
 ///////////////////////////////////
 // Dim1
+Rng1u rng1u_size(u32 p, u32 s);
 Rng1u rng1u_shift(Rng1u r, u32 x);
 Rng1u rng1u_pad(Rng1u r, u32 x);
 u32 rng1u_center(Rng1u r);
@@ -2745,7 +2746,7 @@ void thread_pool_init();
 
 ////////////////////////////////////////////////////////////////////////
 // @Profile
-#define PROF_HISTORY_COUNT 60
+#define PROF_HISTORY_COUNT 4
 #define PROF_EVENT_COUNT 4096
 enum {
 	Prof_TrackGpu,

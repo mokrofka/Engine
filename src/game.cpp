@@ -23,7 +23,6 @@ const GFX_PipelineState g_pip_states[] = {
 	[PipState_Blend] = {
 			.depth = {
 				.compare = GFX_CompareOp_Less,
-				.write_enabled = true,
 			},
 			.blend_enable = true,
 			.blend_equation = {
@@ -153,7 +152,7 @@ u64 r_upload(Slice<R_UploadOp> ops) {
 		if(ring_try_alloc(g.stage_ring, total, &base)) {
 			u64 off = 0;
 			for(var& op : ops) {
-				op.stage_off = base + off;
+				op.stage_off = u64(g.stage_ring.base) + base + off;
 				for(var s : op.src) {
 					mem_copy(g.stage_ring.base + base + off, s);
 					off += s.count;
@@ -330,6 +329,7 @@ Mesh build_mesh_blocking(MeshDesc desc) {
 		.base_index = base_index,
 		.index_count = u32(desc.indices.count),
 		.aabb = desc.aabb,
+		.rad = rng3_radius(desc.aabb),
 	};
 	return mesh;
 	r_stage_wait(ticket);
@@ -381,6 +381,7 @@ void build_mesh_async(MeshId mesh_id, MeshDesc desc) {
 				.base_index = base_index,
 				.index_count = u32(d.indices.count),
 				.aabb = d.aabb,
+				.rad = rng3_radius(d.aabb),
 			}
 		});
 	});
@@ -675,7 +676,7 @@ void r_init() {
 	g.in_flight_cal[g.cur_frame] = gfx_callibrate();
 	
 	g.stage_buffer = gfx_make_buffer(GFX_STAGE_BUFFER_SIZE, 0);
-	g.stage_ring = ring_make(g.gfx.cpu_mapped + g.stage_buffer, GFX_STAGE_BUFFER_SIZE);
+	g.stage_ring = ring_make((u8*)g.stage_buffer, GFX_STAGE_BUFFER_SIZE);
 	g.stage_semaphore = gfx_make_semaphore(0);
 	
 	ProfScope("descriptors") {
@@ -683,16 +684,14 @@ void r_init() {
 			u32 binding;
 			u64 size;
 			b32 gpu;
-			u64* out_buf;
-			void* out_ptr;
+			void* out_buf;
 			b32 no_double;
 		};
 		var r_make_binding_buffers = [](Slice<R_BufferDesc> descs) {
 			for(var desc : descs) {
 				gfx_make_bind(GFX_BindType_Storage, desc.binding, 1);
 				u64 buf = gfx_make_buffer(desc.no_double ? desc.size : desc.size * GFX_FRAMES_IN_FLIGHT, desc.gpu);
-				if(desc.out_buf) *desc.out_buf = buf;
-				if(desc.out_ptr) *(u8**)desc.out_ptr = buf + st->gfx.cpu_mapped;
+				if(desc.out_buf) *(u64*)desc.out_buf = buf;
 				gfx_bind_buffer(buf, desc.size, desc.binding);
 			}
 		};
@@ -719,37 +718,37 @@ void r_init() {
 			{
 				.binding = Binding_CpuVertices,
 				.size = 1*MB,
-				.out_ptr = &g.cpu_vertices,
+				.out_buf = &g.cpu_vertices,
 			},
 			{
 				.binding = Binding_State,
 				.size = sizeof(GpuState),
-				.out_ptr = &g.cpu_state,
+				.out_buf = &g.cpu_state,
 			},
 			{
 				.binding = Binding_Materials,
 				.size = sizeof(Material) * MAX_MATERIALS,
-				.out_ptr = &g.cpu_materials,
+				.out_buf = &g.cpu_materials,
 			},
 			{
 				.binding = Binding_DrawCtx,
 				.size = sizeof(GpuDrawCall) * MAX_THINGS,
-				.out_ptr = &g.cpu_drawcalls,
+				.out_buf = &g.cpu_drawcalls,
 			},
 			{
 				.binding = Binding_UI_RectBinding,
 				.size = sizeof(UI_Rect) * MAX_UI_RECTS,
-				.out_ptr = &g.cpu_ui_rects,
+				.out_buf = &g.cpu_ui_rects,
 			},
 			{
 				.binding = Binding_SkinMatrices,
 				.size = sizeof(M4x4) * MAX_SKIN_MATRICES,
-				.out_ptr = &g.cpu_skin_matrices,
+				.out_buf = &g.cpu_skin_matrices,
 			},
 			{
 				.binding = Binding_Lights,
 				.size = sizeof(GpuLight) * MAX_LIGHTS,
-				.out_ptr = &g.cpu_lights,
+				.out_buf = &g.cpu_lights,
 			},
 		};
 		r_make_binding_buffers(slice(buffers));
@@ -875,11 +874,13 @@ void r_end() {
 			u32& query_count = g.inflight_query_count[g.cur_frame];
 			if(query_count) {
 				u64 timestamps[GFX_MAX_TIME_STAMPS] = {};
+				// GFX_PipelineStats stats[GFX_MAX_TIME_STAMPS] = {};
+				gfx_query(g.stats_query_pools[g.cur_frame], {0, query_count}, g.stats.data, GFX_QueryType_Stats);
+				array_clear(g.stats_names);
+				Loop(i, query_count) array_push(g.stats_names, g.in_flight_events[g.cur_frame][i].name);
+				g.stats.count = query_count;
 				gfx_query(g.query_pools[g.cur_frame], {0, query_count*2}, timestamps, GFX_QueryType_Timestamp);
-				GFX_PipelineStats stats[GFX_MAX_TIME_STAMPS] = {};
-				gfx_query(g.stats_query_pools[g.cur_frame], {0, query_count}, stats, GFX_QueryType_Stats);
 				var& track = prof_st.tracks[Prof_TrackGpu];
-				u32 cur_write = track.events_ranges[(prof_st.cur_frame - 1) % GFX_PROF_HISTORY_COUNT].max;
 				Loop(i, query_count) {
 					u64 start = timestamps[i*2 + 0];
 					u64 end = timestamps[i*2 + 1];
@@ -895,6 +896,7 @@ void r_end() {
 						.end_tsc = end_tsc,
 					});
 				}
+				u32 cur_write = track.events_ranges[(prof_st.cur_frame - 1) % GFX_PROF_HISTORY_COUNT].max;
 				track.events_ranges[prof_st.cur_frame % GFX_PROF_HISTORY_COUNT] = {cur_write, track.events.write};
 				queue_release(track.events, rng1u_dim(track.events_ranges[(prof_st.cur_frame - GFX_PROF_HISTORY_COUNT) % GFX_PROF_HISTORY_COUNT]));
 				array_clear(g.in_flight_events[g.cur_frame]);
@@ -1043,66 +1045,40 @@ void r_end() {
 	// 	Array<GFX_PipelineState, 10> states;
 	// } pass_story = {};
 	
-	// var frustum = frustum_from_viewproj(g.view_proj);
-
 	u32 drawcall_count = 0;
 	GFX_Pass2 pass = {};
 	GFX_Barriers b = {};
 	g.cur_pip = ~0;
-	g.prev_pip = ~0 - 1000000;
+	g.prev_pip = ~0 - 1;
 
-	GfxProfScope(cmd, "world") {
-		sort_radix64(slice(g.draw_entries));
-
-		///////////////////////////////////
-		// Z-Pass
-		pass = {
-			.depth = {
-				.view = g.depth_target.view,
-				.width = g.depth_target.width,
-				.height = g.depth_target.height,
-				.load = GFX_LoadOp_Clear,
-				.store = GFX_StoreOp_Store,
-				.clear = 1,
-			},
-		};
-		gfx_cmd_begin_pass_scope(cmd, pass) {
-			bind_pipeline(g.z_pass_pip);
-			#if 0
-			Loop(i, PipState_COUNT) {
-				var pip_state = g_pip_states[i];
-				var& draws = g.draws[i];
-				apply_pip_state(pip_state);
-				u32 base = drawcall_count;
-				for(var draw : draws) {
-					Mesh mesh = g.meshes[draw.mesh.idx];
-					if(!frustum_intersects_aabb(frustum, rng3_shift(mesh.aabb, draw.pos))) continue;
-					M4x4 model = m4x4_transform(draw.pos, v3(draw.scale), draw.rot);
-					var& drawcall = g.cpu_drawcalls[drawcall_count++];
-					drawcall = {
-						.model = model,
-						.color = draw.color,
-						.type = draw.type,
-						.flags = draw.flags,
-						.tex = g.textures[draw.tex.idx].descriptor_idx,
-					};
-					drawcall_set_mesh(drawcall, mesh);
-				}
-				if(draws.count) {
-					gfx_cmd_push_constants(cmd, {base});
-					gfx_cmd_draw_indirect(cmd, {base, drawcall_count}, (u8*)g.cpu_drawcalls - g.gfx.cpu_mapped + OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
-					array_push(pass_story.ranges, {base, drawcall_count});
-					array_push(pass_story.states, pip_state);
-				}
-				array_clear(draws);
-			}
-			#endif
+	sort_radix64(slice(g.draw_entries));
+	var frustum = frustum_from_viewproj(g.view_proj);
+	Loop(i, g.draw_entries.count) {
+		var& item = g.draw_items[g.draw_entries[i].idx];
+		if(!frustum_intersects_sphere(frustum, item.pos, g.meshes[item.mesh].rad)) {
+			bitset_set(g.culled_draws, i);
 		}
-		gfx_image_barrier(b, g.resolve_target.img, &g.resolve_target.sync, GFX_Sync_ColorAttachment);
-		gfx_cmd_flush_barriers(cmd, b);
+	}
+
+	// GfxProfScope(cmd, "z-pass") {
+	// 	pass = {
+	// 		.depth = {
+	// 			.view = g.depth_target.view,
+	// 			.width = g.depth_target.width,
+	// 			.height = g.depth_target.height,
+	// 			.load = GFX_LoadOp_Clear,
+	// 			.store = GFX_StoreOp_Store,
+	// 			.clear = 1,
+	// 		},
+	// 	};
+	// 	gfx_cmd_begin_pass_scope(cmd, pass) {
+	// 		bind_pipeline(g.z_pass_pip);
+	// 	}
+	// 	gfx_image_barrier(b, g.resolve_target.img, &g.resolve_target.sync, GFX_Sync_ColorAttachment);
+	// 	gfx_cmd_flush_barriers(cmd, b);
+	// }
 		
-		///////////////////////////////////
-		// World pass
+	GfxProfScope(cmd, "world-pass") {
 		pass = {
 			.color = {
 				.view = g.color_target.view,
@@ -1112,56 +1088,61 @@ void r_end() {
 				.height = g.color_target.height,
 			},
 			.depth = {
+				// .view = g.depth_target.view,
+				// .load = GFX_LoadOp_Load,
+				.load = GFX_LoadOp_Clear,
+				// .store = GFX_StoreOp_Store,
 				.view = g.depth_target.view,
-				.load = GFX_LoadOp_Load,
+				.clear = 1,
 			},
 		};
 		gfx_cmd_begin_pass_scope(cmd, pass) {
 			bind_pipeline(g.uber_pip);
+
+			apply_pip_state({.depth = {.compare = GFX_CompareOp_LessEqual}});
+			g.cpu_drawcalls[drawcall_count] = {
+				.type = Shader_Cube,
+			};
+			var mesh = g.meshes[Mesh_Cube];
+			drawcall_set_mesh(g.cpu_drawcalls[drawcall_count], mesh);
+			gfx_cmd_push_constants(cmd, {drawcall_count++});
+			r_draw_mesh(mesh);
+
 			var& entries = g.draw_entries;
 			for(u32 i = 0; i < entries.count;) {
-				u64 ka = entries[i].key;
+				if(bitset_get(g.culled_draws, i)) { i++; continue; }
+				var a = &g.draw_items[entries[i].idx];
+				// u64 ka = entries[i].key;
 				u32 j = i + 1;
-				if(!key_is_transparent(ka)) {
-					while(j < entries.count) {
-						u64 kb = entries[j].key;
-						if(key_pip(ka) != key_pip(kb)) break;
-						j++;
-					}
+				while(j < entries.count) {
+					// u64 kb = entries[j].key;
+					var b = &g.draw_items[entries[j].idx];
+					if(a->pip != b->pip) break;
+					j++;
 				}
 				Rng1u range = {i, j};
-				LoopRange(i, range) {
-					var& a = g.draw_items[entries[i].idx];
-					var& drawcall = g.cpu_drawcalls[i];
+				u32 batch_start = 0;
+				LoopRange(entry_idx, range) {
+					if(bitset_get(g.culled_draws, entry_idx)) continue;
+					var& drawcall = g.cpu_drawcalls[drawcall_count++];
+					var item = &g.draw_items[entries[entry_idx].idx];
 					drawcall = {
-						.model = m4x4_transform(a.pos, v3(a.scale), a.rot),
-						.color = a.color,
-						.type = a.type,
-						.flags = a.flags,
-						.tex = g.textures[a.tex].descriptor_idx,
+						.model = m4x4_transform(item->pos, v3(item->scale), item->rot),
+						.color = item->color,
+						.type = item->type,
+						.flags = item->flags,
+						.tex = g.textures[item->tex].descriptor_idx,
 					};
-					Mesh mesh = g.meshes[key_mesh(entries[i].key)];
+					Mesh mesh = g.meshes[item->mesh];
 					drawcall_set_mesh(drawcall, mesh);
 				}
-				apply_pip_state(g_pip_states[key_pip(ka)]);
-				gfx_cmd_push_constants(cmd, {range.min});
-				gfx_cmd_draw_indirect(cmd, range, (u8*)g.cpu_drawcalls - g.gfx.cpu_mapped + OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
+				apply_pip_state(g_pip_states[a->pip]);
+				gfx_cmd_push_constants(cmd, {batch_start});
+				gfx_cmd_draw_indirect(cmd, {batch_start, drawcall_count}, u64(g.cpu_drawcalls) + OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
 				i = j;
 			}
-			drawcall_count = entries.count;
 			array_clear(g.draw_entries);
 			array_clear(g.draw_items);
-			
-			#if 0
-			Loop(i, pass_story.ranges.count) {
-				var s = pass_story.states[i];
-				s.depth.compare = GFX_CompareOp_Equal;
-				s.depth.write_enabled = false;
-				apply_pip_state(s);
-				gfx_cmd_push_constants(cmd, {u32(pass_story.ranges[i].min)});
-				gfx_cmd_draw_indirect(cmd, pass_story.ranges[i], (u8*)g.cpu_drawcalls - g.gfx.cpu_mapped + OffsetOf(GpuDrawCall, mesh), sizeof(GpuDrawCall));
-			}
-			#endif
 
 			// Debug drawing
 			if(g.draw_lines.count) {
@@ -1194,15 +1175,14 @@ void r_end() {
 			// }
 	
 			// Cube map
-			apply_pip_state({.depth = {.compare = GFX_CompareOp_LessEqual}});
-			g.cpu_drawcalls[drawcall_count] = {
-				.type = Shader_Cube,
-			};
-			// var mesh = g.meshes[g.mesh_ids[Mesh_Cube].idx];
-			var mesh = g.meshes[Mesh_Cube];
-			drawcall_set_mesh(g.cpu_drawcalls[drawcall_count], mesh);
-			gfx_cmd_push_constants(cmd, {drawcall_count++});
-			r_draw_mesh(mesh);
+			// apply_pip_state({.depth = {.compare = GFX_CompareOp_LessEqual}});
+			// g.cpu_drawcalls[drawcall_count] = {
+			// 	.type = Shader_Cube,
+			// };
+			// var mesh = g.meshes[Mesh_Cube];
+			// drawcall_set_mesh(g.cpu_drawcalls[drawcall_count], mesh);
+			// gfx_cmd_push_constants(cmd, {drawcall_count++});
+			// r_draw_mesh(mesh);
 	
 			// UI drawing
 			if(g.draw_rects.count) {
@@ -1269,6 +1249,7 @@ void r_end() {
 		gfx_image_barrier(b, {g.gfx.swapchain.images[g.cur_image]}, &g.swapchain_sync, GFX_Sync_Present);
 		gfx_cmd_flush_barriers(cmd, b);
 	}
+	ArrayZero(g.culled_draws);
 	
 	g.resolve_target.sync = GFX_Sync_None;
 	g.swapchain_sync = GFX_Sync_None;
@@ -1297,6 +1278,8 @@ void draw_mesh(DrawParams p) {
 		.flags = p.flags,
 		.material = p.material,
 		.type = p.type,
+		.pip = p.pip,
+		.mesh = p.mesh,
 	});
 	u64 key = p.transparent ? key_transparent(p.layer, depth) : key_opaque(p.layer, p.pip, p.mesh, depth);
 	array_push(g.draw_entries, {key, i});
@@ -2242,6 +2225,12 @@ void dev_init() {
 		.chord_name = str_copy(g.arena, "Ctrl+3"),
 		.op = WindowOp_Memory,
 	});
+	array_push(g.windows, {
+		.name = str_copy(g.arena, "Gpu"),
+		.chord = ImGuiMod_Ctrl | ImGuiKey_4,
+		.chord_name = str_copy(g.arena, "Ctrl+4"),
+		.op = WindowOp_Gpu,
+	});
 }
 
 f32 light_rad_min = 300;
@@ -2463,10 +2452,7 @@ void dev_update() {
 							u32 first_tsc_idx = history_start % PROF_HISTORY_COUNT;
 							f32 frames_ms[PROF_HISTORY_COUNT] = {};
 
-							Loop(i, history_count) {
-								var frame_tsc = prof.frames_tsc[i];
-								frames_ms[i] = ms_from_tsc(rng1u64_dim(frame_tsc));
-							}
+							Loop(i, history_count) frames_ms[i] = ms_from_tsc(rng1u64_dim(prof.frames_tsc[i]));
 							im::PlotHistogram("##plot", frames_ms, history_count, first_tsc_idx, 0, 12, 20, {im::GetContentRegionAvail().x,30});
 
 							Rng2 timeline_rect = rng2_size(im::GetCursorScreenPos(), im::GetContentRegionAvail());
@@ -2584,6 +2570,11 @@ void dev_update() {
 									im::Text("%*s pos: %.2fmb, cmt: %.2fmb", str_varg(track.name), MB_from_bytes(track.pos), MB_from_bytes(track.cmt));
 									im::ProgressBar(f32(track.pos) / (track.cmt ? track.cmt : 1));
 								}
+							}
+						}break;
+						case WindowOp_Gpu: {
+							Loop(i, g.stats_names.count) {
+								im::Text("%*s invocations vert: %.3fm, frag: %.3fm", str_varg(g.stats_names[i]), f32(g.stats[i].vert_invocations) / Million, f32(g.stats[i].frag_invocations) / Million);
 							}
 						}break;
 					}
@@ -3887,6 +3878,7 @@ if(data->ctx == nil) {
 	thread_wait_all();
 
 	prof_st = {};
+	g.stats.count = 0;
 
 }
 
@@ -4114,6 +4106,7 @@ void init_game() {
 	ProfFunc;
 	Scratch scratch;
 	var& g = *st;
+	g.light_is_off = true;
 	
 	///////////////////////////////////
 	// Assets
@@ -4429,8 +4422,9 @@ void update_game() {
 	Loop(x, size) {
 		Loop(y, size) {
 			Loop(z, size) {
-				// V3 pos = V3{f32(x),f32(y),f32(z)} * 3;
-				// draw_mesh({.mesh = Mesh_Cube, .tex = Texture_Orange, .pos = pos, .color = u32_from_rgba({0.8,0.4,0.2,0.3}), .pip = PipState_Blend});
+				V3 pos = V3{f32(x),f32(y),f32(z)} * 3;
+				// draw_mesh({.mesh = Mesh_Cube, .tex = Texture_Orange, .pos = pos, .color = u32_from_rgba({0.8,0.4,0.2,0.1}), .pip = PipState_Blend, .transparent = false});
+				draw_mesh({.mesh = Mesh_Cube, .tex = Texture_Container, .pos = pos, .color = u32_from_rgba({0.8,0.4,0.2,0.1}), .pip = PipState_Blend, .transparent = true});
 			}
 		}
 	}

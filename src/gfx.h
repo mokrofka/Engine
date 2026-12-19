@@ -13,7 +13,6 @@ typedef VkQueryPool GFX_Query;
 
 struct GFX_Image { VkImage h; VkDeviceMemory mem; };
 
-#define	GFX_FRAMES_IN_FLIGHT   		2
 #define	GFX_MAX_IMAGES_IN_FLIGHT 4
 #define	GFX_MAX_SHADERS          16
 #define	GFX_MAX_PIPELINES        16
@@ -28,8 +27,6 @@ struct GFX_Image { VkImage h; VkDeviceMemory mem; };
 #define	GFX_CPU_MEM_SIZE         (50*MB)
 #define	GFX_GPU_MEM_SIZE         (200*MB)
 #define	GFX_GPU_ADDRESS_OFF						GB
-#define	GFX_MAX_TIME_STAMPS 					KB
-#define	GFX_PROF_HISTORY_COUNT (PROF_HISTORY_COUNT - GFX_FRAMES_IN_FLIGHT)
 
 //    - unsigned normalized
 // S  - signed normalized
