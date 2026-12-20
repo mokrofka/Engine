@@ -17,6 +17,9 @@
 // make better rendering
 // tiled rendering?
 // debug camera
+// separate mesh in drawcall because instancing
+// DrawMesh redundant
+// make superduper shaders
 
 #define UnscopedEnum
 #include "shader_header.h"
@@ -59,51 +62,48 @@ namespace im = ImGui;
 	#define GfxProfScope(cmd, str)
 #endif
 
-#define MAX_THINGS 				(1*KB)
+#define MAX_ENTS 				  (1*KB)
 #define MAX_UI_RECTS 		(1*KB)
-#define MAX_MATERIALS  256
+#define MAX_MATERIALS  16
 #define MAX_MESHES     256
-#define MAX_TEXTURES   256
-#define MAX_CUBEMAPS   16
-#define MAX_FONTS      16
 #define MAX_LIGHTS     256
 #define MAX_DEBUG_LINES   (2*KB)
 #define MAX_SKIN_MATRICES 16
-#define MAX_BONES 							 16
-#define MAX_RUNTIME_BONES 16
 #define MAX_DRAW_CALLS    (1*KB)
+#define	STAGE_BUFFER_SIZE (40*MB)
+#define	DEFAULT_SAMPLE_COUNT 4
 
-#define	GFX_FRAMES_IN_FLIGHT   		2
-#define	GFX_PROF_HISTORY_COUNT (PROF_HISTORY_COUNT - GFX_FRAMES_IN_FLIGHT)
-#define	GFX_MAX_TIME_STAMPS 					KB
+#define	FRAMES_IN_FLIGHT   		2
+#define	R_PROF_HISTORY_COUNT (PROF_HISTORY_COUNT - FRAMES_IN_FLIGHT)
+#define	R_MAX_TIME_STAMPS 			KB
 
-#define LIGHTGRAY  u32_from_rgba(200, 200, 200, 255)   // Light Gray
-#define GRAY       u32_from_rgba(130, 130, 130, 255)   // Gray
-#define DARKGRAY   u32_from_rgba(80, 80, 80, 255)      // Dark Gray
-#define YELLOW     u32_from_rgba(253, 249, 0, 255)     // Yellow
-#define GOLD       u32_from_rgba(255, 203, 0, 255)     // Gold
-#define ORANGE     u32_from_rgba(255, 161, 0, 255)     // Orange
-#define PINK       u32_from_rgba(255, 109, 194, 255)   // Pink
-#define RED        u32_from_rgba(230, 41, 55, 255)     // Red
-#define MAROON     u32_from_rgba(190, 33, 55, 255)     // Maroon
-#define GREEN      u32_from_rgba(0, 228, 48, 255)      // Green
-#define LIME       u32_from_rgba(0, 158, 47, 255)      // Lime
-#define DARKGREEN  u32_from_rgba(0, 117, 44, 255)      // Dark Green
-#define SKYBLUE    u32_from_rgba(102, 191, 255, 255)   // Sky Blue
-#define BLUE       u32_from_rgba(0, 121, 241, 255)     // Blue
-#define DARKBLUE   u32_from_rgba(0, 82, 172, 255)      // Dark Blue
-#define PURPLE     u32_from_rgba(200, 122, 255, 255)   // Purple
-#define VIOLET     u32_from_rgba(135, 60, 190, 255)    // Violet
-#define DARKPURPLE u32_from_rgba(112, 31, 126, 255)    // Dark Purple
-#define BEIGE      u32_from_rgba(211, 176, 131, 255)   // Beige
-#define BROWN      u32_from_rgba(127, 106, 79, 255)    // Brown
-#define DARKBROWN  u32_from_rgba(76, 63, 47, 255)      // Dark Brown
+#define LIGHTGRAY  u32_from_rgba(200, 200, 200, 255)
+#define GRAY       u32_from_rgba(130, 130, 130, 255)
+#define DARKGRAY   u32_from_rgba(80, 80, 80, 255)
+#define YELLOW     u32_from_rgba(253, 249, 0, 255)
+#define GOLD       u32_from_rgba(255, 203, 0, 255)
+#define ORANGE     u32_from_rgba(255, 161, 0, 255)
+#define PINK       u32_from_rgba(255, 109, 194, 255)
+#define RED        u32_from_rgba(230, 41, 55, 255)
+#define MAROON     u32_from_rgba(190, 33, 55, 255)
+#define GREEN      u32_from_rgba(0, 228, 48, 255)
+#define LIME       u32_from_rgba(0, 158, 47, 255)
+#define DARKGREEN  u32_from_rgba(0, 117, 44, 255)
+#define SKYBLUE    u32_from_rgba(102, 191, 255, 255)
+#define BLUE       u32_from_rgba(0, 121, 241, 255)
+#define DARKBLUE   u32_from_rgba(0, 82, 172, 255)
+#define PURPLE     u32_from_rgba(200, 122, 255, 255)
+#define VIOLET     u32_from_rgba(135, 60, 190, 255)
+#define DARKPURPLE u32_from_rgba(112, 31, 126, 255)
+#define BEIGE      u32_from_rgba(211, 176, 131, 255)
+#define BROWN      u32_from_rgba(127, 106, 79, 255)
+#define DARKBROWN  u32_from_rgba(76, 63, 47, 255)
 
-#define WHITE      u32_from_rgba(255, 255, 255, 255)   // White
-#define BLACK      u32_from_rgba(0, 0, 0, 255)         // Black
-#define BLANK      u32_from_rgba(0, 0, 0, 0)           // Blank (Transparent)
-#define MAGENTA    u32_from_rgba(255, 0, 255, 255)     // Magenta
-#define RAYWHITE   u32_from_rgba(245, 245, 245, 255)   // My own White (raylib logo)
+#define WHITE      u32_from_rgba(255, 255, 255, 255)
+#define BLACK      u32_from_rgba(0, 0, 0, 255)
+#define BLANK      u32_from_rgba(0, 0, 0, 0)
+#define MAGENTA    u32_from_rgba(255, 0, 255, 255)
+#define RAYWHITE   u32_from_rgba(245, 245, 245, 255)
 
 MakeId(EntId);
 MakeId(LightId);
@@ -126,6 +126,7 @@ enum PipState {
 	PipState_Def,
 	PipState_Line,
 	PipState_Blend,
+	PipState_BlendLine,
 	PipState_COUNT,
 };
 
@@ -278,18 +279,6 @@ struct MeshDesc {
 // 	Glyph glyphs[96];
 // };
 
-struct DrawCall {
-	u32 pip;
-	u32 type;
-	V3 pos;
-	V4 rot;
-	f32 scale;
-	u32 color;
-	MeshId mesh;
-	TextureId tex;
-	u32 flags;
-};
-
 struct DrawItem {
 	V3 pos;
 	V4 rot;
@@ -298,7 +287,6 @@ struct DrawItem {
 	u32 tex;
 	u32 flags;
 	u32 material;
-	u32 type;
 	u32 pip;
 	u32 mesh;
 };
@@ -308,7 +296,6 @@ struct DrawParams {
 	V4 rot = QUAT_IDENTITY;
 	f32 scale = 1;
 	u32 pip = PipState_Def;
-	u32 type  = Shader_Texture;
 	u32 color = WHITE;
 	u32 mesh;
 	u32 tex;
@@ -587,7 +574,7 @@ struct GlobalState {
 	u64 cur_input[(256+63)/64];
 
 	u32 things_count;
-	PoolGen<Ent, MAX_THINGS, EntId> things;
+	PoolGen<Ent, MAX_ENTS, EntId> things;
 	u32 lights_count;
 	PoolGen<Light, MAX_LIGHTS, LightId> lights;
 	
@@ -601,7 +588,7 @@ struct GlobalState {
 	
 	GFX_Cmd transition_cmd;
 	GFX_Shader shd;
-	Array<Pipeline, GFX_MAX_PIPELINES> pipelines;
+	Array<Pipeline, 8> pipelines;
 
 	Array<DrawItem, MAX_DRAW_CALLS> draw_items;
 	Array<SortEntry64, MAX_DRAW_CALLS> draw_entries;
@@ -610,22 +597,22 @@ struct GlobalState {
 
 	///////////////////////////////////
 	// Skeleton Anim
-	Array<Bone, MAX_BONES> bones;
+	Array<Bone, 16> bones;
+	Array<Bone, 16> runtime_bones;
 	Array<M4x4, MAX_SKIN_MATRICES> inv_matrices;
 	Array<M4x4, MAX_SKIN_MATRICES> global_matrices;
 	Array<M4x4, MAX_SKIN_MATRICES> skin_matrices;
-	Array<Bone, MAX_RUNTIME_BONES> runtime_bones;
 	Animation anim;
 
 	Array<Mesh, MAX_MESHES> meshes;
-	Array<Texture, MAX_TEXTURES> textures;
+	Array<Texture, GFX_MAX_IMAGES> textures;
 	// Array<Font, MAX_FONTS> fonts;
 	u32 texture_count;
 	u32 cubemap_count;
 
 	Array<Vertex, MAX_DEBUG_LINES> draw_lines;
 	Array<V3, KB> persistent_lines;
-	Array<UI_Rect, MAX_DEBUG_LINES> draw_rects;
+	Array<UI_Rect, MAX_UI_RECTS> draw_rects;
 	TextureId cur_cubemap;
 
 	////////////////////////////////////////////////////////////////////////
@@ -636,10 +623,10 @@ struct GlobalState {
 
 	GFX_Semaphore image_available_semaphores[GFX_MAX_IMAGES_IN_FLIGHT];
 	GFX_Semaphore render_complete_semaphores[GFX_MAX_IMAGES_IN_FLIGHT];
-	GFX_Fence in_flight_fences[GFX_FRAMES_IN_FLIGHT];
+	GFX_Fence in_flight_fences[FRAMES_IN_FLIGHT];
 
-	GFX_Cmd render_cmds[GFX_FRAMES_IN_FLIGHT];
-	GFX_Cmd upload_cmds[GFX_FRAMES_IN_FLIGHT];
+	GFX_Cmd render_cmds[FRAMES_IN_FLIGHT];
+	GFX_Cmd upload_cmds[FRAMES_IN_FLIGHT];
 
 	GFX_Sampler sampler;
 
@@ -661,13 +648,13 @@ struct GlobalState {
 	
 	///////////////////////////////////
 	// Profiler
-	GFX_Query query_pools[GFX_FRAMES_IN_FLIGHT];
-	GFX_Query stats_query_pools[GFX_FRAMES_IN_FLIGHT];
+	GFX_Query query_pools[FRAMES_IN_FLIGHT];
+	GFX_Query stats_query_pools[FRAMES_IN_FLIGHT];
 	u32 stack_depth;
 	u32 stack_idx[32];
-	u32 inflight_query_count[GFX_FRAMES_IN_FLIGHT];
-	Array<R_ProfEvent, 32> in_flight_events[GFX_FRAMES_IN_FLIGHT];
-	GFX_Callibration in_flight_cal[GFX_FRAMES_IN_FLIGHT];
+	u32 inflight_query_count[FRAMES_IN_FLIGHT];
+	Array<R_ProfEvent, 32> in_flight_events[FRAMES_IN_FLIGHT];
+	GFX_Callibration in_flight_cal[FRAMES_IN_FLIGHT];
 	Array<GFX_PipelineStats, 32> stats;
 	Array<String, 32> stats_names;
 
@@ -696,7 +683,7 @@ struct GlobalState {
 		u64 val;
 		u64 ring_end;
 	};
-	Queue<StageBatch, GFX_FRAMES_IN_FLIGHT> in_flight;
+	Queue<StageBatch, FRAMES_IN_FLIGHT> in_flight;
 
 	///////////////////////////////////
 	// Buffers
@@ -707,10 +694,11 @@ struct GlobalState {
 	Vertex* cpu_vertices;
 	GpuState* cpu_state;
 	Material* cpu_materials;
-	GpuDrawCall* cpu_drawcalls;
+	GpuDrawObj* cpu_objs;
 	GpuUI_Rect* cpu_ui_rects;
 	M4x4* cpu_skin_matrices;
 	GpuLight* cpu_lights;
+	DrawCall* cpu_draws;
 };
 
 forward_var GlobalState* st;
@@ -733,10 +721,9 @@ void shaders_compile_join();
 void apply_pip_state(GFX_PipelineState s);
 
 void r_init();
-void drawcall_set_mesh(GpuDrawCall& draw, Mesh mesh);
 void r_end();
 
-// void draw_mesh(DrawCall call);
+// void draw_mesh(DrawObj call);
 // void draw_thing(ThingId id);
 void r_draw_mesh(Mesh mesh);
 

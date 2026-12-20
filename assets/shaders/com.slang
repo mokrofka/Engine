@@ -55,27 +55,18 @@ typedef float4x4 M4x4;
 #define I8_MAX  0x7f
 #define I16_MAX 0x7fff
 
-struct IndirectDrawCall {
-	u32 indexCount;
-	u32 instanceCount;
-	u32 firstIndex;
-	i32 vertexOffset;
-	u32 firstInstance;
-	u32 base;
-};
-
 struct VSOutput {
 	V4 pos: SV_Position;
 	V3 pos_ws;
 	V3 norm_ws;
 	V3 norm;
 	V2 uv;
-	V4 color;
-	u32 id; // drawcall_idx
+	u32 color;
+	u32 obj_idx;
 };
 
 struct UI_VSOutput {
-	V4 vert: SV_Position;
+	V4 pos: SV_Position;
 	V2 uv;
 	V4 color;
 	V2 dst_pos;
@@ -98,13 +89,13 @@ VkBind(Binding_CubeTextures)   TextureCube cube_texture[];
 VkBind(Binding_State)          StructuredBuffer<GpuState> state;
 VkBind(Binding_Materials)      StructuredBuffer<Material> materials;
 VkBind(Binding_Lights)    					StructuredBuffer<Light> lights;
-VkBind(Binding_DrawCtx)        StructuredBuffer<DrawCall> drawcalls;
-// VkBind(Bindings.SoftwareRender) StructuredBuffer<u32> software_render;
+VkBind(Binding_DrawCtx)        StructuredBuffer<DrawObj> drawobjs;
 VkBind(Binding_UI_RectBinding) StructuredBuffer<UI_Rect> ui_rects;
 VkBind(Binding_Vertices)       StructuredBuffer<Vertex> vertices;
 VkBind(Binding_CpuVertices)    StructuredBuffer<Vertex> cpu_vertices;
 VkBind(Binding_Indices)        StructuredBuffer<u32> indices;
 VkBind(Binding_SkinMatrices)   StructuredBuffer<M4x4> skin_matrices;
+VkBind(Binding_DrawCallMesh)   StructuredBuffer<DrawCall> draws;
 
 #define st state[0]
 
@@ -115,7 +106,6 @@ M4x4 operator*(M4x4 a, M4x4 b) { return mul(a, b); }
 f32 square(f32 x)           { return x * x; }
 f32 cube(f32 x)             { return x * x * x; }
 bool flag_has(u64 x, u64 f) { return (x & f) == (f); }
-bool flag_any(u64 x, u64 f)	{ return bool(x & f); }
 
 V4 rgba_from_u32(u32 hex) {
 	V4 result = V4(((hex >>  0) & 0xff) / 255.0f,

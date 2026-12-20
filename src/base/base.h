@@ -854,7 +854,7 @@ V3 v3_bezier3(V3 p0, V3 p1, V3 p2, V3 p3, f32 t);
 
 V2 ndc_to_screen(V2 ndc);
 V2 screen_to_ndc(V2 p);
-b32 world_to_screen(M4x4 proj_view, V3 p, V2* out, f32* out_depth = nil);
+b32 world_to_screen(M4x4 view_proj, V3 p, V2* out, f32* out_depth = nil);
 V3 screen_to_world(M4x4 inv_view_proj, V2 p, f32 ndc_z);
 Ray screen_to_ray(M4x4 inv_view_proj, V3 pos, V2 p);
 b32 ray_plane(Ray r, V3 plane_p, V3 plane_n, V3* out_hit);
@@ -1375,8 +1375,8 @@ struct Arena {
 	u64 pos;
 	u64 cmt;
 	u64 res;
-	b32 lock;
-	Mutex mutex;
+	// b32 loqck;
+	// Mutex mutex;
 	operator Allocator() { return {.type = AllocatorType_Arena, .ctx = this}; }
 };
 

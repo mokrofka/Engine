@@ -13,6 +13,7 @@ UnscopedEnum enum Bindings {
 	Binding_CpuVertices,
 	Binding_Indices,
 	Binding_SkinMatrices,
+	Binding_DrawCallMesh,
 };
 
 // UnscopedEnum enum ShaderType {
@@ -27,15 +28,28 @@ UnscopedEnum enum Bindings {
 // 	Shader_COUNT
 // };
 
-#define	Shader_None 0
-#define	Shader_Cube 1
-#define	Shader_Color 2
-#define	Shader_Texture 3
-#define	Shader_VertColor 4
-#define	Shader_Line 5
-#define	Shader_Screen 6
-#define	Shader_SoftwareRender 7
-#define	Shader_COUNT 8
+#define DrawFlag_Texture   (1<<0)
+#define DrawFlag_VertColor (1<<1)
+#define DrawFlag_Lit       (1<<2)
+#define DrawFlag_CubeMap   (1<<3)
+#define DrawFlag_Screen    (1<<4)
+#define DrawFlag_AlphaCut  (1<<5)
+#define DrawFlag_Skinned   (1<<6)
+#define DrawFlag_Sky       (1<<7)
+#define DrawFlag_BillBoard (1<<8)
+#define DrawFlag_Fog       (1<<9)
+#define DrawFlag_CpuVert   (1<<10)
+#define DrawFlag_Indexed   (1<<11)
+
+// #define	Shader_None 0
+// #define	Shader_Cube 1
+// #define	Shader_Color 2
+// #define	Shader_Texture 3
+// #define	Shader_VertColor 4
+// #define	Shader_Line 5
+// #define	Shader_Screen 6
+// #define	Shader_SoftwareRender 7
+// #define	Shader_COUNT 8
 
 UnscopedEnum enum LightType {
  LightType_Point,
@@ -44,23 +58,28 @@ UnscopedEnum enum LightType {
  LightType_COUNT,
 };
 
-#define DrawCallFlag_Skeleton    (1<<0)
-#define DrawCallFlag_Indexed     (1<<1)
-#define DrawCallFlag_CpuVertices (1<<2)
+// #define DrawCallFlag_Skeleton    (1<<0)
+// #define DrawCallFlag_Indexed     (1<<1)
+// #define DrawCallFlag_CpuVertices (1<<2)
 
 struct GpuState {
-	alignas(16) M4x4 projection_view;
-	alignas(16) M4x4 projection;
+	alignas(16) M4x4 view_proj;
+	alignas(16) M4x4 proj;
 	alignas(16) M4x4 view;
 	alignas(16) M4x4 mat;
 	alignas(16) V4 ambient_color;
 	alignas(16) V3 cam_pos;
+	alignas(16) V3 cam_right;
+	alignas(16) V3 cam_up;
+	alignas(16) V3 sun_dir;
+	alignas(16) V3 sun_color;
 	alignas(8) V2 res;
-	u64 p;
 	f32 time;
-	u32 lights_count;
+	u32 light_count;
 	u32 cubemap;
 	f32 ambient;
+	f32 fog_density;
+	f32 fog_color;
 	b8 light_is_off;
 };
 
@@ -73,12 +92,17 @@ struct Vertex {
 	alignas(4) V2f16 uv;
 };
 
-struct DrawCallMesh {
+struct DrawMesh {
 	u32 count;
 	u32 instance_count;
 	u32 base;
 	u32 base_instance;
 	i32 vert_off;
+};
+
+struct DrawCall {
+	DrawMesh mesh;
+	u32 obj_idx;
 };
 
 struct Material {
@@ -87,13 +111,10 @@ struct Material {
 	u32 flags;
 };
 
-struct Glue(Gpu, DrawCall) {
+struct Glue(Gpu, DrawObj) {
 	alignas(16) M4x4 model;
-	DrawCallMesh mesh;
-	u32 type;
 	u32 tex;
 	u32 mat;
-	u32 cur_resolve_idx;
 	u32 color;
 	u32 flags;
 };

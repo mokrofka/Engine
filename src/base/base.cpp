@@ -17,8 +17,8 @@ global_var u64 cpu_frequency;
 global_var ThreadPool thread_st;
 global_var ProfState prof_st;
 global_var thread_local TCTX tctx;
-unit_local_var thread_local u64 _seed = HASH_DEFAULT_SEED;
-unit_local_var u32 _next_thread_id;
+global_var thread_local u64 _seed = HASH_DEFAULT_SEED;
+global_var u32 _next_thread_id;
 
 const u64 u64_pow10[] = {
 	1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000,
@@ -910,8 +910,8 @@ V2 screen_to_ndc(V2 p) {
 	};
 	return res;
 }
-b32 world_to_screen(M4x4 proj_view, V3 p, V2* out, f32* out_depth) {
-	V4 clip = proj_view * v4(p, 1);
+b32 world_to_screen(M4x4 view_proj, V3 p, V2* out, f32* out_depth) {
+	V4 clip = view_proj * v4(p, 1);
 	if(clip.w <= 0) return false;                    // behind camera (w = -z_view)
 	V3 ndc = clip.xyz / clip.w;
 	if(ndc.z < 0 || ndc.z > 1) return false;         // outside near/far
@@ -2525,7 +2525,7 @@ Arena arena__make(ArenaParams params) {
 		.base = base,
 		.cmt_size = params.commit_size,
 		.res = params.reserve_size,
-		.lock = params.lock,
+		// .lock = params.lock,
 	};
 #if BUILD_MEM_TRACK
 	ArenaTrack* track;
@@ -2581,7 +2581,7 @@ void arena_clear(Arena& a) {
 
 u8* arena_alloc(Arena& a, u64 size, u64 align) {
 	if(size == 0) return 0;
-	if(a.lock) os_mutex_lock(a.mutex);
+	// if(a.lock) os_mutex_lock(a.mutex);
 	u64 pos = align_up(a.pos, align);
 	u64 end = pos + size;
 	if(end > a.cmt) {
@@ -2596,7 +2596,7 @@ u8* arena_alloc(Arena& a, u64 size, u64 align) {
 	asan_unpoison_mem_region(a.base + a.pos, end - a.pos);
 	mem_guard_alloc(a.base + a.pos, end - a.pos);
 	a.pos = end;
-	if(a.lock) os_mutex_unlock(a.mutex);
+	// if(a.lock) os_mutex_unlock(a.mutex);
 #if BUILD_MEM_TRACK
 	a.track->pos = a.pos;
 	a.track->cmt = a.cmt;

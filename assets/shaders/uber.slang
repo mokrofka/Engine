@@ -9,71 +9,98 @@ VS_Entry VSOutput vs_uber(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u
 	u32 drawcall_idx = push.idx + draw_id;
 	// u32 drawcall_data_idx = drawcall_off[drawcall_idx] + inst_id;
 
-	DrawCall draw = drawcalls[drawcall_idx];
-	VSOutput o;
+	DrawCall draw = draws[drawcall_idx];
+	DrawObj obj = drawobjs[draw.obj_idx];
 	Vertex in;
-	if(flag_any(draw.flags, DrawCallFlag_Indexed)) {
+	if((obj.flags & DrawFlag_Indexed) != 0) {
 		in = vertices[draw.mesh.vert_off + indices[draw.mesh.base + vert_id]];
 	} else {
-		if(flag_any(draw.flags, DrawCallFlag_CpuVertices)) {
+		if((obj.flags & DrawFlag_CpuVert) != 0) {
 			in = cpu_vertices[vert_id];
 		} else {
 			in = vertices[draw.mesh.base + vert_id];
 		}
 	}
-	switch(draw.type) {
-		case Shader_Cube: {
-			M4x4 view = st.view;
-			view[0][3] = 0;
-			view[1][3] = 0;
-			view[2][3] = 0;
-			V4 pos = st.projection * (view * V4(in.pos, 1));
-			o.pos = V4(pos.xy, pos.w, pos.w);
-			o.norm = in.pos;
-		}break;
-		case Shader_Color: {
-			o.pos = st.projection_view * (draw.model * V4(in.pos, 1.0));
-		}break;
-		case Shader_Texture: {
-			V4 pos = V4(in.pos, 1);
-			V3 norm = unpack_v3_snorm8(in.norm);
-
-			if(flag_any(draw.flags, DrawCallFlag_Skeleton)) {
-				M4x4 skin =
-					unpack_unorm8(in.weights.x) * skin_matrices[in.joints.x] +
-					unpack_unorm8(in.weights.y) * skin_matrices[in.joints.y] +
-					unpack_unorm8(in.weights.z) * skin_matrices[in.joints.z] +
-					unpack_unorm8(in.weights.w) * skin_matrices[in.joints.w];
-				pos = skin * pos;
-				norm = M3x3(skin) * norm;
-				// printf("%i %i %i %i", in.joints.x, in.joints.y,in.joints.z,in.joints.w);
-			}
-			pos = draw.model * pos;
-			o.pos = st.projection_view * pos;
-			o.uv = in.uv;
-			o.pos_ws = pos.xyz;
-			o.norm_ws = M3x3(draw.model) * norm;
-		}break;
-		case Shader_VertColor: {
-			o.pos = st.projection_view * (draw.model * V4(in.pos, 1.0));
-			o.color = rgba_from_u32(in.color);
-		}break;
-		case Shader_Line: {
-			o.pos = st.projection_view * V4(in.pos, 1);
-			// o.color = rgba_from_u32(in.color);
-			V4 col = rgba_from_u32(in.color);
-			o.color = col;
-		}break;
-		case Shader_Screen: {
-			o.uv = make_screen_uv(vert_id);
-			o.pos = make_screen_pos(o.uv);
-		}break;
-		case Shader_SoftwareRender: {
-			o.uv = make_screen_uv(vert_id);
-			o.pos = make_screen_pos(o.uv);
-		}break;
+	
+	u32 f = obj.flags;
+	V3 pos = in.pos;
+	V3 norm = unpack_v3_snorm8(in.norm);
+	
+	if((f & DrawFlag_Skinned) != 0) {
+		M4x4 skin =
+			unpack_unorm8(in.weights.x) * skin_matrices[in.joints.x] +
+			unpack_unorm8(in.weights.y) * skin_matrices[in.joints.y] +
+			unpack_unorm8(in.weights.z) * skin_matrices[in.joints.z] +
+			unpack_unorm8(in.weights.w) * skin_matrices[in.joints.w];
+		pos = (skin * V4(pos, 1)).xyz;
+		norm = (skin * V4(norm, 0)).xyz;
 	}
-	o.id = drawcall_idx;
+
+	V4 world;
+	V4 clip;
+	V3 out_norm;
+	V2 uv = in.uv;
+	
+	if((f & DrawFlag_Sky) != 0) {
+		M4x4 view = st.view;
+		view[0][3] = 0;
+		view[1][3] = 0;
+		view[2][3] = 0;
+		clip = st.proj * (view * V4(pos, 1));
+		clip.z = clip.w;
+		world = V4(pos, 1);
+		out_norm = pos;
+	} else if((f & DrawFlag_Screen) != 0) {
+		uv = make_screen_uv(vert_id);
+		clip = make_screen_pos(uv);
+		// world = obj.model * V4(pos, 1);
+		// V2 ndc = V2(world.x / st.res.x * 2.0 - 1.0, 1.0 - world.y / st.res.y * 2.0);
+		// clip = V4(ndc, world.z, 1.0);
+		// out_norm = V3(0, 0, 1);
+	} else if((f & DrawFlag_BillBoard) != 0) {
+		V3 center = obj.model[3].xyz;
+		V2 scale = V2(length(obj.model[0].xyz), length(obj.model[1].xyz));
+		world = V4(center + st.cam_right * pos.x * scale.x + st.cam_up * pos.y * scale.y, 1);
+		clip = st.view_proj * world;
+		out_norm = normalize(st.cam_pos - center);
+	} else {
+		world = obj.model * V4(pos, 1);
+		clip  = st.view_proj * world;
+		out_norm = (obj.model * V4(norm, 0)).xyz;   
+	}
+	VSOutput o;
+	o.pos = clip;
+	o.pos_ws = world.xyz;
+	o.norm_ws = out_norm;
+	o.uv = uv;
+	o.color = in.color;
+	o.obj_idx = draw.obj_idx;
+	return o;
+}
+
+FS_Entry V4 fs_uber(VSOutput in) {
+	DrawObj obj = drawobjs[in.obj_idx];
+	u32 f = obj.flags;
+	V4 o = rgba_from_u32(obj.color);
+	if((f & DrawFlag_VertColor) != 0) {
+		o *= rgba_from_u32(in.color);
+	}
+	if((f & DrawFlag_CubeMap) != 0) {
+		o *= sample_cube(st.cubemap, normalize(in.norm_ws));
+	}
+	if((f & DrawFlag_Texture) != 0) {
+		V4 t = sample_texture(obj.tex, in.uv);
+		o *= t;
+	}
+	if((f & DrawFlag_Lit) != 0 && st.light_is_off == 0) {
+		V3 n = normalize(in.norm_ws);
+		o.rgb *= shade(in.pos_ws, n);
+	}
+	if ((f & DrawFlag_Fog) != 0) {
+		f32 dist = length(in.pos_ws - st.cam_pos);
+		f32 fog  = 1.0 - exp(-dist * st.fog_density);
+		o.rgb = lerp(o.rgb, st.fog_color, fog);
+	}
 	return o;
 }
 
@@ -141,7 +168,7 @@ LightResult do_spot_light(Light light, f32 specular_power, V3 v, V3 p, V3 n) {
 V3 do_light(f32 specular_power, V3 p, V3 n) {
 	V3 v = normalize(st.cam_pos - p);
 	LightResult total_res = {};
-	Loop(i, st.lights_count) {
+	Loop(i, st.light_count) {
 		Light light = lights[i];
 		LightResult res = {};
 		if(light.type != LightType_Dir && length(light.pos - p) > light.rad) continue;
@@ -162,44 +189,19 @@ V3 do_light(f32 specular_power, V3 p, V3 n) {
 	return total_res.diffuse + total_res.specular + st.ambient;
 }
 
-FS_Entry V4 fs_uber(VSOutput in) {
-	V4 o = {};
-	DrawCall draw = drawcalls[in.id];
-	switch(draw.type) {
-		case Shader_Cube: {
-			o = sample_cube(st.cubemap, in.norm);
-		}break;
-		case Shader_Color: {
-			o = drawcalls[in.id].color;
-		}break;
-		case Shader_Texture: {
-			u32 tex = draw.tex;
-			o = sample_texture(tex, in.uv);
-			if(!st.light_is_off) {
-				V3 res = do_light(10, in.pos_ws, normalize(in.norm_ws));
-				o.rgb *= res;
-			}
-		}break;
-		case Shader_VertColor: {
-			o = in.color;
-		}break;
-		case Shader_Line: {
-			o = in.color;
-		}break;
-		case Shader_Screen: {
-			o = sample_texture(draw.cur_resolve_idx, in.uv);
-		}break;
-		// case Shader_SoftwareRender: {
-		// 	u32 x = (u32)in.pos.x;
-		// 	u32 y = (u32)in.pos.y;
-		// 	o = rgba_from_u32(software_render[(u32)(y * st.res.x + x)]);
-			// if(o.w < 0.1) discard;
-		// }break;
+V3 shade(V3 p, V3 n) {
+	V3 l = st.ambient;
+	l += st.sun_color * max(dot(n, -st.sun_dir), 0.0);
+	Loop(i, st.light_count) {
+		Light L = lights[i];
+		V3  d    = L.pos - p;
+		f32 dist = length(d);
+		f32 att  = saturate(1.0 - dist / L.rad);
+		l += L.color * max(dot(n, d / dist), 0.0) * att * att;
 	}
-	o.w = rgba_from_u32(draw.color).w;
-	return o;
+	return l;
 }
-
+ 
 VS_Entry UI_VSOutput vs_ui(u32 vert_id : SV_VertexID, u32 inst_id : SV_InstanceID) {
 	UI_Rect in = ui_rects[inst_id];
 	V2 vertices[] = {
@@ -220,7 +222,7 @@ VS_Entry UI_VSOutput vs_ui(u32 vert_id : SV_VertexID, u32 inst_id : SV_InstanceI
 	// lerp(0.1,2,3);
 
 	UI_VSOutput o;
-	o.vert = V4(2 * dst_pos.x / st.res.x - 1, 2 * dst_pos.y / st.res.y - 1, 0, 1);
+	o.pos = V4(2 * dst_pos.x / st.res.x - 1, 2 * dst_pos.y / st.res.y - 1, 0, 1);
 	o.uv = V2(src_pos.x / in.tex_size.x, src_pos.y / in.tex_size.y);
 	o.color = rgba_from_u32(in.colors[vert_id]);
 
@@ -236,15 +238,15 @@ VS_Entry UI_VSOutput vs_ui(u32 vert_id : SV_VertexID, u32 inst_id : SV_InstanceI
 	return o;
 }
 
-f32 rounded_rect_sdf(V2 sample_pos, V2 rect_center, V2 rect_half_size, f32 r) {
-	V2 d2 = abs(rect_center - sample_pos) - rect_half_size + V2(r, r);
-	return min(max(d2.x, d2.y), 0.0) + length(max(d2, 0.0)) - r;
+f32 round_rect_sdf(V2 p, V2 half_size, f32 r) {
+	V2 q = abs(p) - half_size + r;
+	return length(max(q, V2(0))) + min(max(q.x, q.y), 0.0f) - r;
 }
 
 FS_Entry V4 fs_ui(UI_VSOutput in) {
 	V4 sample = V4(1);
 	// Font?
-	if(flag_has(in.flags, GpuUI_RectFlag_IsFont)) {
+	if((in.flags & GpuUI_RectFlag_IsFont) != 0) {
 		f32 r = sample_texture(in.texture, in.uv).r;
 		sample = r;
 	}
@@ -255,15 +257,15 @@ FS_Entry V4 fs_ui(UI_VSOutput in) {
 
 	f32 softness = in.edge_softness;
 	V2 softness_padding = V2(max(0, softness*2-1));
-	f32 dist = rounded_rect_sdf(in.dst_pos, in.dst_center, in.dst_half_size-softness_padding, in.corner_radius);
-	f32 sdf_factor = 1.f - smoothstep(0, 2*softness, dist);
+	f32 dist = round_rect_sdf(in.dst_pos - in.dst_center, in.dst_half_size-softness_padding, in.corner_radius);
+	f32 sdf_factor = 1.0f - smoothstep(0, 2*softness, dist);
 
 	f32 border_factor = 1;
 	if(in.border_thickness != 0) {
 		V2 interior_half_size = in.dst_half_size - V2(in.border_thickness);
 		f32 interior_radius_reduce_f = min(interior_half_size.x/in.dst_half_size.x, interior_half_size.y/in.dst_half_size.y);
 		f32 interior_corner_radius = in.corner_radius * square(interior_radius_reduce_f);
-		f32 inside_d = rounded_rect_sdf(in.dst_pos, in.dst_center, interior_half_size-softness_padding, interior_corner_radius);
+		f32 inside_d = round_rect_sdf(in.dst_pos - in.dst_center, interior_half_size-softness_padding, interior_corner_radius);
 		f32 inside_f = smoothstep(0, 2*softness, inside_d);
 		border_factor = inside_f;
 	}

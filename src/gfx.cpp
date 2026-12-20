@@ -862,8 +862,20 @@ void vk_init_device() {
 	}
 }
 
-u64 gfx_choose_address(u64 buf) { return InRange(u64(st->gfx.cpu_mapped), buf, u64(st->gfx.cpu_mapped) + GFX_CPU_MEM_SIZE) ? buf - u64(st->gfx.cpu_mapped) : buf; }
-VkBuffer gfx_choose_buffer(u64 buf) { return InRange(u64(st->gfx.cpu_mapped), buf, u64(st->gfx.cpu_mapped) + GFX_CPU_MEM_SIZE) ? st->gfx.cpu_buf : st->gfx.gpu_buf; }
+u64 gfx_choose_address(u64 buf) {
+	if(InRange(u64(st->gfx.cpu_mapped), buf, u64(st->gfx.cpu_mapped) + GFX_CPU_MEM_SIZE)) {
+		return buf - u64(st->gfx.cpu_mapped);
+	}
+	Assert(InRange(GFX_GPU_ADDRESS_OFF, buf, GFX_GPU_ADDRESS_OFF + GFX_GPU_MEM_SIZE));
+	return buf - GFX_GPU_ADDRESS_OFF;
+}
+VkBuffer gfx_choose_buffer(u64 buf) {
+	if(InRange(u64(st->gfx.cpu_mapped), buf, u64(st->gfx.cpu_mapped) + GFX_CPU_MEM_SIZE)) {
+		return st->gfx.cpu_buf;
+	}
+	Assert(InRange(GFX_GPU_ADDRESS_OFF, buf, GFX_GPU_ADDRESS_OFF + GFX_GPU_MEM_SIZE));
+	return st->gfx.gpu_buf;
+}
 
 ////////////////////////////////////////////////////////////////////////
 // @Gfx
@@ -997,6 +1009,7 @@ u64 gfx_make_buffer(u64 size, b32 gpu, u64 align) {
 	if(gpu) {
 		off = offset_push(g.gpu_pos, size, align);
 		Assert(g.gpu_pos < g.gpu_cap);
+		off += GFX_GPU_ADDRESS_OFF;
 	} else {
 		off = offset_push(g.cpu_pos, size, align);
 		Assert(g.cpu_pos < g.cpu_cap);
@@ -1698,7 +1711,7 @@ void gfx_init() {
 	VkDescriptorPoolSize pool_sizes[] = {
 		{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, GFX_MAX_STORAGE_BUFFERS},
 		{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, GFX_MAX_IMAGES},
-		{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, GFX_MAX_CUBE_VIEWS},
+		{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, GFX_MAX_CUBES},
 		{VK_DESCRIPTOR_TYPE_SAMPLER, GFX_MAX_SAMPLERS},
 	};
 	VkDescriptorPoolCreateInfo pool_info = {

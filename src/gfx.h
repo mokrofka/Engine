@@ -14,16 +14,11 @@ typedef VkQueryPool GFX_Query;
 struct GFX_Image { VkImage h; VkDeviceMemory mem; };
 
 #define	GFX_MAX_IMAGES_IN_FLIGHT 4
-#define	GFX_MAX_SHADERS          16
-#define	GFX_MAX_PIPELINES        16
-#define	GFX_MAX_VIEWS            128
 #define	GFX_MAX_IMAGES           128
 #define	GFX_MAX_SAMPLERS         8
-#define	GFX_MAX_CUBE_VIEWS     		8
+#define	GFX_MAX_CUBES     		     8
 #define	GFX_MAX_STORAGE_BUFFERS  16
 #define	GFX_MAX_BINDINGS         64
-#define	GFX_DEFAULT_SAMPLE_COUNT 4
-#define	GFX_STAGE_BUFFER_SIZE    (40*MB)
 #define	GFX_CPU_MEM_SIZE         (50*MB)
 #define	GFX_GPU_MEM_SIZE         (200*MB)
 #define	GFX_GPU_ADDRESS_OFF						GB
