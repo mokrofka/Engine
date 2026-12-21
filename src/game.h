@@ -20,6 +20,7 @@
 // separate mesh in drawcall because instancing
 // DrawMesh redundant
 // make superduper shaders
+// transparent can be instanced
 
 #define UnscopedEnum
 #include "shader_header.h"
@@ -111,16 +112,6 @@ struct TextureId {u32 idx;};
 struct MeshId {u32 idx;};
 struct MaterialId {u32 idx;};
 struct FontId {u32 idx;};
-
-enum R_Layer {
-	R_Layer_Opaque,
-	R_Layer_Transparent,
-	R_Layer_UI,
-};
-
-enum MaterialEnum {
-	Material_Container,
-};
 
 enum PipState {
 	PipState_Def,
@@ -523,7 +514,7 @@ struct GlobalState {
 	M4x4 inv_proj;
 	M4x4 inv_view_proj;
 	V4 ambient_color;
-	b32 light_is_off;
+	b32 lit_on;
 	u32 fps;
 	
 	GFX_State gfx;
@@ -693,12 +684,13 @@ struct GlobalState {
 
 	Vertex* cpu_vertices;
 	GpuState* cpu_state;
-	Material* cpu_materials;
+	// Material* cpu_materials;
 	GpuDrawObj* cpu_objs;
 	GpuUI_Rect* cpu_ui_rects;
 	M4x4* cpu_skin_matrices;
 	GpuLight* cpu_lights;
 	DrawCall* cpu_draws;
+	u32* cpu_insts;
 };
 
 forward_var GlobalState* st;

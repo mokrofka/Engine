@@ -75,7 +75,6 @@ u64 fls64(u64 v)  																	{ return 63 - clz64(v); }
 u64 remove_lowest_bit(u64 v)       { return v & (v - 1);}
 u32 remove_highest_bit32(u32 v)    { return v ^ (1 << fls32(v)); }
 u64 remove_highest_bit64(u64 v)    { return v ^ (1 << fls64(v)); }
-b32 has_flag(u64 x, u64 f)         { return (x & f) == (f); }
 
 u64 div_ceil(u64 x, u64 b)   { return (x + b - 1) / b; }
 u64 round_up(u64 x, u64 a)   { return div_ceil(x, a) * a; }

@@ -14,6 +14,7 @@ UnscopedEnum enum Bindings {
 	Binding_Indices,
 	Binding_SkinMatrices,
 	Binding_DrawCallMesh,
+	Binding_Insts,
 };
 
 // UnscopedEnum enum ShaderType {
@@ -80,7 +81,7 @@ struct GpuState {
 	f32 ambient;
 	f32 fog_density;
 	f32 fog_color;
-	b8 light_is_off;
+	b8 lit_on;
 };
 
 struct Vertex {
@@ -105,11 +106,11 @@ struct DrawCall {
 	u32 obj_idx;
 };
 
-struct Material {
-	u32 color_tex;
-	u32 color;
-	u32 flags;
-};
+// struct Material {
+// 	u32 color_tex;
+// 	u32 color;
+// 	u32 flags;
+// };
 
 struct Glue(Gpu, DrawObj) {
 	alignas(16) M4x4 model;

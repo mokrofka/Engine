@@ -47,12 +47,6 @@ const GFX_PipelineState g_pip_states[] = {
 	},
 };
 
-const Material g_materials[] = {
-	[Material_Container] = {
-		.color_tex = Texture_Container,
-	}
-};
-
 u64 key_opaque(u64 layer, u64 pip, u64 mesh, f32 depth) {
 	return layer << 60 | 0ull << 59 | pip << 48 | mesh << 32 | sort_u32_from_f32(depth);
 }
@@ -738,11 +732,11 @@ void r_init() {
 				.size = sizeof(GpuState),
 				.out_buf = &g.cpu_state,
 			},
-			{
-				.binding = Binding_Materials,
-				.size = sizeof(Material) * MAX_MATERIALS,
-				.out_buf = &g.cpu_materials,
-			},
+			// {
+			// 	.binding = Binding_Materials,
+			// 	.size = sizeof(Material) * MAX_MATERIALS,
+			// 	.out_buf = &g.cpu_materials,
+			// },
 			{
 				.binding = Binding_DrawCtx,
 				.size = sizeof(GpuDrawObj) * MAX_ENTS,
@@ -767,6 +761,11 @@ void r_init() {
 				.binding = Binding_DrawCallMesh,
 				.size = sizeof(DrawCall) * MAX_DRAW_CALLS,
 				.out_buf = &g.cpu_draws,
+			},
+			{
+				.binding = Binding_Insts,
+				.size = sizeof(u32) * MAX_DRAW_CALLS,
+				.out_buf = &g.cpu_insts,
 			}
 		};
 		r_make_binding_buffers(slice(buffers));
@@ -850,12 +849,12 @@ void r_init() {
 	log_info("Renderer initialized");
 }
 
-DrawMesh make_drawcall_mesh(Mesh mesh) {
+DrawMesh make_drawcall_mesh(Mesh mesh, u32 inst_count = 1) {
 	DrawMesh res;
 	if(mesh.index_count) {
 		res = {
 			.count = mesh.index_count,
-			.instance_count = 1,
+			.instance_count = inst_count,
 			.base = mesh.base_index,
 			.base_instance = 0,
 			.vert_off = i32(mesh.base_vert),
@@ -863,7 +862,7 @@ DrawMesh make_drawcall_mesh(Mesh mesh) {
 	} else {
 		res = {
 			.count = mesh.vert_count,
-			.instance_count = 1,
+			.instance_count = inst_count,
 			.base = mesh.base_vert,
 			.base_instance = 0,
 		};
@@ -1055,7 +1054,7 @@ void r_end() {
 		g.cpu_state->cam_right = m4x4_view_right(g.view);
 		g.cpu_state->cam_up = m4x4_view_up(g.view);
 		g.cpu_state->ambient = g.ambient;
-		g.cpu_state->light_is_off = g.light_is_off;
+		g.cpu_state->lit_on = g.lit_on;
 	}
 	
 	gfx_cmd_viewport(cmd, rng2_size({}, v2(os_win_size())), true);
@@ -1068,6 +1067,7 @@ void r_end() {
 	
 	u32 obj_count = 0;
 	u32 draw_count = 0;
+	u32 inst_count = 0;
 	GFX_Pass2 pass = {};
 	GFX_Barriers b = {};
 	g.cur_pip = ~0;
@@ -1137,23 +1137,24 @@ void r_end() {
 			u32 cubemap_obj_idx = obj_count++;
 			u32 cubemap_draw_idx = draw_count++;
 			var& cubemap_obj = g.cpu_objs[cubemap_obj_idx];
-			var mesh = g.meshes[Mesh_Cube];
-			cubemap_obj = {.flags = DrawFlag_Sky | DrawFlag_CubeMap, .color = WHITE}; if(mesh.index_count > 0) cubemap_obj.flags |= DrawFlag_Indexed;
+			var cubemap_mesh = g.meshes[Mesh_Cube];
+			cubemap_obj = {.flags = DrawFlag_Sky | DrawFlag_CubeMap, .color = WHITE}; if(cubemap_mesh.index_count > 0) cubemap_obj.flags |= DrawFlag_Indexed;
 			g.cpu_draws[cubemap_draw_idx] = {
-				.mesh = make_drawcall_mesh(mesh),
+				.mesh = make_drawcall_mesh(cubemap_mesh),
 				.obj_idx = cubemap_obj_idx,
 			};
 			gfx_cmd_push_constants(cmd, {cubemap_draw_idx});
 			apply_pip_state({.depth = {.compare = GFX_CompareOp_LessEqual}});
-			r_draw_mesh(mesh);
+			r_draw_mesh(cubemap_mesh);
 
+			#if 0
 			for(u32 i = 0; i < g.draw_entries.count;) {
 				if(bitset_get(g.culled_draws, i)) { i++; continue; }
-				var a = &g.draw_items[g.draw_entries[i].idx];
+				var& a = g.draw_items[g.draw_entries[i].idx];
 				u32 j = i + 1;
 				while(j < g.draw_entries.count) {
-					var b = &g.draw_items[g.draw_entries[j].idx];
-					if(a->pip != b->pip) break;
+					var& b = g.draw_items[g.draw_entries[j].idx];
+					if(a.pip != b.pip) break;
 					j++;
 				}
 				Rng1u range = {i, j};
@@ -1167,11 +1168,55 @@ void r_end() {
 						.obj_idx = obj_idx,
 					};
 				}
-				apply_pip_state(g_pip_states[a->pip]);
+				apply_pip_state(g_pip_states[a.pip]);
 				gfx_cmd_push_constants(cmd, {draw_start});
 				gfx_cmd_draw_indirect(cmd, {draw_start, draw_count}, u64(g.cpu_draws), sizeof(DrawCall));
 				i = j;
 			}
+			#endif
+			
+			#if 1
+			for(u32 pip_begin = 0; pip_begin < g.draw_entries.count;) {
+				if(bitset_get(g.culled_draws, pip_begin)) { pip_begin++; continue; }
+				var& a = g.draw_items[g.draw_entries[pip_begin].idx];
+				u32 pip_end = pip_begin + 1;
+				while(pip_end < g.draw_entries.count) {
+					var& b = g.draw_items[g.draw_entries[pip_end].idx];
+					if(a.pip != b.pip) break;
+					pip_end++;
+				}
+				Rng1u pip_range = {pip_begin, pip_end};
+				u32 draw_start = draw_count;
+				for(u32 mesh_begin = pip_range.min; mesh_begin < pip_range.max;) {
+					if(bitset_get(g.culled_draws, mesh_begin)) { mesh_begin++; continue; };
+					u32 a_obj_idx = g.draw_entries[mesh_begin].idx;
+					var& a = g.draw_items[a_obj_idx];
+					u32 mesh_end = mesh_begin + 1;
+					while(mesh_end < pip_range.max) {
+						var& b = g.draw_items[g.draw_entries[mesh_end].idx];
+						if(a.mesh != b.mesh) break;
+						mesh_end++;
+					}
+					Rng1u mesh_range = {u32(mesh_begin), mesh_end};
+					u32 mesh_count = rng1u_dim(mesh_range);
+					u32 inst_start = inst_count;
+					if(mesh_count > 1) {
+						LoopRange(i, mesh_range) {
+							g.cpu_insts[inst_count++] = g.draw_entries[i].idx;
+						}
+					}
+					g.cpu_draws[draw_count++] = {
+						.mesh = make_drawcall_mesh(g.meshes[a.mesh], mesh_count),
+						.obj_idx = mesh_count > 1 ? u32(inst_start) : u32(g.draw_entries[mesh_begin].idx),
+					};
+					mesh_begin = mesh_end;
+				}
+				apply_pip_state(g_pip_states[a.pip]);
+				gfx_cmd_push_constants(cmd, {draw_start});
+				gfx_cmd_draw_indirect(cmd, {draw_start, draw_count}, u64(g.cpu_draws), sizeof(DrawCall));
+				pip_begin = pip_end;
+			}
+			#endif
 			array_clear(g.draw_entries);
 			array_clear(g.draw_items);
 
@@ -1577,9 +1622,9 @@ void imgui_impl_new_frame() {
 			io.AddMouseWheelEvent(event.x, event.y);
 		}break;
 		case OS_EventType_Modifier: {
-			io.AddKeyEvent(ImGuiMod_Shift, has_flag(event.modifier, OS_Modifier_Shift));
-			io.AddKeyEvent(ImGuiMod_Alt, has_flag(event.modifier, OS_Modifier_Alt));
-			io.AddKeyEvent(ImGuiMod_Ctrl, has_flag(event.modifier, OS_Modifier_Ctrl));
+			io.AddKeyEvent(ImGuiMod_Shift, event.modifier & OS_Modifier_Shift);
+			io.AddKeyEvent(ImGuiMod_Alt, event.modifier & OS_Modifier_Alt);
+			io.AddKeyEvent(ImGuiMod_Ctrl, event.modifier & OS_Modifier_Ctrl);
 		}break;
 	}
 	im::NewFrame();
@@ -2433,7 +2478,7 @@ void dev_update() {
 								mem_zero_array(g.lights.pool.data, MAX_LIGHTS-1);
 							}
 							im::DragFloat("ambient", &g.ambient, 0.01, 0, 1);
-							im::Checkbox("light is off", (bool*)&g.light_is_off);
+							im::Checkbox("light is off", (bool*)&g.lit_on);
 						}break;
 						case WindowOp_Profiler: {
 							var& prof = prof_st;
@@ -4120,7 +4165,7 @@ void init_game() {
 	ProfFunc;
 	Scratch scratch;
 	var& g = *st;
-	g.light_is_off = true;
+	g.lit_on = false;
 	
 	///////////////////////////////////
 	// Assets
@@ -4436,9 +4481,9 @@ void update_game() {
 	Loop(x, size) {
 		Loop(y, size) {
 			Loop(z, size) {
-				// V3 pos = V3{f32(x),f32(y),f32(z)} * 3;
+				V3 pos = V3{f32(x),f32(y),f32(z)} * 3;
 				// draw_mesh({.mesh = Mesh_Cube, .tex = Texture_Orange, .pos = pos, .color = u32_from_rgba({0.8,0.4,0.2,0.1}), .pip = PipState_Blend, .transparent = false});
-				// draw_mesh({.mesh = Mesh_Cube, .tex = Texture_Container, .pos = pos, .color = u32_from_rgba({0.8,0.4,0.2,0.1}), .pip = PipState_Blend, .transparent = true});
+				draw_mesh({.mesh = Mesh_Cube, .tex = Texture_Container, .pos = pos, .color = u32_from_rgba({0.8,0.4,0.2,0.1}), .pip = PipState_Blend, .transparent = true, .flags = DrawFlag_Texture});
 			}
 		}
 	}

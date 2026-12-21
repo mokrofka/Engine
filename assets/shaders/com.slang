@@ -87,15 +87,16 @@ VkBind(Binding_Textures)       Texture2D textures[];
 VkBind(Binding_Samplers)       SamplerState samplers[];
 VkBind(Binding_CubeTextures)   TextureCube cube_texture[];
 VkBind(Binding_State)          StructuredBuffer<GpuState> state;
-VkBind(Binding_Materials)      StructuredBuffer<Material> materials;
+// VkBind(Binding_Materials)      StructuredBuffer<Material> materials;
 VkBind(Binding_Lights)    					StructuredBuffer<Light> lights;
-VkBind(Binding_DrawCtx)        StructuredBuffer<DrawObj> drawobjs;
+VkBind(Binding_DrawCtx)        StructuredBuffer<DrawObj> objs;
 VkBind(Binding_UI_RectBinding) StructuredBuffer<UI_Rect> ui_rects;
 VkBind(Binding_Vertices)       StructuredBuffer<Vertex> vertices;
 VkBind(Binding_CpuVertices)    StructuredBuffer<Vertex> cpu_vertices;
 VkBind(Binding_Indices)        StructuredBuffer<u32> indices;
 VkBind(Binding_SkinMatrices)   StructuredBuffer<M4x4> skin_matrices;
 VkBind(Binding_DrawCallMesh)   StructuredBuffer<DrawCall> draws;
+VkBind(Binding_Insts)          StructuredBuffer<u32> insts;
 
 #define st state[0]
 

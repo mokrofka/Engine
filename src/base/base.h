@@ -168,7 +168,6 @@ u64 fls64(u64 size);
 u64 remove_lowest_bit(u64 v);
 u32 remove_highest_bit32(u32 v);
 u64 remove_highest_bit64(u64 v);
-b32 has_flag(u64 x, u64 f);
 #define set_flag(var, set, mask) ((set) ? (var) |= (mask) : (var) &= ~(mask))
 #define bit_width(x) (64 - __builtin_clzll(x))
 

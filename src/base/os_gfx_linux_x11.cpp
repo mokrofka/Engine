@@ -170,7 +170,7 @@ Key lnx_x11_keycode_translate(u32 keysym) {
 }
 
 u8 os_key_to_character(Key key, OS_Modifiers modifiers) {
-	b32 shift = has_flag(modifiers, OS_Modifier_Shift);
+	b32 shift = modifiers & OS_Modifier_Shift;
 	#define LETTER(K, c)           case Key_##K: return shift ? (c - 'a' + 'A') : c;
 	#define PAIR(K, normal, shift_) case Key_##K: return shift ? shift_ : normal;
 	switch(key) {

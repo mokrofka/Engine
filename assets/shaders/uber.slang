@@ -6,11 +6,16 @@ V2 make_screen_uv(u32 vert_id) { return V2(vert_id & 2, (vert_id << 1) & 2); }
 V4 make_screen_pos(V2 uv) { return V4(uv * 2.0 - 1.0, 0, 1); }
 
 VS_Entry VSOutput vs_uber(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u32 inst_id: SV_InstanceID) {
-	u32 drawcall_idx = push.idx + draw_id;
-	// u32 drawcall_data_idx = drawcall_off[drawcall_idx] + inst_id;
+	DrawCall draw = draws[push.idx + draw_id];
+	u32 obj_idx;
+	DrawObj obj;
+	if(draw.mesh.instance_count > 1) {
+		obj_idx = insts[draw.obj_idx + inst_id];
+	} else {
+		obj_idx = draw.obj_idx;
+	}
+	obj = objs[obj_idx];
 
-	DrawCall draw = draws[drawcall_idx];
-	DrawObj obj = drawobjs[draw.obj_idx];
 	Vertex in;
 	if((obj.flags & DrawFlag_Indexed) != 0) {
 		in = vertices[draw.mesh.vert_off + indices[draw.mesh.base + vert_id]];
@@ -74,12 +79,12 @@ VS_Entry VSOutput vs_uber(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u
 	o.norm_ws = out_norm;
 	o.uv = uv;
 	o.color = in.color;
-	o.obj_idx = draw.obj_idx;
+	o.obj_idx = obj_idx;
 	return o;
 }
 
 FS_Entry V4 fs_uber(VSOutput in) {
-	DrawObj obj = drawobjs[in.obj_idx];
+	DrawObj obj = objs[in.obj_idx];
 	u32 f = obj.flags;
 	V4 o = rgba_from_u32(obj.color);
 	if((f & DrawFlag_VertColor) != 0) {
@@ -89,10 +94,9 @@ FS_Entry V4 fs_uber(VSOutput in) {
 		o *= sample_cube(st.cubemap, normalize(in.norm_ws));
 	}
 	if((f & DrawFlag_Texture) != 0) {
-		V4 t = sample_texture(obj.tex, in.uv);
-		o *= t;
+		o *= sample_texture(obj.tex, in.uv);
 	}
-	if((f & DrawFlag_Lit) != 0 && st.light_is_off == 0) {
+	if((f & DrawFlag_Lit) != 0 && st.lit_on) {
 		V3 n = normalize(in.norm_ws);
 		o.rgb *= shade(in.pos_ws, n);
 	}
