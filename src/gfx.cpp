@@ -324,7 +324,6 @@ VkAttachmentLoadOp vk_load_op(GFX_LoadOp a) {
 
 VkAttachmentStoreOp vk_store_op(GFX_StoreOp a) {
 	switch(a) {
-		InvalidDefaultCase;
 		case GFX_StoreOp_DontCare: return VK_ATTACHMENT_STORE_OP_DONT_CARE;
 		case GFX_StoreOp_Store:    return VK_ATTACHMENT_STORE_OP_STORE;
 	}

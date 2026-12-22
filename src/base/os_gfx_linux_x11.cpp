@@ -49,8 +49,8 @@ struct X11State {
 		f32 y;
 		b8 buttons[MouseButton_COUNT];
 	};
-	u64 cur_keys[(256+63)/64];
-	u64 prev_keys[(256+63)/64];
+	u64 cur_keys[(Key_COUNT+63)/64];
+	u64 prev_keys[(Key_COUNT+63)/64];
 	MouseState cur_mouse;
 	MouseState prev_mouse;
 	V2 wheel;

@@ -41,6 +41,7 @@ UnscopedEnum enum Bindings {
 #define DrawFlag_Fog       (1<<9)
 #define DrawFlag_CpuVert   (1<<10)
 #define DrawFlag_Indexed   (1<<11)
+#define DrawFlag_UI        (1<<12)
 
 // #define	Shader_None 0
 // #define	Shader_Cube 1
@@ -118,6 +119,8 @@ struct Glue(Gpu, DrawObj) {
 	u32 mat;
 	u32 color;
 	u32 flags;
+	V2 min;
+	V2 max;
 };
 
 struct Glue(Gpu, Light) {

@@ -17,10 +17,7 @@
 // make better rendering
 // tiled rendering?
 // debug camera
-// separate mesh in drawcall because instancing
-// DrawMesh redundant
 // make superduper shaders
-// transparent can be instanced
 
 #define UnscopedEnum
 #include "shader_header.h"
@@ -118,7 +115,15 @@ enum PipState {
 	PipState_Line,
 	PipState_Blend,
 	PipState_BlendLine,
+	PipState_BlendStrip,
+	PipState_Sky,
 	PipState_COUNT,
+};
+
+enum Layer {
+	Layer_Sky,
+	Layer_World,
+	Layer_UI,
 };
 
 struct Mesh {
@@ -179,6 +184,7 @@ struct Bone {
 	Transform local;
 };
 
+#if 0
 struct UI_Rect {
 	V2 dst_p0;
 	V2 dst_p1;
@@ -191,6 +197,14 @@ struct UI_Rect {
 	f32 corner_radius;
 	f32 edge_softness;
 	f32 border_thickness;
+};
+#endif
+
+struct UI_Rect {
+	V2 min;
+	V2 max;
+	u32 color;
+	u32 texture;
 };
 
 struct TextureDesc {
@@ -290,7 +304,7 @@ struct DrawParams {
 	u32 color = WHITE;
 	u32 mesh;
 	u32 tex;
-	u32 layer;
+	u32 layer = Layer_World;
 	u32 flags;
 	u32 material;
 	b32 transparent;
@@ -321,7 +335,6 @@ struct Pending {
 	X(MonkeyGlb)         \
 	X(Triangle)          \
 	X(Axis)              \
-	X(Sphere)            \
 	X(CubeGlft)          \
 	X(CubeTest)\
 	X(GreeMan)           \
@@ -498,9 +511,13 @@ struct GltfInfo2 {
 struct RenderTarget {
 	GFX_Image img;
 	GFX_View view;
-	u32 width;
-	u32 height;
 	GFX_Sync sync;
+};
+
+struct R_Run {
+	Rng1u range;
+	u32 pip;
+	b32 is_transparent;
 };
 
 struct GlobalState {
@@ -561,8 +578,8 @@ struct GlobalState {
 		b32 fps;
 	} cam;
 	b32 game_input;
-	u64 prev_input[(256+63)/64];
-	u64 cur_input[(256+63)/64];
+	u64 prev_input[(Key_COUNT+63)/64];
+	u64 cur_input[(Key_COUNT+63)/64];
 
 	u32 things_count;
 	PoolGen<Ent, MAX_ENTS, EntId> things;
@@ -583,7 +600,6 @@ struct GlobalState {
 
 	Array<DrawItem, MAX_DRAW_CALLS> draw_items;
 	Array<SortEntry64, MAX_DRAW_CALLS> draw_entries;
-	Array<u32, MAX_DRAW_CALLS> inst_idx;
 	u64 culled_draws[(MAX_DRAW_CALLS+63)/64];
 
 	///////////////////////////////////
@@ -605,6 +621,8 @@ struct GlobalState {
 	Array<V3, KB> persistent_lines;
 	Array<UI_Rect, MAX_UI_RECTS> draw_rects;
 	TextureId cur_cubemap;
+	
+	
 
 	////////////////////////////////////////////////////////////////////////
 	// Render
@@ -632,10 +650,17 @@ struct GlobalState {
 
 	///////////////////////////////////
 	// Targets
+	u32 target_width, target_height;
 	RenderTarget color_target;
 	RenderTarget resolve_target;
 	RenderTarget depth_target;
+	u32 view_target_width, view_target_height;
+	RenderTarget view_color_target;
+	RenderTarget view_resolve_target;
+	RenderTarget view_depth_target;
 	GFX_Sync swapchain_sync;
+	u32 resolve_descriptor_idx;
+	u32 view_descriptor_idx;
 	
 	///////////////////////////////////
 	// Profiler
@@ -705,7 +730,7 @@ TextureId make_texture_idle(TextureDesc desc);
 // FontId make_font(FontDesc desc);
 // FontId make_font_idle(FontDesc desc);
 
-void set_cubemap(TextureId cubemap);
+void recreate_targets();
 
 void reload_shader(String name);
 void shaders_compile(Allocator arena);
@@ -722,8 +747,8 @@ void r_draw_mesh(Mesh mesh);
 void draw_line(V3 a, V3 b, u32 col);
 void draw_grid(V3 center, u32 slices, f32 spacing, u32 col);
 void draw_cuboid(Rng3 rng, u32 col);
-void draw_rect(Rng2 rect, u32 col, f32 corner_radius = 0, f32 border_thickness = 0, f32 edge_softness = 0);
-void draw_texture(Rng2 dst, Rng2 src, TextureId tex, u32 col, f32 corner_radius = 0, f32 border_thickness = 0, f32 edge_softness = 0);
+void draw_rect(Rng2 rect, u32 texture, u32 col);
+// void draw_texture(Rng2 dst, Rng2 src, TextureId tex, u32 col, f32 corner_radius = 0, f32 border_thickness = 0, f32 edge_softness = 0);
 // void draw_text(FontId font, V2 pos, String str, u32 col, u32 font_height);
 
 void imgui_init();

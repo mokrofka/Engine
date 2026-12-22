@@ -9,14 +9,14 @@ global_var GlobalState* st;
 const GFX_PipelineState g_pip_states[] = {
 	[PipState_Def] = {
 			.depth = {
-				.compare = GFX_CompareOp_Less,
+				.compare = GFX_CompareOp_LessEqual,
 				.write_enabled = true,
 			},
 	},
 	[PipState_Line] = {
 			.primitive_type = GFX_PrimitiveType_Line,
 			.depth = {
-				.compare = GFX_CompareOp_Less,
+				.compare = GFX_CompareOp_LessEqual,
 				.write_enabled = true,
 			}
 	},
@@ -45,6 +45,20 @@ const GFX_PipelineState g_pip_states[] = {
 				.dst_factor_alpha = GFX_BlendFactor_OneMinusSrcAlpha,
 			},
 	},
+	[PipState_BlendStrip] = {
+			.depth = {
+				.compare = GFX_CompareOp_Less,
+			},
+			.primitive_type = GFX_PrimitiveType_TriangleStrip,
+			.blend_enable = true,
+			.blend_equation = {
+				.src_factor_rgb = GFX_BlendFactor_SrcAlpha,
+				.dst_factor_rgb = GFX_BlendFactor_OneMinusSrcAlpha,
+				.src_factor_alpha = GFX_BlendFactor_SrcAlpha,
+				.dst_factor_alpha = GFX_BlendFactor_OneMinusSrcAlpha,
+			}
+	},
+	[PipState_Sky] = {},
 };
 
 u64 key_opaque(u64 layer, u64 pip, u64 mesh, f32 depth) {
@@ -54,7 +68,7 @@ u64 key_transparent(u64 layer, f32 depth) {
 	return layer << 60 | 1ull << 59 | ~sort_u32_from_f32(depth);
 }
 u32 key_layer(u64 k)          { return k >> 60; }
-u32 key_is_transparent(u64 k) { return (k >> 59) & 1; }
+b32 key_is_transparent(u64 k) { return (k >> 59) & 1; }
 u32 key_pip(u64 k)            { return (k >> 48) & ((1 << 11) - 1); }
 u32 key_mesh(u64 k)           { return (k >> 32) & ((1 << 16) - 1); }
 
@@ -478,11 +492,6 @@ void make_mesh_async_at(MeshId slot, MeshDesc desc) {
 // 	return res;
 // }
 
-void set_cubemap(TextureId cubemap) {
-	var& g = *st;
-	g.cur_cubemap = cubemap;
-}
-
 void reload_shader(String name) {
 	Scratch scratch;
 	var& g = *st;
@@ -670,11 +679,13 @@ void r_init() {
 	g.stage_next_value = 1;
 	gfx_init();
 
+	g.transition_cmd = gfx_make_cmd();
 	Loop(i, FRAMES_IN_FLIGHT) {
 		g.render_cmds[i] = gfx_make_cmd();
 		g.query_pools[i] = gfx_make_query(GFX_QueryType_Timestamp, R_MAX_TIME_STAMPS);
 		g.stats_query_pools[i] = gfx_make_query(GFX_QueryType_Stats, R_MAX_TIME_STAMPS);
 		g.in_flight_fences[i] = gfx_make_fence();
+		g.upload_cmds[i] = gfx_make_cmd();
 	}
 	Loop(i, g.gfx.images_in_flight) {
 		g.render_complete_semaphores[i] = gfx_make_semaphore(0, true);
@@ -773,6 +784,7 @@ void r_init() {
 	}
 
 	ProfScope("render targers") {
+		#if 0
 		u32 width = os_win_width();
 		u32 height = os_win_height();
 		var format = g.gfx.swapchain.format;
@@ -804,6 +816,12 @@ void r_init() {
 		VkCommandBuffer cmds[] = {cmd};
 		gfx_submit({.cmds = slice(cmds)});
 		gfx_idle();
+		#endif
+		g.resolve_descriptor_idx = g.texture_count++;
+		g.view_descriptor_idx = g.texture_count++;
+		g.view_target_width = 300;
+		g.view_target_height = 300;
+		recreate_targets();
 	}
 	g.sampler = gfx_make_sampler({});
 	gfx_bind_sampler(g.sampler, Binding_Samplers, 1);
@@ -844,7 +862,7 @@ void r_init() {
 		};
 		g.uber_pip = make_pipeline({.shader = g.shd, .vs_main = "vs_uber", .fs_main = "fs_uber"});
 		g.z_pass_pip = make_pipeline({.shader = g.shd, .vs_main = "vs_uber", .only_vert = true, .only_depth = true});
-		g.ui_rect_pip = make_pipeline({.shader = g.shd, .vs_main = "vs_ui", .fs_main = "fs_ui"});
+		// g.ui_rect_pip = make_pipeline({.shader = g.shd, .vs_main = "vs_ui", .fs_main = "fs_ui"});
 	}
 	log_info("Renderer initialized");
 }
@@ -868,6 +886,58 @@ DrawMesh make_drawcall_mesh(Mesh mesh, u32 inst_count = 1) {
 		};
 	}
 	return res;
+}
+
+void recreate_targets() {
+	var& g = *st;
+	if(g.color_target.img.h) {
+		gfx_destroy_view(g.color_target.view);
+		gfx_destroy_image(g.color_target.img);
+		gfx_destroy_view(g.resolve_target.view);
+		gfx_destroy_image(g.resolve_target.img);
+		gfx_destroy_view(g.depth_target.view);
+		gfx_destroy_image(g.depth_target.img);
+		
+		// view
+		gfx_destroy_view(g.view_color_target.view);
+		gfx_destroy_image(g.view_color_target.img);
+		gfx_destroy_view(g.view_resolve_target.view);
+		gfx_destroy_image(g.view_resolve_target.img);
+		gfx_destroy_view(g.view_depth_target.view);
+		gfx_destroy_image(g.view_depth_target.img);
+	}
+	g.target_width = os_win_width();
+	g.target_height = os_win_height();
+	var format = g.gfx.swapchain.format;
+	g.color_target.img = gfx_make_image(GFX_ImageType_2D, g.target_width, g.target_height, 1, g.gfx.swapchain.format, DEFAULT_SAMPLE_COUNT);
+	g.color_target.view = gfx_make_view(GFX_ViewType_2D, g.color_target.img, format);
+	g.resolve_target.img = gfx_make_image(GFX_ImageType_2D, g.target_width, g.target_height, 1, g.gfx.swapchain.format, 1);
+	g.resolve_target.view = gfx_make_view(GFX_ViewType_2D, g.resolve_target.img, format);
+	g.depth_target.img = gfx_make_image(GFX_ImageType_2D, g.target_width, g.target_height, 1, GFX_Format_DepthStencil, DEFAULT_SAMPLE_COUNT);
+	g.depth_target.view = gfx_make_view(GFX_ViewType_2D, g.depth_target.img, GFX_Format_DepthStencil);
+
+	// view
+	g.view_color_target.img = gfx_make_image(GFX_ImageType_2D, g.view_target_width, g.view_target_height, 1, g.gfx.swapchain.format, DEFAULT_SAMPLE_COUNT);
+	g.view_color_target.view = gfx_make_view(GFX_ViewType_2D, g.view_color_target.img, format);
+	g.view_resolve_target.img = gfx_make_image(GFX_ImageType_2D, g.view_target_width, g.view_target_height, 1, g.gfx.swapchain.format, 1);
+	g.view_resolve_target.view = gfx_make_view(GFX_ViewType_2D, g.view_resolve_target.img, format);
+	g.view_depth_target.img = gfx_make_image(GFX_ImageType_2D, g.view_target_width, g.view_target_height, 1, GFX_Format_DepthStencil, DEFAULT_SAMPLE_COUNT);
+	g.view_depth_target.view = gfx_make_view(GFX_ViewType_2D, g.view_depth_target.img, GFX_Format_DepthStencil);
+	
+	gfx_bind_view(g.resolve_target.view, Binding_Textures, g.resolve_descriptor_idx);
+	
+	GFX_Barriers b = {};
+	gfx_image_barrier(b, g.color_target.img, nil, GFX_Sync_ColorAttachment);
+	gfx_image_barrier(b, g.depth_target.img, nil, GFX_Sync_DepthAttachment, 0,1,0,1, GFX_Format_DepthStencil);
+	gfx_image_barrier(b, g.view_color_target.img, nil, GFX_Sync_ColorAttachment);
+	gfx_image_barrier(b, g.view_depth_target.img, nil, GFX_Sync_DepthAttachment, 0,1,0,1, GFX_Format_DepthStencil);
+	var cmd = g.transition_cmd;
+	gfx_begin_cmd(cmd);
+	gfx_cmd_flush_barriers(cmd, b);
+	gfx_end_cmd(cmd);
+	GFX_Cmd cmds[] = {cmd};
+	gfx_submit({.cmds = slice(cmds)});
+	gfx_idle();
 }
 
 void r_end() {
@@ -932,43 +1002,7 @@ void r_end() {
 		g.old_size = os_win_size();
 		gfx_recreate_swapchain();
 		log_info("Swapchain recreated x: %i y: %i", os_win_width(), os_win_height());
-		
-		gfx_destroy_view(g.color_target.view);
-		gfx_destroy_image(g.color_target.img);
-		gfx_destroy_view(g.resolve_target.view);
-		gfx_destroy_image(g.resolve_target.img);
-		gfx_destroy_view(g.depth_target.view);
-		gfx_destroy_image(g.depth_target.img);
-		u32 width = os_win_width();
-		u32 height = os_win_height();
-		var format = g.gfx.swapchain.format;
-		g.color_target = {
-			.img = gfx_make_image(GFX_ImageType_2D, width, height, 1, g.gfx.swapchain.format, DEFAULT_SAMPLE_COUNT),
-			.width = width, .height = height,
-		};
-		g.color_target.view = gfx_make_view(GFX_ViewType_2D, g.color_target.img, format);
-		g.resolve_target = {
-			.img = gfx_make_image(GFX_ImageType_2D, width, height, 1, g.gfx.swapchain.format, 1),
-			.width = width, .height = height,
-		};
-		g.resolve_target.view = gfx_make_view(GFX_ViewType_2D, g.resolve_target.img, format);
-		g.depth_target = {
-			.img = gfx_make_image(GFX_ImageType_2D, width, height, 1, GFX_Format_DepthStencil, DEFAULT_SAMPLE_COUNT),
-			.width = width, .height = height,
-		};
-		g.depth_target.view = gfx_make_view(GFX_ViewType_2D, g.depth_target.img, GFX_Format_DepthStencil);
-		gfx_bind_view(g.resolve_target.view, Binding_Textures, 100);
-		
-		GFX_Barriers b = {};
-		gfx_image_barrier(b, g.color_target.img, nil, GFX_Sync_ColorAttachment);
-		gfx_image_barrier(b, g.depth_target.img, nil, GFX_Sync_DepthAttachment, 0,1,0,1, GFX_Format_DepthStencil);
-		var cmd = g.transition_cmd;
-		gfx_begin_cmd(cmd);
-		gfx_cmd_flush_barriers(cmd, b);
-		gfx_end_cmd(cmd);
-		GFX_Cmd cmds[] = {cmd};
-		gfx_submit({.cmds = slice(cmds)});
-		gfx_idle();
+		recreate_targets();
 	}
 
 	ProfScope("swapchain flip waiting") g.cur_image = gfx_acquire_next_image(g.image_available_semaphores[g.cur_frame]);
@@ -1096,23 +1130,84 @@ void r_end() {
 		}
 	}
 
-	// GfxProfScope(cmd, "z-pass") {
-	// 	pass = {
-	// 		.depth = {
-	// 			.view = g.depth_target.view,
-	// 			.width = g.depth_target.width,
-	// 			.height = g.depth_target.height,
-	// 			.load = GFX_LoadOp_Clear,
-	// 			.store = GFX_StoreOp_Store,
-	// 			.clear = 1,
-	// 		},
-	// 	};
-	// 	gfx_cmd_begin_pass_scope(cmd, pass) {
-	// 		bind_pipeline(g.z_pass_pip);
-	// 	}
-	// 	gfx_image_barrier(b, g.resolve_target.img, &g.resolve_target.sync, GFX_Sync_ColorAttachment);
-	// 	gfx_cmd_flush_barriers(cmd, b);
-	// }
+	var plan_draws = [&](Allocator arena, Slice<SortEntry64> entries)->Slice<R_Run> {
+		var runs = array_make<R_Run>(arena);
+		for(u32 pip_begin = 0; pip_begin < entries.count;) {
+			if(bitset_get(g.culled_draws, pip_begin)) { pip_begin++; continue; }
+			var& a = g.draw_items[entries[pip_begin].idx];
+			u32 pip_end = pip_begin + 1;
+			while(pip_end < g.draw_entries.count) {
+				var& b = g.draw_items[entries[pip_end].idx];
+				if(a.pip != b.pip) break;
+				pip_end++;
+			}
+			Rng1u pip_range = {pip_begin, pip_end};
+			u32 draw_start = draw_count;
+			for(u32 mesh_begin = pip_range.min; mesh_begin < pip_range.max;) {
+				if(bitset_get(g.culled_draws, mesh_begin)) { mesh_begin++; continue; };
+				u32 a_obj_idx = entries[mesh_begin].idx;
+				var& a = g.draw_items[a_obj_idx];
+				u32 mesh_end = mesh_begin + 1;
+				while(mesh_end < pip_range.max) {
+					var& b = g.draw_items[entries[mesh_end].idx];
+					if(a.mesh != b.mesh) break;
+					mesh_end++;
+				}
+				Rng1u mesh_range = {u32(mesh_begin), mesh_end};
+				u32 mesh_count = rng1u_dim(mesh_range);
+				u32 inst_start = inst_count;
+				if(mesh_count > 1) {
+					LoopRange(i, mesh_range) {
+						if(bitset_get(g.culled_draws, i)) continue;
+						g.cpu_insts[inst_count++] = entries[i].idx;
+					}
+				}
+				g.cpu_draws[draw_count++] = {
+					.mesh = make_drawcall_mesh(g.meshes[a.mesh], mesh_count > 1 ? inst_count - inst_start : 1),
+					.obj_idx = mesh_count > 1 ? u32(inst_start) : u32(entries[mesh_begin].idx),
+				};
+				mesh_begin = mesh_end;
+			}
+			array_push(runs, {
+				.range = {draw_start, draw_count},
+				.pip = a.pip,
+				.is_transparent = key_is_transparent(entries[pip_begin].key),
+			});
+			pip_begin = pip_end;
+		}
+		return slice(runs);
+	};
+	var replay_runs = [&](Slice<R_Run> runs, b32 skip_transparent) {
+		for(var run : runs) {
+			if(run.is_transparent && skip_transparent) continue;
+			apply_pip_state(g_pip_states[run.pip]);
+			gfx_cmd_push_constants(cmd, {run.range.min});
+			gfx_cmd_draw_indirect(cmd, run.range, u64(g.cpu_draws), sizeof(DrawCall));
+		}
+	};
+	var runs = plan_draws(scratch, slice(g.draw_entries));
+	
+	#if 1
+	GfxProfScope(cmd, "z-pass") {
+		pass = {
+			.depth = {
+				.view = g.depth_target.view,
+				.width = g.target_width,
+				.height = g.target_height,
+				.load = GFX_LoadOp_Clear,
+				.store = GFX_StoreOp_Store,
+				.clear = 1,
+			},
+		};
+		gfx_cmd_begin_pass_scope(cmd, pass) {
+			bind_pipeline(g.z_pass_pip);
+			// plan_draws(slice(g.draw_entries), true);
+			replay_runs(runs, true);
+		}
+		gfx_image_barrier(b, g.resolve_target.img, &g.resolve_target.sync, GFX_Sync_ColorAttachment);
+		gfx_cmd_flush_barriers(cmd, b);
+	}
+	#endif
 		
 	GfxProfScope(cmd, "world-pass") {
 		pass = {
@@ -1120,105 +1215,20 @@ void r_end() {
 				.view = g.color_target.view,
 				.resolve = g.resolve_target.view,
 				.store = GFX_StoreOp_Store,
-				.width = g.color_target.width,
-				.height = g.color_target.height,
+				.width = g.target_width,
+				.height = g.target_height,
 			},
 			.depth = {
-				// .view = g.depth_target.view,
-				// .load = GFX_LoadOp_Load,
-				.load = GFX_LoadOp_Clear,
-				// .store = GFX_StoreOp_Store,
 				.view = g.depth_target.view,
-				.clear = 1,
+				.load = GFX_LoadOp_Load,
+				// .load = GFX_LoadOp_Clear,
+				// .clear = 1,
 			},
 		};
 		gfx_cmd_begin_pass_scope(cmd, pass) {
 			bind_pipeline(g.uber_pip);
-			u32 cubemap_obj_idx = obj_count++;
-			u32 cubemap_draw_idx = draw_count++;
-			var& cubemap_obj = g.cpu_objs[cubemap_obj_idx];
-			var cubemap_mesh = g.meshes[Mesh_Cube];
-			cubemap_obj = {.flags = DrawFlag_Sky | DrawFlag_CubeMap, .color = WHITE}; if(cubemap_mesh.index_count > 0) cubemap_obj.flags |= DrawFlag_Indexed;
-			g.cpu_draws[cubemap_draw_idx] = {
-				.mesh = make_drawcall_mesh(cubemap_mesh),
-				.obj_idx = cubemap_obj_idx,
-			};
-			gfx_cmd_push_constants(cmd, {cubemap_draw_idx});
-			apply_pip_state({.depth = {.compare = GFX_CompareOp_LessEqual}});
-			r_draw_mesh(cubemap_mesh);
-
-			#if 0
-			for(u32 i = 0; i < g.draw_entries.count;) {
-				if(bitset_get(g.culled_draws, i)) { i++; continue; }
-				var& a = g.draw_items[g.draw_entries[i].idx];
-				u32 j = i + 1;
-				while(j < g.draw_entries.count) {
-					var& b = g.draw_items[g.draw_entries[j].idx];
-					if(a.pip != b.pip) break;
-					j++;
-				}
-				Rng1u range = {i, j};
-				u32 draw_start = draw_count;
-				LoopRange(entry_idx, range) {
-					if(bitset_get(g.culled_draws, entry_idx)) continue;
-					u32 obj_idx = g.draw_entries[entry_idx].idx;
-					Mesh mesh = g.meshes[g.draw_items[obj_idx].mesh];
-					g.cpu_draws[draw_count++] = {
-						.mesh = make_drawcall_mesh(mesh),
-						.obj_idx = obj_idx,
-					};
-				}
-				apply_pip_state(g_pip_states[a.pip]);
-				gfx_cmd_push_constants(cmd, {draw_start});
-				gfx_cmd_draw_indirect(cmd, {draw_start, draw_count}, u64(g.cpu_draws), sizeof(DrawCall));
-				i = j;
-			}
-			#endif
-			
-			#if 1
-			for(u32 pip_begin = 0; pip_begin < g.draw_entries.count;) {
-				if(bitset_get(g.culled_draws, pip_begin)) { pip_begin++; continue; }
-				var& a = g.draw_items[g.draw_entries[pip_begin].idx];
-				u32 pip_end = pip_begin + 1;
-				while(pip_end < g.draw_entries.count) {
-					var& b = g.draw_items[g.draw_entries[pip_end].idx];
-					if(a.pip != b.pip) break;
-					pip_end++;
-				}
-				Rng1u pip_range = {pip_begin, pip_end};
-				u32 draw_start = draw_count;
-				for(u32 mesh_begin = pip_range.min; mesh_begin < pip_range.max;) {
-					if(bitset_get(g.culled_draws, mesh_begin)) { mesh_begin++; continue; };
-					u32 a_obj_idx = g.draw_entries[mesh_begin].idx;
-					var& a = g.draw_items[a_obj_idx];
-					u32 mesh_end = mesh_begin + 1;
-					while(mesh_end < pip_range.max) {
-						var& b = g.draw_items[g.draw_entries[mesh_end].idx];
-						if(a.mesh != b.mesh) break;
-						mesh_end++;
-					}
-					Rng1u mesh_range = {u32(mesh_begin), mesh_end};
-					u32 mesh_count = rng1u_dim(mesh_range);
-					u32 inst_start = inst_count;
-					if(mesh_count > 1) {
-						LoopRange(i, mesh_range) {
-							g.cpu_insts[inst_count++] = g.draw_entries[i].idx;
-						}
-					}
-					g.cpu_draws[draw_count++] = {
-						.mesh = make_drawcall_mesh(g.meshes[a.mesh], mesh_count),
-						.obj_idx = mesh_count > 1 ? u32(inst_start) : u32(g.draw_entries[mesh_begin].idx),
-					};
-					mesh_begin = mesh_end;
-				}
-				apply_pip_state(g_pip_states[a.pip]);
-				gfx_cmd_push_constants(cmd, {draw_start});
-				gfx_cmd_draw_indirect(cmd, {draw_start, draw_count}, u64(g.cpu_draws), sizeof(DrawCall));
-				pip_begin = pip_end;
-			}
-			#endif
-			array_clear(g.draw_entries);
-			array_clear(g.draw_items);
+			// plan_draws(slice(g.draw_entries), false);
+			replay_runs(runs, false);
 
 			// Debug drawing
 			if(g.draw_lines.count) {
@@ -1232,11 +1242,60 @@ void r_end() {
 				gfx_cmd_draw(cmd, 0, g.draw_lines.count);
 				array_clear(g.draw_lines);
 			}
-			// if(g.draw_lines_persistent.count) {
-			//   gfx_bind_pipeline(g.uber_pip_debug_line);
-			//   gfx_draw(g.draw_base_persistent_lines, g.draw_lines_persistent.count);
-			// }
-	
+			// UI drawing
+			if(g.draw_rects.count) {
+				gfx_cmd_viewport(cmd, rng2_size({}, v2(os_win_size())));
+				apply_pip_state(g_pip_states[PipState_BlendStrip]);
+				u32 inst_start = inst_count;
+				u32 obj_start = obj_count;
+				u32 draw_start = draw_count;
+				Loop(i, g.draw_rects.count) {
+					var rect = g.draw_rects[i];
+					if(g.draw_rects.count > 1) {
+						g.cpu_insts[inst_count++] = obj_count;
+					}
+					var& obj = g.cpu_objs[obj_count++];
+					obj = {.flags =	DrawFlag_UI, .color = rect.color, .min = rect.min, .max = rect.max, .tex = rect.texture};
+					if(rect.texture) {
+						obj.flags |= DrawFlag_Texture;
+					}
+				}
+				g.cpu_draws[draw_count++] = {.obj_idx = g.draw_rects.count > 1 ? inst_start : obj_start, .mesh.instance_count = g.draw_rects.count > 1 ? inst_count - inst_start : 1};
+				gfx_cmd_push_constants(cmd, {draw_start});
+				gfx_cmd_draw(cmd, 0, 4, g.draw_rects.count);
+				array_clear(g.draw_rects);
+			}
+// 			if (g.draw_rects.count) {
+//     gfx_cmd_viewport(cmd, rng2_size({}, v2(os_win_size())));
+//     apply_pip_state(g_pip_states[PipState_BlendStrip]);
+
+//     u32 inst_start = inst_count;
+//     u32 obj_start = obj_count;
+//     u32 draw_start = draw_count;
+
+//     Loop(i, g.draw_rects.count) {
+//         var rect = g.draw_rects[i];
+
+//         g.cpu_insts[inst_count++] = obj_count;
+
+//         g.cpu_objs[obj_count++] = {
+//             .flags = DrawFlag_UI,
+//             .color = rect.color,
+//             .min = rect.min,
+//             .max = rect.max
+//         };
+//     }
+
+//     g.cpu_draws[draw_count++] = {
+//         .obj_idx = inst_start
+//     };
+
+//     gfx_cmd_push_constants(cmd, {draw_start});
+//     gfx_cmd_draw(cmd, 0, 4, g.draw_rects.count);
+
+//     array_clear(g.draw_rects);
+// }
+			#if 0
 			// UI drawing
 			if(g.draw_rects.count) {
 				Loop(i, g.draw_rects.count) {
@@ -1269,11 +1328,33 @@ void r_end() {
 				gfx_cmd_draw(0, 4, g.draw_rects.count);
 				array_clear(g.draw_rects);
 			}
+			#endif
 		}
 		gfx_image_barrier(b, g.resolve_target.img, &g.resolve_target.sync, GFX_Sync_ShaderRead);
 		gfx_image_barrier(b, {g.gfx.swapchain.images[g.cur_image]}, &g.swapchain_sync, GFX_Sync_ColorAttachment);
 		gfx_cmd_flush_barriers(cmd, b);
 	}
+	
+	pass = {
+		.color = {
+			.view = g.view_color_target.view,
+			.resolve = g.view_resolve_target.view,
+			.store = GFX_StoreOp_Store,
+			.width = g.view_target_width,
+			.height = g.view_target_height,
+		},
+		.depth = {
+			.view = g.view_depth_target.view,
+			.load = GFX_LoadOp_Clear,
+			.clear = 1,
+		},
+	};
+	// gfx_cmd_image_barrier_now(cmd, g.view_resolve_target.img, &g.view_resolve_target.sync, GFX_Sync_ColorAttachment);
+	// gfx_cmd_begin_pass_scope(cmd, pass) {
+	// 	// plan_draws(slice(g.draw_entries), false);
+	// 	replay_runs(runs, false);
+	// }
+	// gfx_cmd_image_barrier_now(cmd, g.view_resolve_target.img, &g.view_resolve_target.sync, GFX_Sync_ShaderRead);
 	
 	GfxProfScope(cmd, "swapchain") {
 		pass = {
@@ -1294,7 +1375,7 @@ void r_end() {
 			g.cpu_objs[swapchain_obj_idx] = {
 				.flags = DrawFlag_Screen | DrawFlag_Texture,
 				.color = WHITE,
-				.tex = 100,
+				.tex = g.resolve_descriptor_idx,
 			};
 			g.cpu_draws[swapchain_draw_idx] = {
 				.obj_idx = swapchain_obj_idx,
@@ -1311,6 +1392,8 @@ void r_end() {
 	}
 	ArrayZero(g.culled_draws);
 	
+	array_clear(g.draw_entries);
+	array_clear(g.draw_items);
 	g.resolve_target.sync = GFX_Sync_None;
 	g.swapchain_sync = GFX_Sync_None;
 	
@@ -1426,8 +1509,16 @@ void draw_cuboid(Rng3 rng, u32 color) {
 	draw_line(p100, p110, color);
 }
 
-void draw_rect(Rng2 rect, u32 color, f32 corner_radius, f32 border_thickness, f32 edge_softness) {
+void draw_rect(Rng2 rect, u32 texture, u32 color) {
 	var& g = *st;
+	array_push(g.draw_rects, {
+		.min = rect.min,
+		.max = rect.max,
+		.color = color,
+		.texture = texture,
+	});
+
+	#if 0
 	UI_Rect vert = {
 		.dst_p0 = rect.min,
 		.dst_p1 = rect.max,
@@ -1437,26 +1528,27 @@ void draw_rect(Rng2 rect, u32 color, f32 corner_radius, f32 border_thickness, f3
 	};
 	for(var& x : vert.colors) x = color;
 	array_push(g.draw_rects, vert);
+	#endif
 }
 
-void draw_texture(Rng2 dst, Rng2 src, TextureId tex, u32 color, f32 corner_radius, f32 border_thickness, f32 edge_softness) {
-	var& g = *st;
-	var t = g.textures[tex.idx];
-	V2 tex_size = {f32(t.width), f32(t.height)};
-	UI_Rect vert = {
-		.dst_p0 = dst.min,
-		.dst_p1 = dst.max,
-		.src_p0 = src.min,
-		.src_p1 = src.max,
-		.corner_radius = corner_radius,
-		.border_thickness = border_thickness,
-		.edge_softness = edge_softness,
-		.tex_size = tex_size,
-		.texture = g.textures[tex.idx].descriptor_idx,
-	};
-	for(var& x : vert.colors) x = WHITE;
-	array_push(g.draw_rects, vert);
-}
+// void draw_texture(Rng2 dst, Rng2 src, TextureId tex, u32 color, f32 corner_radius, f32 border_thickness, f32 edge_softness) {
+// 	var& g = *st;
+// 	var t = g.textures[tex.idx];
+// 	V2 tex_size = {f32(t.width), f32(t.height)};
+// 	UI_Rect vert = {
+// 		.dst_p0 = dst.min,
+// 		.dst_p1 = dst.max,
+// 		.src_p0 = src.min,
+// 		.src_p1 = src.max,
+// 		.corner_radius = corner_radius,
+// 		.border_thickness = border_thickness,
+// 		.edge_softness = edge_softness,
+// 		.tex_size = tex_size,
+// 		.texture = g.textures[tex.idx].descriptor_idx,
+// 	};
+// 	for(var& x : vert.colors) x = WHITE;
+// 	array_push(g.draw_rects, vert);
+// }
 
 // void draw_text(FontId font, V2 pos, String str, u32 color, u32 font_height) {
 // 	var& g = *st;
@@ -4170,7 +4262,7 @@ void init_game() {
 	///////////////////////////////////
 	// Assets
 	{
-		set_cubemap(make_texture_async({.name = "night_cubemap", .is_cube = true}));
+		g.cur_cubemap = make_texture_async({.name = "night_cubemap", .is_cube = true});
 		
 		{
 			// Bytes data = os_file_path_read_all(scratch, "/home/Mok/Blender/tmp/cube.bin");
@@ -4271,8 +4363,8 @@ void update_game() {
 	Scratch scratch;
 	var& g = *st;
 	if(g.game_input) {
-		mem_copy(&g.cur_input, os_get_keys(), 32);
-		mem_copy(&g.prev_input, &g.cur_input, 32);
+		ArrayCopy(&g.cur_input, os_get_keys());
+		ArrayCopy(&g.prev_input, &g.cur_input);
 	}
 	dev_update();
 
@@ -4441,28 +4533,18 @@ void update_game() {
 	draw_mesh({.mesh = Mesh_Barrack, .pos = {40,0,-40}, .tex = Texture_Barrack, .color = u32_from_rgba({180,12,41, 128}), .pip = PipState_Blend, .flags = DrawFlag_Texture});
 	draw_grid(v3(0), 40, 2, u32_from_rgba(v4(0.7)));
 
-	// draw_mesh(g.meshes_ids[Mesh_T], g.materials_ids[Material_Container], V3(-2,0,2), DrawCallFlag_Skeleton);
 	draw_mesh({.mesh = Mesh_T, .tex = Texture_Container, .flags = DrawFlag_Skinned | DrawFlag_Texture});
-	// draw_mesh(g.meshes_ids[Mesh_T], g.materials_ids[Material_Container], g_pos);
-
-	// draw_mesh(g.meshes_ids[Mesh_Cube], g.materials_ids[Material_Container], V3(2,0,3));
-	// draw_mesh(g.meshes_ids[Mesh_CubeTest], g.materials_ids[Material_Orange], V3(2,0,5));
-	
 	// Loop(i, g.model.meshes.count) {
 	// 	// draw_mesh(g.model.meshes[i], g.materials_ids[Material_Orange], V3());
 	// 	draw_mesh(g.model.meshes[i], g.model.materials[i], V3());
 	// }
 	// draw_mesh(g.mesh, g.materials_ids[Material_Orange], V3());
 
-	// draw_mesh(g.meshes_ids[Mesh_Cube],a, DrawObj)
-	// pool_get(g.lights, g.light).pos = g.cam.pos;
-	// draw_mesh_trs(Mesh_Cube, g.shader, GREEN, pool_get(g.lights, g.light).pos, QUAT_IDENTITY, V3(0.2));
 	draw_mesh({.mesh = Mesh_Cube, .color = GREEN, .pos = pool_get(g.lights, g.light).pos});
 	LoopOff(i, 1, MAX_LIGHTS) {
 		var& light = g.lights.pool.data[i];
 		if(!light.active) continue;
 		// light.rad = 1000;
-
 		// draw_mesh({.mesh = Mesh_Cube, .type = Shader_Color, .color = light.color, .pos = light.pos});
 	}
 
@@ -4482,11 +4564,13 @@ void update_game() {
 		Loop(y, size) {
 			Loop(z, size) {
 				V3 pos = V3{f32(x),f32(y),f32(z)} * 3;
-				// draw_mesh({.mesh = Mesh_Cube, .tex = Texture_Orange, .pos = pos, .color = u32_from_rgba({0.8,0.4,0.2,0.1}), .pip = PipState_Blend, .transparent = false});
 				draw_mesh({.mesh = Mesh_Cube, .tex = Texture_Container, .pos = pos, .color = u32_from_rgba({0.8,0.4,0.2,0.1}), .pip = PipState_Blend, .transparent = true, .flags = DrawFlag_Texture});
 			}
 		}
 	}
+	
+	draw_rect(rng2_size(v2(100), v2(100)), 0, WHITE);
+	draw_rect(rng2_size(v2(200), v2(100)), g.textures[Texture_Orange].descriptor_idx, WHITE);
 
 	// draw_mesh(This_Mesh, This_Shader, pip_state, Material{}, pos, scale, rot)
 	// draw_mesh({.mesh = {Mesh_Tmp}, .tex = {Texture_Tmp}, .color = RED, .pos = {8,0,0}});
@@ -4494,6 +4578,8 @@ void update_game() {
 	// draw_mesh2({.mesh = Mesh_Cube, .pos = {2,0,0}});
 	// draw_mesh2({.mesh = Mesh_Barrack, .pos = {2,0,0}});
 	// draw_mesh2({.mesh = Mesh_Tmp, .pos = {2,0,0}, .pip = PipState_Line});
+	// draw_mesh({.mesh = Mesh_Cube, .flags = DrawFlag_Sky | DrawFlag_CubeMap});
+	draw_mesh({.mesh = Mesh_Cube, .tex = g.cur_cubemap.idx, .flags = DrawFlag_Sky | DrawFlag_CubeMap, .pip = PipState_Sky, .layer = Layer_Sky});
 }
 
 

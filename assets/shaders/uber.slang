@@ -1,9 +1,10 @@
 #include "com.slang"
 // printf("hello %v4f", in.pos);
-// VS_Entry VSOutput vs_main(Vertex in, u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u32 inst_id: SV_InstanceID) {
 
-V2 make_screen_uv(u32 vert_id) { return V2(vert_id & 2, (vert_id << 1) & 2); }
+V2 make_screen_uv(u32 vert_id) { return V2(vert_id & 2, (vert_id << 1) & 2); } // (0,0) (0,2) (2,0)
 V4 make_screen_pos(V2 uv) { return V4(uv * 2.0 - 1.0, 0, 1); }
+
+V2 make_quad(u32 vert_id) { return V2(vert_id & 1, vert_id >> 1); } // srip (0,0) (1,0) (0,1) (1,1)
 
 VS_Entry VSOutput vs_uber(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u32 inst_id: SV_InstanceID) {
 	DrawCall draw = draws[push.idx + draw_id];
@@ -15,13 +16,13 @@ VS_Entry VSOutput vs_uber(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u
 		obj_idx = draw.obj_idx;
 	}
 	obj = objs[obj_idx];
-
 	Vertex in;
 	if((obj.flags & DrawFlag_Indexed) != 0) {
 		in = vertices[draw.mesh.vert_off + indices[draw.mesh.base + vert_id]];
 	} else {
 		if((obj.flags & DrawFlag_CpuVert) != 0) {
 			in = cpu_vertices[vert_id];
+		} else if((obj.flags & DrawFlag_UI) != 0) {
 		} else {
 			in = vertices[draw.mesh.base + vert_id];
 		}
@@ -62,6 +63,11 @@ VS_Entry VSOutput vs_uber(u32 vert_id: SV_VertexID, u32 draw_id: SV_DrawIndex, u
 		// V2 ndc = V2(world.x / st.res.x * 2.0 - 1.0, 1.0 - world.y / st.res.y * 2.0);
 		// clip = V4(ndc, world.z, 1.0);
 		// out_norm = V3(0, 0, 1);
+	}
+	else if((f & DrawFlag_UI) != 0) {
+		uv = make_quad(vert_id);
+		V2 pos = lerp(obj.min, obj.max, uv);
+		clip = V4(2 * pos / st.res - 1, 0, 1);
 	} else if((f & DrawFlag_BillBoard) != 0) {
 		V3 center = obj.model[3].xyz;
 		V2 scale = V2(length(obj.model[0].xyz), length(obj.model[1].xyz));
@@ -108,6 +114,20 @@ FS_Entry V4 fs_uber(VSOutput in) {
 	return o;
 }
 
+V3 shade(V3 p, V3 n) {
+	V3 l = st.ambient;
+	l += st.sun_color * max(dot(n, -st.sun_dir), 0.0);
+	Loop(i, st.light_count) {
+		Light L = lights[i];
+		V3  d    = L.pos - p;
+		f32 dist = length(d);
+		f32 att  = saturate(1.0 - dist / L.rad);
+		l += L.color * max(dot(n, d / dist), 0.0) * att * att;
+	}
+	return l;
+}
+
+#if 0 
 struct LightResult {
 	V3 diffuse;
 	V3 specular;
@@ -193,19 +213,6 @@ V3 do_light(f32 specular_power, V3 p, V3 n) {
 	return total_res.diffuse + total_res.specular + st.ambient;
 }
 
-V3 shade(V3 p, V3 n) {
-	V3 l = st.ambient;
-	l += st.sun_color * max(dot(n, -st.sun_dir), 0.0);
-	Loop(i, st.light_count) {
-		Light L = lights[i];
-		V3  d    = L.pos - p;
-		f32 dist = length(d);
-		f32 att  = saturate(1.0 - dist / L.rad);
-		l += L.color * max(dot(n, d / dist), 0.0) * att * att;
-	}
-	return l;
-}
- 
 VS_Entry UI_VSOutput vs_ui(u32 vert_id : SV_VertexID, u32 inst_id : SV_InstanceID) {
 	UI_Rect in = ui_rects[inst_id];
 	V2 vertices[] = {
@@ -277,7 +284,7 @@ FS_Entry V4 fs_ui(UI_VSOutput in) {
 	V4 color = in.color * sample * sdf_factor * border_factor;
 	return color;
 }
-
+#endif
 
 
 

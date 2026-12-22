@@ -149,8 +149,7 @@ enum GFX_LoadOp {
 };
 
 enum GFX_StoreOp {
-	GFX_StoreOp_None,
-	GFX_StoreOp_DontCare = GFX_StoreOp_None,
+	GFX_StoreOp_DontCare,
 	GFX_StoreOp_Store,
 };
 
