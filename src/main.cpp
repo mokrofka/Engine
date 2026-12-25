@@ -3,28 +3,28 @@
 #endif
 #include "base/base.cpp"
 
+extern "C" void update(void* ctx, String path);
 
-extern "C" void update(HotReloadData* data);
-
-i32 main(i32 count, char* args[]) {
+i32 main(i32 count, char** args, char** env) {
 	tctx_init();
-	os_init(Slice(args, count));
+	os_init(Slice{args, u64(count)}, env);
 	Scratch scratch;
-	HotReloadData state = {};
-	void (*com)(HotReloadData* data) = {};
-	OS_Handle lib = {};
+	void (*com)(void*, String);
+	String path = {};
+	Lib lib = {};
 #if BUILD_HOTRELOAD
-	state.lib_path = str_cat(scratch, os_cur_directory(), "/libgame.so");
-	lib = os_lib_open(state.lib_path);
+	path = str_cat(scratch, os_cur_directory(), "/libgame.so");
+	lib = os_lib_open(path);
 	Assign(com, os_lib_get_proc(lib, "update"));
 #else
 	com = update;
 #endif
+	void* ctx = nil;
 	For {
-		com(&state);
+		com(ctx, path);
 		os_lib_close(lib);
 		os_sleep_ms(10);
-		lib = os_lib_open(state.lib_path);
+		lib = os_lib_open(path);
 		Assign(com, os_lib_get_proc(lib, "update"));
 	}
 }

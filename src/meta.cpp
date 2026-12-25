@@ -115,7 +115,7 @@ Slice<Token> tokens_from_str(Allocator arena, String string) {
 			}break;
 		}
 
-		///////////////////////////////////
+		//////////////////////////////
 		// push token
 		u32 tok_len = advance;
 		if(token_type == TokenType_String) {
@@ -169,7 +169,7 @@ b32 tok_match(Parser& p, TokenType type) {
 }
 b32 tok_match_name(Parser& p, String name) {
 	Token t = tok_peek(p);
-	if(t.type == TokenType_Identifier && str_match(t.str, name)) {
+	if(t.type == TokenType_Identifier && str_eq(t.str, name)) {
 		tok_advance(p);
 		return true;
 	}
@@ -184,7 +184,7 @@ Token tok_expect(Parser& p, TokenType type) {
 }
 Token tok_expect_name(Parser& p, String name) {
 	Token t = tok_peek(p);
-	if(t.type != TokenType_Identifier || !str_match(t.str, name)) {
+	if(t.type != TokenType_Identifier || !str_eq(t.str, name)) {
 		log_error("expected '%s', got '%s'", name, t.str);
 	}
 	return tok_advance(p);

@@ -17,7 +17,6 @@ global_var u64 cpu_frequency;
 global_var ThreadPool thread_st;
 global_var ProfState prof_st;
 global_var thread_local TCTX tctx;
-global_var thread_local u64 _seed = HASH_DEFAULT_SEED;
 global_var u32 _next_thread_id;
 
 const u64 u64_pow10[] = {
@@ -48,37 +47,34 @@ b32 is_finite(f64 x) { return (bit_cast(u64, (x)) & F64_EXPONENT) != F64_EXPONEN
 f32 copy_sign(f32 x, f32 s) { return bit_cast(f32, (bit_cast(u32, (x)) & ~F32_SIGN) | (bit_cast(u32, (s)) & F32_SIGN)); }
 f64 copy_sign(f64 x, f64 s) { return bit_cast(f64, (bit_cast(u64, (x)) & ~F64_SIGN) | (bit_cast(u64, (s)) & F64_SIGN)); }
 
-f32 KB_from_bytes(u64 x) { return f32(x) / 1024; };
-f32 MB_from_bytes(u64 x) { return KB_from_bytes(x) / 1024; };
-f32 GB_from_bytes(u64 x) { return MB_from_bytes(x) / 1024; };
+void mem_set(void* dst, i32 byte, u64 size)   { __builtin_memset(dst, byte, size); }
+void mem_zero(void* dst, u64 size)            { mem_set(dst, 0, size); }
+void mem_copy(void* dst, void* src, u64 size) { __builtin_memcpy(dst, src, size); }
+void mem_copy(void* dst, Slice<u8> src)							{ mem_copy(dst, src.data, src.count); }
+void mem_move(void* dst, void* src, u64 size) { __builtin_memmove(dst, src, size); }
+b32  mem_eq(void* a, void* b, u64 size)       { return (__builtin_memcmp(a, b, size) == 0); }
 
-void mem_set(void *d, i32 byte, u64 size)  { __builtin_memset(d, byte, size); }
-void mem_zero(void *d, u64 size)           { mem_set(d, 0, size); }
-void mem_copy(void* d, void* s, u64 size)  { __builtin_memcpy(d, s, size); }
-void mem_copy(void* d, Slice<u8> s)								{ mem_copy(d, s.data, s.count); }
-b32  mem_match(void* a, void* b, u64 size) { return (__builtin_memcmp(a, b, size) == 0); }
+u64 align_up(u64 x, u64 align)       { return (x + align - 1) & ~(align - 1); }
+u64 align_down(u64 x, u64 align)     { return x & ~(align - 1); }
+u64 align_pad_up(u64 x, u64 align)   { return -x & (align - 1); }
+u64 align_pad_down(u64 x, u64 align) { return x & (align - 1); }
+b32 is_aligned(u64 x, u64 align)     { return ((align - 1) & x) == 0; }
+b32 is_pow2(u64 x)                   { return ((x - 1) & x) == 0; }
 
-u64 align_up(u64 x, u64 a)             { return (x + a - 1) & ~(a - 1); }
-u64 align_down(u64 x, u64 a)           { return x & ~(a - 1); }
-u64 align_pad_up(u64 x, u64 a)         { return -x & (a - 1); }
-u64 align_pad_down(u64 x, u64 a)       { return x & (a - 1); }
-b32 is_aligned(u64 x, u64 a)           { return ((a - 1) & x) == 0; }
-b32 is_pow2(u64 x)                     { return ((x - 1) & x) == 0; }
+u64 clz64(u64 x)                   { return __builtin_clzll(x); }
+u32 clz32(u32 x)																	  { return __builtin_clz(x); }
+u64 ctz64(u64 x)                   { return __builtin_ctzll(x); }
+u32 ctz32(u32 x)																	  { return __builtin_ctz(x); }
+u32 count_ones(u64 x)              { return __builtin_popcountll(x); }
+u32 fls32(u32 x)  																	{ return 31 - clz32(x); }
+u64 fls64(u64 x)  																	{ return 63 - clz64(x); }
+u64 remove_lowest_bit(u64 x)       { return x & (x - 1);}
+u32 remove_highest_bit32(u32 x)    { return x ^ (1 << fls32(x)); }
+u64 remove_highest_bit64(u64 x)    { return x ^ (1 << fls64(x)); }
 
-u64 clz64(u64 v)                   { return __builtin_clzll(v); }
-u32 clz32(u32 v)																	  { return __builtin_clz(v); }
-u64 ctz64(u64 v)                   { return __builtin_ctzll(v); }
-u32 ctz32(u32 v)																	  { return __builtin_ctz(v); }
-u32 count_ones(u64 v)              { return __builtin_popcountll(v); }
-u32 fls32(u32 v)  																	{ return 31 - clz32(v); }
-u64 fls64(u64 v)  																	{ return 63 - clz64(v); }
-u64 remove_lowest_bit(u64 v)       { return v & (v - 1);}
-u32 remove_highest_bit32(u32 v)    { return v ^ (1 << fls32(v)); }
-u64 remove_highest_bit64(u64 v)    { return v ^ (1 << fls64(v)); }
-
-u64 div_ceil(u64 x, u64 b)   { return (x + b - 1) / b; }
-u64 round_up(u64 x, u64 a)   { return div_ceil(x, a) * a; }
-u64 round_down(u64 x, u64 a) { return x / a * a; }
+u64 div_ceil(u64 x, u64 d)      { return (x + d - 1) / d; }
+u64 round_up(u64 x, u64 step)   { return div_ceil(x, step) * step; }
+u64 round_down(u64 x, u64 step) { return x / step * step; }
 u32 next_pow2(u32 x) {
 	x--;
 	x |= x >> 1;
@@ -124,12 +120,12 @@ u64 ring_free(RingBuffer& r) { return r.size - (r.write - r.read); }
 b32 ring_empty(RingBuffer& r) { return r.write == r.read; }
 void ring_reset(RingBuffer& r) { r.write = 0; r.read = 0; }
 
-void ring__plan_nowrap(RingBuffer& r, u64 pos, u64 bytes, u64 align, u64* out_offset, u64* out_advance) {
+void _ring_plan_nowrap(RingBuffer& r, u64 pos, u64 size, u64 align, u64* out_offset, u64* out_advance) {
 	u64 off = pos % r.size;
 	u64 aligned = align_up(off, align);
 	u64 pad;
 	u64 chunk_off;
-	if(aligned + bytes <= r.size) {
+	if(aligned + size <= r.size) {
 		pad = aligned - off;
 		chunk_off = aligned;
 	} else {
@@ -137,34 +133,34 @@ void ring__plan_nowrap(RingBuffer& r, u64 pos, u64 bytes, u64 align, u64* out_of
 		chunk_off = 0;
 	}
 	*out_offset = chunk_off;
-	*out_advance = pad + bytes;
+	*out_advance = pad + size;
 }
-void ring__copy_in(RingBuffer& r, u64 offset, void* src, u64 bytes) {
-	u64 first = Min(r.size - offset, bytes);
-	u64 second = bytes - first;
+void _ring_copy_in(RingBuffer& r, u64 offset, void* src, u64 size) {
+	u64 first = Min(r.size - offset, size);
+	u64 second = size - first;
 	mem_copy(r.base + offset, src, first);
 	if(second) mem_copy(r.base, (u8*)src + first, second);
 }
-void ring__copy_out(RingBuffer& r, u64 offset, void* dst, u64 bytes) {
-	u64 first = Min(r.size - offset, bytes);
-	u64 second = bytes - first;
+void _ring_copy_out(RingBuffer& r, u64 offset, void* dst, u64 size) {
+	u64 first = Min(r.size - offset, size);
+	u64 second = size - first;
 	mem_copy(dst, r.base + offset, first);
 	if(second) mem_copy((u8*)dst + first, r.base, second);
 }
 
-b32 ring_try_alloc(RingBuffer& r, u64 bytes, u64* out_offset, u64 align) {
+b32 ring_try_alloc(RingBuffer& r, u64 size, u64* out_offset, u64 align) {
 	Assert(align != 0 && is_pow2(align));
-	if(bytes > r.size) return false;
+	if(size > r.size) return false;
 	u64 off, advance;
-	ring__plan_nowrap(r, r.write, bytes, align, &off, &advance);
+	_ring_plan_nowrap(r, r.write, size, align, &off, &advance);
 	if(advance > ring_free(r)) return false;
 	r.write += advance;
 	if(out_offset) *out_offset = off;
 	return true;
 }
-u64 ring_alloc(RingBuffer& r, u64 bytes, u64 align) {
+u64 ring_alloc(RingBuffer& r, u64 size, u64 align) {
 	u64 off = 0;
-	AssertOk(ring_try_alloc(r, bytes, &off, align));
+	AssertOk(ring_try_alloc(r, size, &off, align));
 	return off;
 }
 
@@ -172,63 +168,63 @@ void ring_release_to(RingBuffer& r, u64 pos) {
 	Assert(pos >= r.read && pos <= r.write);
 	r.read = pos;
 }
-void ring_release(RingBuffer& r, u64 bytes) {
-	Assert(bytes <= ring_used(r));
-	r.read += bytes;
+void ring_release(RingBuffer& r, u64 size) {
+	Assert(size <= ring_used(r));
+	r.read += size;
 }
 
-b32 ring_try_write(RingBuffer& r, void* src, u64 bytes, u64* out_offset) {
-	if(bytes > ring_free(r)) return false;
+b32 ring_try_write(RingBuffer& r, void* src, u64 size, u64* out_offset) {
+	if(size > ring_free(r)) return false;
 	u64 off = r.write % r.size;
-	ring__copy_in(r, off, src, bytes);
-	r.write += bytes;
+	_ring_copy_in(r, off, src, size);
+	r.write += size;
 	if(out_offset) *out_offset = off;
 	return true;
 }
-b32 ring_try_write_nowrap(RingBuffer& r, void* src, u64 bytes, u64* out_offset) {
+b32 ring_try_write_nowrap(RingBuffer& r, void* src, u64 size, u64* out_offset) {
 	u64 off;
-	if(!ring_try_alloc(r, bytes, &off, 1)) return false;
-	mem_copy(r.base + off, src, bytes);
+	if(!ring_try_alloc(r, size, &off, 1)) return false;
+	mem_copy(r.base + off, src, size);
 	if(out_offset) *out_offset = off;
 	return true;
 }
 
-u64 ring_write(RingBuffer& r, void* src, u64 bytes) {
-	u64 off = 0; AssertOk(ring_try_write(r, src, bytes, &off)); return off;
+u64 ring_write(RingBuffer& r, void* src, u64 size) {
+	u64 off = 0; AssertOk(ring_try_write(r, src, size, &off)); return off;
 }
-u64 ring_write_nowrap(RingBuffer& r, void* src, u64 bytes) {
-	u64 off = 0; AssertOk(ring_try_write_nowrap(r, src, bytes, &off)); return off;
+u64 ring_write_nowrap(RingBuffer& r, void* src, u64 size) {
+	u64 off = 0; AssertOk(ring_try_write_nowrap(r, src, size, &off)); return off;
 }
 
-b32 ring_try_peek(RingBuffer& r, void* dst, u64 bytes) {
-	if(bytes > ring_used(r)) return false;
-	ring__copy_out(r, r.read % r.size, dst, bytes);
+b32 ring_try_peek(RingBuffer& r, void* dst, u64 size) {
+	if(size > ring_used(r)) return false;
+	_ring_copy_out(r, r.read % r.size, dst, size);
 	return true;
 }
-b32 ring_try_read(RingBuffer& r, void* dst, u64 bytes, u64* out_offset) {
-	if(bytes > ring_used(r)) return false;
+b32 ring_try_read(RingBuffer& r, void* dst, u64 size, u64* out_offset) {
+	if(size > ring_used(r)) return false;
 	u64 off = r.read % r.size;
-	ring__copy_out(r, off, dst, bytes);
-	r.read += bytes;
+	_ring_copy_out(r, off, dst, size);
+	r.read += size;
 	if(out_offset) *out_offset = off;
 	return true;
 }
-b32 ring_try_read_nowrap(RingBuffer& r, void* dst, u64 bytes, u64* out_offset) {
-	if(bytes > r.size) return false;
+b32 ring_try_read_nowrap(RingBuffer& r, void* dst, u64 size, u64* out_offset) {
+	if(size > r.size) return false;
 	u64 off, advance;
-	ring__plan_nowrap(r, r.read, bytes, 1, &off, &advance);
+	_ring_plan_nowrap(r, r.read, size, 1, &off, &advance);
 	if(advance > ring_used(r)) return false;
-	mem_copy(dst, r.base + off, bytes);
+	mem_copy(dst, r.base + off, size);
 	r.read += advance;
 	if(out_offset) *out_offset = off;
 	return true;
 }
 
-u64 ring_read(RingBuffer& r, void* dst, u64 bytes) {
-	u64 off = 0; AssertOk(ring_try_read(r, dst, bytes, &off)); return off;
+u64 ring_read(RingBuffer& r, void* dst, u64 size) {
+	u64 off = 0; AssertOk(ring_try_read(r, dst, size, &off)); return off;
 }
-u64 ring_read_nowrap(RingBuffer& r, void* dst, u64 bytes) {
-	u64 off = 0; AssertOk(ring_try_read_nowrap(r, dst, bytes, &off)); return off;
+u64 ring_read_nowrap(RingBuffer& r, void* dst, u64 size) {
+	u64 off = 0; AssertOk(ring_try_read_nowrap(r, dst, size, &off)); return off;
 }
 
 void _co_push(Co* co, u32 d, u32 size) {
@@ -243,7 +239,7 @@ void _co_pop(Co* co, u32 d) {
 	co->line[d] = 0;
 }
 
-///////////////////////////////////
+//////////////////////////////
 // xmmintrin.h
 // #define __DEFAULT_FN_ATTRS __attribute__((__always_inline__, __nodebug__, __min_vector_width__(128)))
 // #define __DEFAULT_FN_ATTRS_CONSTEXPR
@@ -336,7 +332,7 @@ void _co_pop(Co* co, u32 d) {
 //   return __builtin_shufflevector((__v4sf)__a, (__v4sf)__b, 6, 7, 2, 3);
 // }
 
-// ///////////////////////////////////
+// //////////////////////////////
 // // smmintrin.h
 // static __inline__ __m128 __DEFAULT_FN_ATTRS_CONSTEXPR _mm_blendv_ps(__m128 __V1, __m128 __V2, __m128 __M) {
 // 	return (__m128)__builtin_ia32_blendvps((__v4sf)__V1, (__v4sf)__V2, (__v4sf)__M);
@@ -361,7 +357,7 @@ void _co_pop(Co* co, u32 d) {
 // #define _mm_round_ps(X, M) ((__m128)__builtin_ia32_roundps((__v4sf)(__m128)(X), (M)))
 // #define _mm_floor_ps(X) _mm_round_ps((X), _MM_FROUND_FLOOR)
 
-// ///////////////////////////////////
+// //////////////////////////////
 // // emmintrin.h
 // static __inline__ __m128i __DEFAULT_FN_ATTRS_CONSTEXPR _mm_castps_si128(__m128 __a) {
 // 	return (__m128i)__a;
@@ -482,11 +478,11 @@ f32 Acos(f32 x)                        { return __builtin_acosf(x); }
 f32 Atan2(f32 y, f32 x)                { return __builtin_atan2f(y,x); }
 f32 Sqrt(f32 x)                        { return __builtin_sqrtf(x); }
 f32 Cbrt(f32 x)																								{ return __builtin_cbrtf(x); }
-f32 Pow(f32 a, f32 b)                  { return __builtin_powf(a, b); }
+f32 Pow(f32 x, f32 p)                  { return __builtin_powf(x, p); }
 f32 Floor(f32 x)                       { return __builtin_floorf(x); }
 f32 Ceil(f32 x)                        { return __builtin_ceilf(x); }
 f32 Round(f32 x)                       { return __builtin_roundf(x); }
-f32 Mod(f32 a, f32 b)                  { return __builtin_fmodf(a, b); }
+f32 Mod(f32 a, f32 m)                  { return __builtin_fmodf(a, m); }
 f32 Trunc(f32 x)																							{ return __builtin_truncf(x); }
 f32 Exp(f32 x)                         { return __builtin_expf(x); }
 f32 Loge(f32 x)                        { return __builtin_logf(x); }
@@ -606,7 +602,7 @@ u64 rotate_left64(u64 x, i32 k) {
 	return x << s | x >> (64-s);
 }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Hash
 u64 mix64(u64 x) {
 	x ^= x >> 30;
@@ -653,9 +649,9 @@ u64 wyhash4(u64 a, u64 b, u64 c, u64 d) {
 u64 wyr8(u8* p) { u64 v; mem_copy(&v, p, 8); return v; }
 u64 wyr4(u8* p) { u32 v; mem_copy(&v, p, 4); return v; }
 u64 wyr3(u8* p, u64 k) { return (u64(p[0]) << 16) | (u64(p[k >> 1]) << 8) | p[k - 1]; }
-u64 hash_bytes(Bytes data, u64 seed) {
-	u8* p = (u8*)data.data;
-	u64 size = data.count;
+u64 hash_bytes(Bytes bytes, u64 seed) {
+	u8* p = bytes.data;
+	u64 size = bytes.count;
 	seed ^= wymix(seed ^ WYP0, WYP1);
 	u64 a, b;
 	if(size <= 16) {
@@ -699,9 +695,9 @@ u64 hash(u64 x) 																					{ return mix64(x+1); }
 u64 hash(u64 a, u64 b)															{ return wyhash2(a,b); }
 u64 hash(u64 a, u64 b, u64 c)								{ return wyhash3(a,b,c); }
 u64 hash(u64 a, u64 b, u64 c, u64 d) { return wyhash4(a,b,c,d); }
-u64 hash(String x, u64 seed) 								{ return hash_bytes({x.str, x.size}, seed); }
+u64 hash(String s, u64 seed) 								{ return hash_bytes(bytes_from(s), seed); }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Random
 u64 wyrand(u64* seed) {
 	*seed += WYP0;
@@ -709,82 +705,85 @@ u64 wyrand(u64* seed) {
 }
 u64 wy2u0k(u64 r, u64 k) { return (u128(r) * k) >> 64; }
 
-u64 rand_u64()																														{ return wyrand(&_seed); }
-u64 rand_u64_max(u64 max) 																		{ return wy2u0k(rand_u64(), max); }
-u32 rand_u32()                              { return rand_u64(); }
-u32 rand_u32_max(u32 max)                   { return rand_u64_max(max); }
-u32 rand_u32_range(u32 min, u32 max)        { return rand_u32_max(max - min) + min; }
-i32 rand_i32()                              { return rand_u32(); }
-i32 rand_i32_max(i32 max)																			{ return rand_u32_max(max); }
-i32 rand_i32_range(i32 min, i32 max)        { return rand_u32_range(min, max); }
-f32 rand_f32() 																										   { return (rand_u64() >> 40) * 0x1.0p-24f; }
-f32 rand_f32_11()                           { return rand_f32() * 2.0f - 1.0f; }
-f32 rand_f32_max(f32 max)																			{ return rand_f32() * max; }
-f32 rand_f32_range(f32 min, f32 max)        { return rand_f32() * (max - min) + min ; }
-f32 rand_f32_around(f32 base, f32 radius)   { return rand_f32_range(base-radius, base+radius); }
-f32 rand_f32_signed(f32 magnitude)          { return rand_f32_range(-magnitude, magnitude); }
-b32 rand_b32()                              { return rand_u64() & 1; }
-void rand_seed(u64 seed)                				{ _seed = seed; }
-V2 rand_on_circle() {
-	f32 a = rand_f32() * TAU;
+u64 rand_u64(u64* s)																					         { return wyrand(s); }
+u64 rand_u64_max(u64* s, u64 max) 																{ return wy2u0k(rand_u64(s), max); }
+u32 rand_u32(u64* s)                              { return rand_u64(s); }
+u32 rand_u32_max(u64* s, u32 max)                 { return rand_u64_max(s, max); }
+u32 rand_u32_range(u64* s, u32 min, u32 max)      { return rand_u32_max(s, max - min) + min; }
+i32 rand_i32(u64* s)                              { return rand_u32(s); }
+i32 rand_i32_max(u64* s, i32 max)																	{ return rand_u32_max(s, max); }
+i32 rand_i32_range(u64* s, i32 min, i32 max)      { return rand_u32_range(s, min, max); }
+f32 rand_f32(u64* s) 																										   { return (rand_u64(s) >> 40) * 0x1.0p-24f; }
+f32 rand_f32_11(u64* s)                           { return rand_f32(s) * 2.0f - 1.0f; }
+f32 rand_f32_max(u64* s, f32 max)																	{ return rand_f32(s) * max; }
+f32 rand_f32_range(u64* s, f32 min, f32 max)      { return rand_f32(s) * (max - min) + min ; }
+f32 rand_f32_around(u64* s, f32 base, f32 radius) { return rand_f32_range(s, base-radius, base+radius); }
+f32 rand_f32_signed(u64* s, f32 magnitude)        { return rand_f32_range(s, -magnitude, magnitude); }
+b32 rand_b32(u64* s)                              { return rand_u64(s) & 1; }
+b32 rand_f32_chance(u64* s, f32 chance)           { return rand_f32(s) < chance; }
+V2 rand_on_circle(u64* state) {
+	f32 a = rand_f32(state) * TAU;
 	f32 s,c; Sincos(a, &s, &c);
 	return {c,s};
 }
-V2 rand_in_circle() {
-	f32 a = rand_f32() * TAU;
-	f32 r = Sqrt(rand_f32());
+V2 rand_in_circle(u64* state) {
+	f32 a = rand_f32(state) * TAU;
+	f32 r = Sqrt(rand_f32(state));
 	f32 s,c; Sincos(a, &s, &c);
 	return {r * c, r * s};
 }
-V3 rand_on_sphere() {
-	f32 z = rand_f32_11();
-	f32 phi = rand_f32() * TAU;
+V3 rand_on_sphere(u64* state) {
+	f32 z = rand_f32_11(state);
+	f32 phi = rand_f32(state) * TAU;
 	f32 r = Sqrt(1.0f - z*z);
 	f32 s,c; Sincos(phi, &s,&c);
 	return {r * c, r * s, z};
 }
-V3 rand_in_sphere() {
-	V3 d = rand_on_sphere();
-	f32 s = Cbrt(rand_f32());
+V3 rand_in_sphere(u64* state) {
+	V3 d = rand_on_sphere(state);
+	f32 s = Cbrt(rand_f32(state));
 	return {d.x * s, d.y * s, d.z * s};
 }
 
-V2 v2_rand_range(V2 a, V2 b) { return {rand_f32_range(a.x, b.x), rand_f32_range(a.y, b.y)}; }
-V2 v2_rand()         		      { return {rand_f32(), rand_f32()}; }
-V2 v2_rand_11() 							      { return {rand_f32_11(), rand_f32_11()}; }
-V3 v3_rand_range(V3 a, V3 b) { return {rand_f32_range(a.x, b.x), rand_f32_range(a.y, b.y), rand_f32_range(a.z, b.z)}; }
-V3 v3_rand()											      { return {rand_f32(), rand_f32(), rand_f32()}; }
-V3 v3_rand_11()								      { return {rand_f32_11(), rand_f32_11(), rand_f32_11()}; }
+V2 v2_rand_range(u64* s, V2 a, V2 b) { return {rand_f32_range(s, a.x, b.x), rand_f32_range(s, a.y, b.y)}; }
+V3 v3_rand_range(u64* s, V3 a, V3 b) { return {rand_f32_range(s, a.x, b.x), rand_f32_range(s, a.y, b.y), rand_f32_range(s, a.z, b.z)}; }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Misc
-
-f32 safe_divn(f32 a, f32 b, f32 n) { return b == 0 ? n : a/b; }
-f32 safe_div0(f32 a, f32 b)        { return safe_divn(a,b,0); }
-f32 safe_div1(f32 a, f32 b)        { return safe_divn(a,b,1); }
-i32 wrap_i32(i32 x, i32 min, i32 max) { i32 range = max - min; i32 res = (x - min) % range; if(res < 0) res += range; return res + min; }
-f32 wrap_f32(f32 x, f32 min, f32 max) { return x - (max - min)*Floor(unlerp(min, max, x)); }
+f32 safe_divn(f32 x, f32 d, f32 n) { return d == 0 ? n : x/d; }
+f32 safe_div0(f32 x, f32 d)        { return safe_divn(x,d,0); }
+f32 safe_div1(f32 x, f32 d)        { return safe_divn(x,d,1); }
+u32 wrap(u32 x, u32 lo, u32 hi) {
+	u32 n = hi - lo;
+	if (x >= lo) return lo + (x - lo) % n;
+	u32 d = (lo - x) % n;
+	return d ? hi - d : lo;
+}
+i32 wrap(i32 x, i32 lo, i32 hi) {
+	i32 n = hi - lo;
+	i32 r = (x - lo) % n;
+	return lo + (r < 0 ? r + n : r);
+}
+f32 wrap(f32 x, f32 lo, f32 hi)     { return x - (hi - lo)*Floor(unlerp(lo, hi, x)); }
 f32 lerp(f32 a, f32 b, f32 t)       { return t*(b - a) + a; }
-f64 lerp_f64(f64 a, f64 b, f64 t)   { return t*(b - a) + a; }
+f64 lerp(f64 a, f64 b, f64 t)       { return t*(b - a) + a; }
 f32 lerp_clamp(f32 a, f32 b, f32 t) { return lerp(a, b, Clamp01(t)); }
 f32 unlerp(f32 a, f32 b, f32 x)     { return (x - a) / (b - a); }
-f64 unlerp_f64(f64 a, f64 b, f64 x) { return (x - a) / (b - a); }
-f32 remap(f32 x, f32 from_min, f32 from_max, f32 to_min, f32 to_max) 						{ return lerp(to_min, to_max, unlerp(from_min, from_max, x)); }
-f32 remap(f32 x, f32 from_max, f32 to_max)                           						{ return x / from_max * to_max; }
-f64 remap_f64(f64 x, f64 from_min, f64 from_max, f64 to_min, f64 to_max) 		{ return lerp_f64(to_min, to_max, unlerp_f64(from_min, from_max, x)); }
-f64 remap_f64(f64 x, f64 from_max, f64 to_max)																													{ return x / from_max * to_max; }
-f32 remap_clamp(f32 x, f32 from_min, f32 from_max, f32 to_min, f32 to_max) { return remap(Clamp(x, from_min, from_max), from_min, from_max, to_min, to_max); }
+f64 unlerp(f64 a, f64 b, f64 x)     { return (x - a) / (b - a); }
+f32 remap(f32 x, f32 from_lo, f32 from_hi, f32 to_lo, f32 to_hi) 				  { return lerp(to_lo, to_hi, unlerp(from_lo, from_hi, x)); }
+f64 remap(f64 x, f64 from_lo, f64 from_hi, f64 to_min, f64 to_hi) 		   { return lerp(to_min, to_hi, unlerp(from_lo, from_hi, x)); }
+f32 remap_clamp(f32 x, f32 from_lo, f32 from_hi, f32 to_lo, f32 to_hi) { return remap(Clamp(x, from_lo, from_hi), from_lo, from_hi, to_lo, to_hi); }
 f32 approach(f32 from, f32 to, f32 step) {
 	f32 d = to - from;
 	if(Abs(d) <= step) return to;
 	return from + copy_sign(step, d);
 }
 
-f32 exp_decay(f32 x, f32 target, f32 decay, f32 dt) { return target + (x - target) * Exp(-decay * dt); }
-f32 exp_decay_halflife(f32 x, f32 target, f32 decay, f32 dt) { return exp_decay(x, target, 0.693147f / decay, dt); }
+f32 exp_decay(f32 from, f32 to, f32 rate, f32 dt) { return to + (from - to) * Exp(-rate * dt); }
+f32 exp_decay_halflife(f32 from, f32 to, f32 rate, f32 dt) { return exp_decay(from, to, 0.693147f / rate, dt); }
 
-f32 wrap_2pi(f32 a) { return a - TAU * Floor(a / TAU); }
-f32 wrap_pi(f32 a) { return a - TAU * Floor((a + PI) / TAU); }
+f32 wrap_2pi(f32 x) { return x - TAU * Floor(x / TAU); }
+f32 wrap_pi(f32 x) { return x - TAU * Floor((x + PI) / TAU); }
 
 f32 angle_delta(f32 from, f32 to)     { return wrap_pi(to - from); }
 f32 angle_delta_cw(f32 from, f32 to)  { return wrap_2pi(to - from); }
@@ -796,33 +795,33 @@ f32 angle_delta_longest(f32 from, f32 to) {
 f32 angle_approach(f32 from, f32 to, f32 step) {
 	f32 d = angle_delta(from, to);
 	if(Abs(d) <= step) return to;
-	return from + Sign(d)*step;
+	return from + copy_sign(step, d);
 }
 
-Polar2 cartesian_to_polar(V2 p) {
-	Polar2 res = {
+V2 polar_from_cartesian(V2 p) {
+	V2 res = {
 		v2_len(p),
 		Atan2(p.y, p.x),
 	};
 	return res;
 }
-V2 polar_to_cartesian(Polar2 p) {
-	f32 s,c; Sincos(p.theta, &s, &c);
+V2 cartesian_from_polar(V2 p) {
+	f32 s,c; Sincos(p.y, &s, &c);
 	V2 res = {
-		p.r * c,
-		p.r * s,
+		p.x * c,
+		p.x * s,
 	};
 	return res;
 }
 
-V2 orbit_pos(Orbit2 o) {
-	f32 s,c; Sincos(o.angle, &s,&c);
-	return o.center + V2{c, s} * o.radius;
-}
-V3 orbit_pos(Orbit3 o) {
-	f32 s,c; Sincos(o.angle, &s,&c);
-	return o.center + (o.u * c + o.v * s) * o.radius;
-}
+// V2 orbit_pos(Orbit2 o) {
+// 	f32 s,c; Sincos(o.angle, &s,&c);
+// 	return o.center + V2{c, s} * o.radius;
+// }
+// V3 orbit_pos(Orbit3 o) {
+// 	f32 s,c; Sincos(o.angle, &s,&c);
+// 	return o.center + (o.u * c + o.v * s) * o.radius;
+// }
 
 V3 spherical_coord(f32 r, f32 theta, f32 phi) {
 	f32 phi_s,phi_c; Sincos(phi, &phi_s,&phi_c);
@@ -895,37 +894,25 @@ V3 v3_bezier3(V3 p0, V3 p1, V3 p2, V3 p3, f32 t) {
 	return v3_lerp(d, e, t);
 }
 
-V2 ndc_to_screen(V2 ndc) {
-	V2 res = {
-		(ndc.x*0.5f + 0.5f) * os_win_width(),
-		(0.5f - ndc.y * 0.5f) * os_win_height()
-	};
-	return res;
-}
-V2 screen_to_ndc(V2 p) {
-	V2 res = {
-		p.x / os_win_width() * 2 - 1,
-		1 - p.y / os_win_height() * 2.0f
-	};
-	return res;
-}
-b32 world_to_screen(M4x4 view_proj, V3 p, V2* out, f32* out_depth) {
+V2 screen_from_ndc(V2 ndc, V2 dim) { return v2_hadamard((ndc / 2 + v2(0.5f)), dim); }
+V2 ndc_from_screen(V2 p, V2 dim) { return v2_hadamard_div(p, dim) * 2 - v2(1); }
+b32 screen_from_world(M4x4 view_proj, V2 dim, V3 p, V2* out, f32* out_depth) {
 	V4 clip = view_proj * v4(p, 1);
 	if(clip.w <= 0) return false;                    // behind camera (w = -z_view)
 	V3 ndc = clip.xyz / clip.w;
 	if(ndc.z < 0 || ndc.z > 1) return false;         // outside near/far
-	*out = ndc_to_screen(ndc.xy);
+	*out = screen_from_ndc(ndc.xy, dim);
 	if(out_depth) *out_depth = ndc.z;
-	return true;                                      // may still be off-screen; test against viewport if needed
+	return true;
 }
-V3 screen_to_world(M4x4 inv_view_proj, V2 p, f32 ndc_z) {
-	V2 n = screen_to_ndc(p);
+V3 world_from_screen(M4x4 inv_view_proj, V2 dim, V2 p, f32 ndc_z) {
+	V2 n = ndc_from_screen(p, dim);
 	V4 w = inv_view_proj * V4{n.x, n.y, ndc_z, 1};
 	return w.xyz / w.w;
 }
-Ray screen_to_ray(M4x4 inv_view_proj, V3 pos, V2 p) {
-	V3 far_p = screen_to_world(inv_view_proj, p, 1.0f);
-	return {pos, v3_norm(far_p - pos)}; // perspective
+Ray ray_from_screen(M4x4 inv_view_proj, V2 dim, V3 pos, V2 p) {
+	V3 far_p = world_from_screen(inv_view_proj, dim, p, 1.0f);
+	return {pos, v3_norm(far_p - pos)};
 }
 b32 ray_plane(Ray r, V3 plane_p, V3 plane_n, V3* out_hit) {
 	f32 denom = v3_dot(plane_n, r.dir);
@@ -935,8 +922,8 @@ b32 ray_plane(Ray r, V3 plane_p, V3 plane_n, V3* out_hit) {
 	*out_hit = r.pos + r.dir * t;
 	return true;
 }
-b32 screen_to_ground(M4x4 inv_view_proj, V3 pos, V2 p, f32 ground_y, V3* out_hit) {
-	return ray_plane(screen_to_ray(inv_view_proj, pos, p), V3{0, ground_y, 0}, V3{0, 1, 0}, out_hit);
+b32 ground_from_screen(M4x4 inv_view_proj, V2 dim, V3 pos, V2 p, f32 ground_y, V3* out_hit) {
+	return ray_plane(ray_from_screen(inv_view_proj, dim, pos, p), V3{0, ground_y, 0}, V3{0, 1, 0}, out_hit);
 }
 
 Frustum frustum_from_viewproj(M4x4 m) {
@@ -981,17 +968,16 @@ b32 frustum_intersects_aabb(Frustum f, Rng3 aabb) {
 	return true;
 }
 
-////////////////////////////////////////////////////////////////////////
-// Vector2
+// Vector2 ---------------------------
 V2  operator+(V2 a, V2 b)          { return {a.x + b.x, a.y + b.y}; }
 V2  operator-(V2 a, V2 b)          { return {a.x - b.x, a.y - b.y}; }
-V2  operator*(V2 v, f32 scalar)    { return {v.x*scalar, v.y*scalar}; }
-V2  operator*(f32 scalar, V2 v)    { return {v.x*scalar, v.y*scalar}; }
-V2  operator/(V2 v, f32 scalar)    { return {v.x/scalar, v.y/scalar}; }
+V2  operator*(V2 v, f32 s)         { return {v.x*s, v.y*s}; }
+V2  operator*(f32 s, V2 v)         { return {v.x*s, v.y*s}; }
+V2  operator/(V2 v, f32 s)         { return {v.x/s, v.y/s}; }
 V2  operator+=(V2& a, V2 b)        { return a = a + b; }
 V2  operator-=(V2& a, V2 b)        { return a = a - b; }
-V2  operator*=(V2& v, f32 scalar)  { return v = v*scalar; }
-V2  operator/=(V2& v, f32 scalar)  { return v = v/scalar; }
+V2  operator*=(V2& v, f32 s)       { return v = v*s; }
+V2  operator/=(V2& v, f32 s)       { return v = v/s; }
 b32 operator==(V2 a, V2 b)         { return (Abs(a.x - b.x) <= FLOAT_EPSILON) && (Abs(a.y - b.y) <= FLOAT_EPSILON); }
 b32 operator!=(V2 a, V2 b)         { return !(a == b); }
 V2  operator-(V2 v)                { return {-v.x, -v.y}; }
@@ -1002,29 +988,29 @@ b32 operator!=(V2u a, V2u b)       { return !(a == b); }
 V2  v2_abs(V2 v)                    { return {Abs(v.x), Abs(v.y)}; }
 V2  v2_min(V2 a, V2 b)              { return {Min(a.x,b.x), Min(a.y,b.y)}; }
 V2  v2_max(V2 a, V2 b)              { return {Max(a.x,b.x), Max(a.y,b.y)}; }
-V2  v2_clamp(V2 min, V2 v, V2 max)  { return {Clamp(v.x, min.x, max.x), Clamp(v.y, min.y, max.y)}; }
-V2  v2_sign(V2 v)                   { return {f32(Sign(v.x)), f32(Sign(v.y))}; }
+V2  v2_clamp(V2 v, V2 lo, V2 hi)    { return {Clamp(v.x, lo.x, hi.x), Clamp(v.y, lo.y, hi.y)}; }
+V2  v2_copy_sign(V2 v, V2 s)        { return {copy_sign(v.x, s.x), copy_sign(v.y, s.y)}; }
 V2  v2_invert(V2 v)                 { return {1/v.x, 1/v.y}; }
-V2b v2_greater(V2 a, V2 b)          { return {a.x>b.x, a.y>b.y}; }
-V2b v2_less(V2 a, V2 b)             { return {a.x<b.x, a.y<b.y}; }
-b32 v2_greater_all(V2 a, V2 b)      { return a.x>b.x && a.y>b.y; }
-b32 v2_less_all(V2 a, V2 b)         { return a.x<b.x && a.y<b.y; }
-b32 v2_greater_any(V2 a, V2 b)      { return a.x>b.x || a.y>b.y; }
-b32 v2_less_any(V2 a, V2 b)         { return a.x<b.x || a.y<b.y; }
+V2i v2_gt(V2 a, V2 b)               { return {a.x>b.x, a.y>b.y}; }
+V2i v2_lt(V2 a, V2 b)               { return {a.x<b.x, a.y<b.y}; }
+b32 v2_gt_all(V2 a, V2 b)           { return a.x>b.x && a.y>b.y; }
+b32 v2_lt_all(V2 a, V2 b)           { return a.x<b.x && a.y<b.y; }
+b32 v2_gt_any(V2 a, V2 b)           { return a.x>b.x || a.y>b.y; }
+b32 v2_lt_any(V2 a, V2 b)           { return a.x<b.x || a.y<b.y; }
 V2  v2_swizzle(V2 v, u32 x, u32 y) 	{ return {v.v[x], v.v[y]}; }
 V3  v2_swizzle(V2 v, u32 x, u32 y, u32 z) { return {v.v[x], v.v[y], v.v[z]}; }
 
-f32 v2_len(V2 v)                             			{ return Sqrt(v2_len_sqr(v)); }
-f32 v2_len_sqr(V2 v)                         			{ return Square(v.x) + Square(v.y); }
+f32 v2_len(V2 v)                             			{ return Sqrt(v2_len_sq(v)); }
+f32 v2_len_sq(V2 v)                         	 		{ return Square(v.x) + Square(v.y); }
 V2  v2_norm(V2 v)                               { return v * (1/v2_len(v)); }
 f32 v2_dist(V2 a, V2 b)                     				{ return v2_len(a - b); }
-f32 v2_dist_sqr(V2 a, V2 b)                 				{ return v2_len_sqr(a - b); }
+f32 v2_dist_sq(V2 a, V2 b)                 			 	{ return v2_len_sq(a - b); }
 f32 v2_dot(V2 a, V2 b)                          { return a.x*b.x + a.y*b.y; }
 f32 v2_cross(V2 a, V2 b)                        { return a.x*b.y - a.y*b.x; }
 V2  v2_lerp(V2 a, V2 b, f32 t)                  { return t*(b - a) + a; }
 V2  v2_hadamard(V2 a, V2 b)                     { return {a.x*b.x, a.y*b.y}; }
 V2  v2_hadamard_div(V2 a, V2 b)                 { return {a.x/b.x, a.y/b.y}; }
-V2  v2_project(V2 v, V2 dir)                    { return v2_dot(v, dir) / v2_len_sqr(dir) * dir; }
+V2  v2_project(V2 v, V2 dir)                    { return v2_dot(v, dir) / v2_len_sq(dir) * dir; }
 V2  v2_project_on_unit(V2 v, V2 dir)            { return v2_dot(v, dir) * dir; }
 f32 v2_project_len(V2 v, V2 dir)      			       { return v2_dot(v, v2_norm(dir)); }
 f32 v2_project_len_on_unit(V2 v, V2 dir)        { return v2_dot(v, dir); }
@@ -1034,46 +1020,44 @@ V2  v2_reflect(V2 v, V2 norm)                   { return v - 2*v2_project(v, nor
 V2  v2_reflect_on_unit(V2 v, V2 norm)           { return v - 2*v2_project_on_unit(v, norm); }
 f32 v2_angle(V2 a, V2 b)                        { return Atan2(v2_cross(a, b), v2_dot(a, b)); }
 f32 v2_angle(V2 v)                              { return Atan2(v.y, v.x); }
-V2  v2_from_angle(f32 rad)                      { f32 s,c; Sincos(rad,&s,&c); return {s, c}; }
+V2  v2_from_angle(f32 rad)                      { f32 s,c; Sincos(rad,&s,&c); return {c, s}; }
 
 V2  v2_flip_y(V2 v)                             { return {v.x, -v.y}; }
-V2  v2_remap_01_to_11(V2 pos, V2 range)         { return {2 * (pos.x/range.x) - 1, 2 * (pos.y/range.y) - 1}; }
 f32 v2_line_angle(V2 start, V2 end)             { V2 dir = end - start; return Atan2(dir.y, dir.x); }
 V2  v2_cw90(V2 v)                               { return {-v.y, v.x}; }
 V2  v2_ccw90(V2 v)                              { return {v.y, -v.x}; }
-V2  v2_rotate(V2 v, f32 sine, f32 cosine)       { return {v.x*cosine - v.y*sine, v.x*sine + v.y*cosine}; }
+V2  v2_rotate(V2 v, f32 s, f32 c)               { return {v.x*c - v.y*s, v.x*s + v.y*c}; }
 V2  v2_rotate(V2 v, f32 rad)                    { f32 s, c; Sincos(rad, &s, &c); return v2_rotate(v, s, c);}
 V2  v2_rotate_around(V2 v, V2 pivot, f32 rad)   { return v2_rotate(v - pivot, rad) + pivot; }
 
-V2 v2_approach(V2 current, V2 target, f32 step) {
-	if(v2_len_sqr(current - target) <= Square(step)) return target;
-	return current + v2_norm(target - current) * step;
+V2 v2_approach(V2 from, V2 to, f32 step) {
+	if(v2_len_sq(from - to) <= Square(step)) return to;
+	return from + v2_norm(to - from) * step;
 }
-V2 v2_clamp_len(f32 min, V2 v, f32 max) {
+V2 v2_clamp_len(V2 v, f32 lo, f32 hi) {
 	V2 res = v;
-	f32 len = v2_len_sqr(v);
+	f32 len = v2_len_sq(v);
 	if(len > 0) {
 		len = Sqrt(len);
 		f32 scale = 1;
-		if(len < min) scale = min/len;
-		else if(len > min) scale = max/len;
+		if(len < lo) scale = lo/len;
+		else if(len > lo) scale = hi/len;
 		res *= scale;
 	}
 	return res;
 }
-V2 v2_bounce(V2 v, V2 normal, f32 restitution) { return v - (1 + restitution) * v2_project_on_unit(v, normal); }
+V2 v2_bounce(V2 vel, V2 n, f32 restitution) { return vel - (1 + restitution) * v2_project_on_unit(vel, n); }
 
-////////////////////////////////////////////////////////////////////////
-// Vector3
+// Vector3 ---------------------------
 V3  operator+(V3 a, V3 b)          { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 V3  operator-(V3 a, V3 b)          { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-V3  operator*(V3 v, f32 scalar)    { return {v.x*scalar, v.y*scalar, v.z*scalar}; }
-V3  operator*(f32 scalar, V3 v)    { return {v.x*scalar, v.y*scalar, v.z*scalar}; }
-V3  operator/(V3 v, f32 scalar)    { return {v.x/scalar, v.y/scalar, v.z/scalar}; }
+V3  operator*(V3 v, f32 s)         { return {v.x*s, v.y*s, v.z*s}; }
+V3  operator*(f32 s, V3 v)         { return {v.x*s, v.y*s, v.z*s}; }
+V3  operator/(V3 v, f32 s)         { return {v.x/s, v.y/s, v.z/s}; }
 V3  operator+=(V3& a, V3 b)        { return a = a + b; }
 V3  operator-=(V3& a, V3 b)        { return a = a - b; }
-V3  operator*=(V3& v, f32 scalar)  { return v = v * scalar; }
-V3  operator/=(V3& v, f32 scalar)  { return v = v / scalar; }
+V3  operator*=(V3& v, f32 s)       { return v = v * s; }
+V3  operator/=(V3& v, f32 s)       { return v = v / s; }
 b32 operator==(V3 a, V3 b)         { return (Abs(a.x - b.x) <= FLOAT_EPSILON) && (Abs(a.y - b.y) <= FLOAT_EPSILON) && (Abs(a.z - b.z) <= FLOAT_EPSILON); }
 b32 operator!=(V3 a, V3 b)         { return !(a == b); }
 V3  operator-(V3 v)                { return {-v.x, -v.y, -v.z}; }
@@ -1083,45 +1067,42 @@ b32 operator==(V3u a, V3u b)       { return a.x == b.x && a.y == b.y && a.z == b
 V3  v3_abs(V3 v)                    { return {Abs(v.x), Abs(v.y), Abs(v.z)}; }
 V3  v3_min(V3 a, V3 b)              { return {Min(a.x,b.x), Min(a.y,b.y), Min(a.z,b.z)}; }
 V3  v3_max(V3 a, V3 b)              { return {Max(a.x,b.x), Max(a.y,b.y), Max(a.z,b.z)}; }
-V3  v3_clamp(V3 min, V3 v, V3 max)  { return {Clamp(v.x, min.x, max.x), Clamp(v.y, min.y, max.y), Clamp(v.z, min.z, max.z)}; }
-V3  v3_sign(V3 v)                   { return {f32(Sign(v.x)), f32(Sign(v.y)), f32(Sign(v.z))}; }
+V3  v3_clamp(V3 v, V3 lo, V3 hi)    { return {Clamp(v.x, lo.x, hi.x), Clamp(v.y, lo.y, hi.y), Clamp(v.z, lo.z, hi.z)}; }
+V3  v3_copy_sign(V3 v, V3 s)        { return {copy_sign(v.x, s.x), copy_sign(v.y, s.y), copy_sign(v.z, s.z)}; }
 V3  v3_invert(V3 v)                 { return {1/v.x, 1/v.y, 1/v.z}; }
-b32 v3_equal(V3 a, V3 b)            { return a.x == b.x && a.y == b.y && a.z == b.z; }
-V3b v3_greater(V3 a, V3 b)          { return {a.x>b.x, a.y>b.y, a.z>b.z}; }
-V3b v3_less(V3 a, V3 b)             { return {a.x<b.x, a.y<b.y, a.z<b.z}; }
-b32 v3_greater_all(V3 a, V3 b)      { return a.x>b.x && a.y>b.y && a.z>b.z; }
-b32 v3_less_all(V3 a, V3 b)         { return a.x<b.x && a.y<b.y && a.z<b.z; }
-b32 v3_greater_any(V3 a, V3 b)      { return a.x>b.x || a.y>b.y || a.z>b.z; }
-b32 v3_less_any(V3 a, V3 b)         { return a.x<b.x || a.y<b.y || a.z<b.z; }
+V3i v3_gt(V3 a, V3 b)               { return {a.x>b.x, a.y>b.y, a.z>b.z}; }
+V3i v3_lt(V3 a, V3 b)               { return {a.x<b.x, a.y<b.y, a.z<b.z}; }
+b32 v3_gt_all(V3 a, V3 b)           { return a.x>b.x && a.y>b.y && a.z>b.z; }
+b32 v3_lt_all(V3 a, V3 b)           { return a.x<b.x && a.y<b.y && a.z<b.z; }
+b32 v3_gt_any(V3 a, V3 b)           { return a.x>b.x || a.y>b.y || a.z>b.z; }
+b32 v3_lt_any(V3 a, V3 b)           { return a.x<b.x || a.y<b.y || a.z<b.z; }
 V2  v3_swizzle(V3 v, u32 x, u32 y)  { return {v.v[x], v.v[y]}; }
 V3  v3_swizzle(V3 v, u32 x, u32 y, u32 z) { return {v.v[x], v.v[y], v.v[z]}; }
 
-f32 v3_len(V3 v)                  			{ return Sqrt(v3_len_sqr(v)); }
-f32 v3_len_sqr(V3 v)              			{ return Square(v.x) + Square(v.y) + Square(v.z); }
+f32 v3_len(V3 v)                  			{ return Sqrt(v3_len_sq(v)); }
+f32 v3_len_sq(V3 v)              			 { return Square(v.x) + Square(v.y) + Square(v.z); }
 V3  v3_norm(V3 v)                    { return v * (1.0f/v3_len(v)); }
 f32 v3_dist(V3 a, V3 b)          				{ return v3_len(a - b); }
-f32 v3_dist_sqr(V3 a, V3 b)      				{ return v3_len_sqr(a - b); }
+f32 v3_dist_sq(V3 a, V3 b)      				 { return v3_len_sq(a - b); }
 f32 v3_dot(V3 a, V3 b)               { return a.x*b.x + a.y*b.y + a.z*b.z; }
 V3  v3_cross(V3 a, V3 b)             { return {a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x}; }
 V3  v3_lerp(V3 a, V3 b, f32 t)       { return t*(b - a) + a; }
 V3  v3_hadamard(V3 a, V3 b)          { return {a.x*b.x, a.y*b.y, a.z*b.z}; }
 V3  v3_hadamard_div(V3 a, V3 b)      { return {a.x/b.x, a.y/b.y, a.z/b.z}; }
-V3  v3_project(V3 v, V3 dir)         { return v3_dot(v, dir) / v3_len_sqr(dir) * dir; }
-V3  v3_project_on_norm(V3 v, V3 dir) { return v3_dot(v, dir) * dir; }
-f32 v3_len_projection(V3 a, V3 b) 			{ return v3_dot(a, v3_norm(b)); }
+V3  v3_project(V3 v, V3 dir)         { return v3_dot(v, dir) / v3_len_sq(dir) * dir; }
+V3  v3_project_on_norm(V3 v, V3 n)   { return v3_dot(v, n) * n; }
 V3  v3_reject(V3 v, V3 dir)          { return v - v3_project(v, dir); }
 V3  v3_reject_on_norm(V3 v, V3 dir)  { return v - v3_project_on_norm(v, dir); }
 V3  v3_reflect(V3 v, V3 n)           { return v - 2*n*v3_dot(v, n); }
 f32 v3_angle(V3 a, V3 b)             { return Atan2(v3_len(v3_cross(a, b)), v3_dot(a, b)); }
-V3  v3_bounce(V3 vel, V3 n, f32 restitution) { return vel - v3_project_on_norm(vel, n) * (1.0f + restitution); }
 
-V3 v3_approach(V3 current, V3 target, f32 step) {
-	if(v3_len_sqr(current - target) <= Square(step)) return target;
-	return current + v3_norm(target - current) * step;
+V3 v3_approach(V3 from, V3 to, f32 step) {
+	if(v3_len_sq(from - to) <= Square(step)) return to;
+	return from + v3_norm(to - from) * step;
 }
 V3 v3_clamp_len(f32 min, V3 v, f32 max) {
 	V3 res = v;
-	f32 len = v3_len_sqr(v);
+	f32 len = v3_len_sq(v);
 	if(len > 0.0f) {
 		len = Sqrt(len);
 		f32 scale = 1;
@@ -1131,8 +1112,9 @@ V3 v3_clamp_len(f32 min, V3 v, f32 max) {
 	}
 	return res;
 }
+V3 v3_bounce(V3 vel, V3 n, f32 restitution) { return vel - v3_project_on_norm(vel, n) * (1.0f + restitution); }
 
-V3 v3_pos_from_mat4(M4x4 mat)      { return {mat.v[3][0], mat.v[3][1], mat.v[3][2]}; };
+V3 v3_pos_from_mat4(M4x4 m)      { return {m.v[3][0], m.v[3][1], m.v[3][2]}; };
 V3 v3_rotate_x(V3 v, f32 rad)      { V2 r = v2_rotate({v.y, v.z}, rad); return {v.x, r.v[0], r.v[1]}; }
 V3 v3_rotate_y(V3 v, f32 rad)      { V2 r = v2_rotate({v.x, v.z}, rad); return {r.v[0], v.y, r.v[1]}; }
 V3 v3_rotate_z(V3 v, f32 rad)      { V2 r = v2_rotate({v.x, v.y}, rad); return {r.v[0], r.v[1], v.z}; }
@@ -1186,13 +1168,10 @@ V3 v3_rotate_around_axis(V3 v, V3 axis, f32 rad) {
 	V3 proj = v3_project_on_norm(v, axis);
 	V3 reject = v3_reject_on_norm(v, axis);
 	V3 cross = v3_cross(axis, v);
-	f32 sine;
-	f32 cosine;
-	Sincos(rad, &sine, &cosine);
-	return proj + reject*cosine + cross*sine;
+	f32 s, c; Sincos(rad, &s, &c);
+	return proj + reject*c + cross*s;
 }
 V3 v3_refract(V3 v, V3 n, f32 r) {
-	V3 res = {};
 	f32 v_norm_len = v3_dot(v, n); // v and n are normalized
 	f32 v_tangent_len_sqr = 1 - Square(v_norm_len);
 	f32 r_tangent_len_sqr = Square(r)*(v_tangent_len_sqr); // Snell's law: n1sin(theta1) = n2sin(theta2), r = n1/n2, v_tangent_len = sin(theta), r_tangent = r*v_tangent
@@ -1201,37 +1180,33 @@ V3 v3_refract(V3 v, V3 n, f32 r) {
 		return v3_reflect(v, n);
 	}
 	f32 r_norm_len = Sqrt(r_norm_len_sqr);
-	res = r*v - (r*v_norm_len + r_norm_len)*n;
-	return res;
+	return r*v - (r*v_norm_len + r_norm_len)*n;
 }
 
-////////////////////////////////////////////////////////////////////////
-// Vector4
+// Vector4 ---------------------------
 V4  operator+(V4 a, V4 b)          { return {a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w}; }
 V4  operator-(V4 a, V4 b)          { return {a.x - b.x, a.y - b.y, a.z - b.z, a.w - b.w}; }
-V4  operator*(V4 v, f32 scalar)    { return {v.x*scalar, v.y*scalar, v.z*scalar, v.w*scalar}; }
-V4  operator*(f32 scalar, V4 v)    { return {v.x*scalar, v.y*scalar, v.z*scalar, v.w*scalar}; }
-V4  operator/(V4 v, f32 scalar)    { return {v.x/scalar, v.y/scalar, v.z/scalar, v.w/scalar}; }
+V4  operator*(V4 v, f32 s)         { return {v.x*s, v.y*s, v.z*s, v.w*s}; }
+V4  operator*(f32 s, V4 v)         { return {v.x*s, v.y*s, v.z*s, v.w*s}; }
+V4  operator/(V4 v, f32 s)         { return {v.x/s, v.y/s, v.z/s, v.w/s}; }
 V4  operator+=(V4& a, V4 b)        { return a = a + b; }
 V4  operator-=(V4& a, V4 b)        { return a = a - b; }
-V4  operator*=(V4& v, f32 scalar)  { return v = v * scalar; }
-V4  operator/=(V4& v, f32 scalar)  { return v = v / scalar; }
+V4  operator*=(V4& v, f32 s)       { return v = v * s; }
+V4  operator/=(V4& v, f32 s)       { return v = v / s; }
 b32 operator==(V4 a, V4 b)         { return (Abs(a.x - b.x) <= FLOAT_EPSILON) && (Abs(a.y - b.y) <= FLOAT_EPSILON) && (Abs(a.z - b.z) <= FLOAT_EPSILON) && (Abs(a.w - b.w) <= FLOAT_EPSILON); }
 b32 operator!=(V4 a, V4 b)         { return !(a == b); }
 V4  operator-(V4 v)                { return {-v.x, -v.y, -v.z, -v.w}; }
 
 V4 v4_abs(V4 v)                    { return {Abs(v.x), Abs(v.y), Abs(v.z), Abs(v.w)}; }
-V4 v4_set_w(V4 v, f32 w)           { return {v.x, v.y, v.x, w}; }
 V4 v4_min(V4 a, V4 b)              { return {Min(a.x,b.x), Min(a.y,b.y), Min(a.z,b.z), Min(a.w,b.w)}; }
 V4 v4_max(V4 a, V4 b)              { return {Max(a.x,b.x), Max(a.y,b.y), Max(a.z,b.z), Max(a.w,b.w)}; }
 V4 v4_invert(V4 v)                 { return {1.0f/v.x,1.0f/v.y,1.0f/v.z,1.0f/v.w}; }
-b32 v4_equal(V4 a, V4 b)           { return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w; }
 
-f32 v4_len(V4 v)                			{ return Sqrt(v4_len_sqr(v)); }
-f32 v4_len_sqr(V4 v)        							{ return Square(v.x) + Square(v.y) + Square(v.z) + Square(v.w); }
+f32 v4_len(V4 v)                			{ return Sqrt(v4_len_sq(v)); }
+f32 v4_len_sq(V4 v)        						 	{ return Square(v.x) + Square(v.y) + Square(v.z) + Square(v.w); }
 V4  v4_norm(V4 v)                  { return v * (1.0f / v4_len(v)); }
 f32 v4_dist(V4 a, V4 b)        				{ return v4_len(a - b); }
-f32 v4_dist_sqr(V4 a, V4 b)    				{ return v4_len_sqr(a - b); }
+f32 v4_dist_sq(V4 a, V4 b)    				 { return v4_len_sq(a - b); }
 f32 v4_dot(V4 a, V4 b)             { return a.x*b.x + a.y*b.y + a.z*b.z + a.w*b.w; }
 V4  v4_lerp(V4 a, V4 b, f32 t)     { return t*(b - a) + a; }
 V4  v4_hadamard(V4 a, V4 b)        { return {a.x*b.x, a.y*b.y, a.z*b.z, a.w*b.w}; }
@@ -1271,8 +1246,7 @@ V3 transform_direction(M4x4 m, V3 v) {
 	return res;
 }
 
-////////////////////////////////////////////////////////////////////////
-// Quatornion
+// Quatornion ---------------------------
 V3 quat_forward(V4 q) { return quat_rotate(q, V3_FORWARD); }
 V3 quat_back(V4 q)			 { return quat_rotate(q, V3_BACK); }
 V3 quat_right(V4 q)   { return quat_rotate(q, V3_RIGHT);   }
@@ -1281,7 +1255,7 @@ V3 quat_up(V4 q)      { return quat_rotate(q, V3_UP);      }
 V4 quat_conjugate(V4 q) { return {-q.x, -q.y, -q.z, q.w}; }
 V4 quat_inverse(V4 q)   { return v4_norm(quat_conjugate(q)); }
 
-V4 quat_axis_angle(V3 axis, f32 rad) {
+V4 quat_from_axis_angle(V3 axis, f32 rad) {
 	axis = v3_norm(axis);
 	f32 s, c;
 	Sincos(rad / 2, &s, &c);
@@ -1357,7 +1331,7 @@ V4 quat_from_to(V3 a, V3 b) {
 			axis = v3_cross(V3{0, 1, 0}, a);
 		}
 		axis = v3_norm(axis);
-		return quat_axis_angle(axis, PI);
+		return quat_from_axis_angle(axis, PI);
 	}
 	V3 c = v3_cross(a, b);
 	V4 res = v4_norm({c.x, c.y, c.z, 1.0f + dot});
@@ -1420,7 +1394,7 @@ V3 quat_rotate_point(V4 q, V3 point, V3 pivot) {
 	return pivot + rotated;
 }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // M2x2
 M2x2 operator*(M2x2 a, M2x2 b) {
 	M2x2 res = {};
@@ -1434,10 +1408,10 @@ M2x2 operator*(M2x2 a, M2x2 b) {
 }
 M2x2& operator*=(M2x2& a, M2x2 b) { return a = b * a; }
 
-V2 operator*(M2x2 mat, V2 v) {
+V2 operator*(M2x2 m, V2 v) {
 	V2 res = {
-		mat.v[0][0]*v.x + mat.v[1][0]*v.y,
-		mat.v[0][1]*v.x + mat.v[1][1]*v.y,
+		m.v[0][0]*v.x + m.v[1][0]*v.y,
+		m.v[0][1]*v.x + m.v[1][1]*v.y,
 	};
 	return res;
 }
@@ -1480,16 +1454,16 @@ M2x2 m2x2_inverse(M2x2 m) {
 	return m2x2_scale_all_elements(res, inv_det);
 }
 
-M2x2 m2x2_scale_all_elements(M2x2 mat, f32 scale) {
+M2x2 m2x2_scale_all_elements(M2x2 m, f32 scale) {
 	Loop(y, 2) {
 		Loop(x, 2) {
-			mat.v[y][x] *= scale;
+			m.v[y][x] *= scale;
 		}
 	}
-	return mat;
+	return m;
 }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // M3x2
 M3x2 operator*(M3x2 a, M3x2 b) {
 	M3x2 res;
@@ -1509,10 +1483,10 @@ M3x2 operator*(M3x2 a, M3x2 b) {
 }
 M3x2& operator*=(M3x2& a, M3x2 b) { return a = b * a; }
 
-V2 operator*(M3x2 mat, V2 v) {
+V2 operator*(M3x2 m, V2 v) {
 	V2 res = {
-		mat.v[0][0] * v.x + mat.v[1][0] * v.y + mat.v[2][0],
-		mat.v[0][1] * v.x + mat.v[1][1] * v.y + mat.v[2][1],
+		m.v[0][0] * v.x + m.v[1][0] * v.y + m.v[2][0],
+		m.v[0][1] * v.x + m.v[1][1] * v.y + m.v[2][1],
 	};
 	return res;
 }
@@ -1582,7 +1556,7 @@ M3x2 m3x2_inverse(M3x2 a) {
 	return r;
 }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // M3x3
 M3x3 operator*(M3x3 a, M3x3 b) {
 	M3x3 res = {};
@@ -1597,11 +1571,11 @@ M3x3 operator*(M3x3 a, M3x3 b) {
 }
 M3x3& operator*=(M3x3& a, M3x3 b) { return a = b * a; }
 
-V3 operator*(M3x3 mat, V3 v) {
+V3 operator*(M3x3 m, V3 v) {
 	V3 res = {
-		mat.v[0][0]*v.x + mat.v[0][1]*v.y + mat.v[0][2]*v.z,
-		mat.v[1][0]*v.x + mat.v[1][1]*v.y + mat.v[1][2]*v.z,
-		mat.v[2][0]*v.x + mat.v[2][1]*v.y + mat.v[2][2]*v.z,
+		m.v[0][0]*v.x + m.v[0][1]*v.y + m.v[0][2]*v.z,
+		m.v[1][0]*v.x + m.v[1][1]*v.y + m.v[1][2]*v.z,
+		m.v[2][0]*v.x + m.v[2][1]*v.y + m.v[2][2]*v.z,
 	};
 	return res;
 }
@@ -1681,16 +1655,16 @@ M3x3 m3x3_inverse(M3x3 m) {
 	return m3x3_scale_all_elements(res, inv_det);
 }
 
-M3x3 m3x3_scale_all_elements(M3x3 mat, f32 scale) {
+M3x3 m3x3_scale_all_elements(M3x3 m, f32 scale) {
 	Loop(row, 3) {
 		Loop(col, 3) {
-			mat.v[row][col] *= scale;
+			m.v[row][col] *= scale;
 		}
 	}
-	return mat;
+	return m;
 }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // M4x3
 M4x3 operator*(M4x3 a, M4x3 b) {
 	M4x3 res;
@@ -1717,11 +1691,11 @@ M4x3 operator*(M4x3 a, M4x3 b) {
 }
 M4x3& operator*=(M4x3& a, M4x3 b) { return a = b * a; }
 
-V3 operator*(M4x3 mat, V3 v) {
+V3 operator*(M4x3 m, V3 v) {
 	V3 res = {
-		mat.v[0][0]*v.x + mat.v[1][0]*v.y + mat.v[2][0]*v.z + mat.v[3][0],
-		mat.v[0][1]*v.x + mat.v[1][1]*v.y + mat.v[2][1]*v.z + mat.v[3][1],
-		mat.v[0][2]*v.x + mat.v[1][2]*v.y + mat.v[2][2]*v.z + mat.v[3][2],
+		m.v[0][0]*v.x + m.v[1][0]*v.y + m.v[2][0]*v.z + m.v[3][0],
+		m.v[0][1]*v.x + m.v[1][1]*v.y + m.v[2][1]*v.z + m.v[3][1],
+		m.v[0][2]*v.x + m.v[1][2]*v.y + m.v[2][2]*v.z + m.v[3][2],
 	};
 	return res;
 }
@@ -1797,68 +1771,12 @@ M4x3 m4x3_from_quat(V4 q) {
 	return res;
 }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // M4x4
 // NOTE: camera is looking at -z so forward is negative
-V3 m4x4_view_forward(M4x4 matrix) {
-	V3 res = {
-		-matrix.v[0][2],
-		-matrix.v[1][2],
-		-matrix.v[2][2],
-	};
-	res = v3_norm(res);
-	return res;
-}
-
-V3 m4x4_view_backward(M4x4 matrix) {
-	V3 res = {
-		matrix.v[0][2],
-		matrix.v[1][2],
-		matrix.v[2][2],
-	};
-	res = v3_norm(res);
-	return res;
-}
-
-V3 m4x4_view_up(M4x4 matrix) {
-	V3 up = {
-		matrix.v[0][1],
-		matrix.v[1][1],
-		matrix.v[2][1],
-	};
-	up = v3_norm(up);
-	return up;
-}
-
-V3 m4x4_view_down(M4x4 matrix) {
-	V3 down = {
-		-matrix.v[0][1],
-		-matrix.v[1][1],
-		-matrix.v[2][1],
-	};
-	down = v3_norm(down);
-	return down;
-}
-
-V3 m4x4_view_right(M4x4 matrix) {
-	V3 left = {
-		matrix.v[0][0],
-		matrix.v[1][0],
-		matrix.v[2][0],
-	};
-	left = v3_norm(left);
-	return left;
-}
-
-V3 m4x4_view_left(M4x4 matrix) {
-	V3 right = {
-		-matrix.v[0][0],
-		-matrix.v[1][0],
-		-matrix.v[2][0],
-	};
-	right = v3_norm(right);
-	return right;
-}
+V3 m4x4_view_forward(M4x4 m)  { return v3_norm({-m.v[0][2], -m.v[1][2], -m.v[2][2]}); }
+V3 m4x4_view_up(M4x4 m)       { return v3_norm({ m.v[0][1],  m.v[1][1],  m.v[2][1]}); }
+V3 m4x4_view_right(M4x4 m)    { return v3_norm({ m.v[0][0],  m.v[1][0],  m.v[2][0]}); }
 
 M4x4 operator*(M4x4 a, M4x4 b) {
 	M4x4 res = {};
@@ -1942,63 +1860,58 @@ M4x4 m4x4_transform(V3 pos, V3 scale, V4 q) {
 
 M4x4 m4x4_transform(Transform trans) { return m4x4_transform(trans.pos, trans.scale, trans.rot); }
 
-M4x4 m4x4_mul_scalar(M4x4 mat, f32 scale) {
+M4x4 m4x4_mul_scalar(M4x4 m, f32 scale) {
 	Loop(y, 4) {
 		Loop(x, 4) {
-			mat.v[y][x] *= scale;
+			m.v[y][x] *= scale;
 		}
 	}
-	return mat;
+	return m;
 }
 
 M4x4 m4x4_rotate_x(f32 rad) {
-	f32 sin, cos;
-	Sincos(rad, &sin, &cos);
-	M4x4 mat = {
-		1,   0,    0,   0,
-		0, cos,  sin,   0,
-		0,-sin,  cos,   0,
-		0,   0,    0,   1,
+	f32 s, c; Sincos(rad, &s, &c);
+	M4x4 m = {
+		1,  0,  0,  0,
+		0,  c,  s,  0,
+		0, -s,  c,  0,
+		0,  0,  0,  1,
 	};
-	return mat;
+	return m;
 }
 
 M4x4 m4x4_rotate_y(f32 rad) {
-	f32 sin, cos;
-	Sincos(rad, &sin, &cos);
-	M4x4 mat = {
-		cos, 0,  -sin, 0,
-		0,   1,   0,   0,
-		sin, 0,   cos, 0,
-		0,   0,   0,   1
+	f32 s, c; Sincos(rad, &s, &c);
+	M4x4 m = {
+		c,  0, -s,  0,
+		0,  1,  0,  0,
+		s,  0,  c,  0,
+		0,  0,  0,  1
 	};
-	return mat;
+	return m;
 }
 
 M4x4 m4x4_rotate_z(f32 rad) {
-	f32 sin, cos;
-	Sincos(rad, &sin, &cos);
-	M4x4 mat = {
-		cos, sin, 0,   0,
-	-sin, cos, 0,   0,
-		0,   0,   1,   0,
-		0,   0,   0,   1
+	f32 s, c; Sincos(rad, &s, &c);
+	M4x4 m = {
+		c,  s,  0,  0,
+	-s,  c,  0,  0,
+		0,  0,  1,  0,
+		0,  0,  0,  1
 	};
-	return mat;
+	return m;
 }
 
 M4x4 m4x4_rotate_around_axis(V3 axis, f32 rad) {
 	axis = v3_norm(axis);
-	f32 sine;
-	f32 cosine;
-	Sincos(rad, &sine, &cosine);
+	f32 s; f32 c; Sincos(rad, &s, &c);
 	f32 x = axis.x, y = axis.y, z = axis.z;
-	f32 t = 1.0f - cosine;
+	f32 t = 1.0f - c;
 	M4x4 res = {
-		x*x*t + cosine, y*x*t + z*sine, z*x*t - y*sine, 0,
-		x*y*t - z*sine, y*y*t + cosine, z*y*t + x*sine, 0,
-		x*z*t + y*sine, y*z*t - x*sine, z*z*t + cosine, 0,
-		0,              0,              0,              1,
+		x*x*t + c,   y*x*t + z*s, z*x*t - y*s, 0,
+		x*y*t - z*s, y*y*t + c,   z*y*t + x*s, 0,
+		x*z*t + y*s, y*z*t - x*s, z*z*t + c,   0,
+		0,           0,           0,           1,
 	};
 	return res;
 }
@@ -2061,38 +1974,38 @@ M4x4 m4x4_perspective_inverse(f32 fov_rad, f32 aspect, f32 near, f32 far) {
 }
 
 // NOTE: we negate Z direction since camera is looking at -Z direction
-M4x4 m4x4_look_at(V3 pos, V3 target, V3 up) {
-	V3 z = -v3_norm(target - pos);
+M4x4 m4x4_look_at(V3 from, V3 to, V3 up) {
+	V3 z = -v3_norm(to - from);
 	V3 x = v3_norm(v3_cross(up, z));
 	V3 y = v3_cross(z, x);
 	M4x4 res = {
 		x.x, y.x, z.x, 0,
 		x.y, y.y, z.y, 0,
 		x.z, y.z, z.z, 0,
-	-v3_dot(x, pos), -v3_dot(y, pos), -v3_dot(z, pos), 1
+	-v3_dot(x, from), -v3_dot(y, from), -v3_dot(z, from), 1
 	};
 	return res;
 }
 
-M4x4 m4x4_look_at_inverse(V3 pos, V3 target, V3 up) {
-	V3 z = -v3_norm(target - pos);
+M4x4 m4x4_look_at_inverse(V3 from, V3 to, V3 up) {
+	V3 z = -v3_norm(to - from);
 	V3 x = v3_norm(v3_cross(up, z));
 	V3 y = v3_cross(z, x);
 	M4x4 res = {
-		x.x,   x.y,   x.z,   0,
-		y.x,   y.y,   y.z,   0,
-		z.x,   z.y,   z.z,   0,
-		pos.x, pos.y, pos.z, 1
+		x.x,    x.y,    x.z,   0,
+		y.x,    y.y,    y.z,   0,
+		z.x,    z.y,    z.z,   0,
+		from.x, from.y, from.z, 1
 	};
 	return res;
 }
 
-M4x4 m4x4_transpose(M4x4 mat) {
+M4x4 m4x4_transpose(M4x4 m) {
 	M4x4 res = {
-		mat.v[0][0], mat.v[1][0], mat.v[2][0], mat.v[3][0],
-		mat.v[0][1], mat.v[1][1], mat.v[2][1], mat.v[3][1],
-		mat.v[0][2], mat.v[1][2], mat.v[2][2], mat.v[3][2],
-		mat.v[0][3], mat.v[1][3], mat.v[2][3], mat.v[3][3],
+		m.v[0][0], m.v[1][0], m.v[2][0], m.v[3][0],
+		m.v[0][1], m.v[1][1], m.v[2][1], m.v[3][1],
+		m.v[0][2], m.v[1][2], m.v[2][2], m.v[3][2],
+		m.v[0][3], m.v[1][3], m.v[2][3], m.v[3][3],
 	};
 	return res;
 }
@@ -2219,11 +2132,10 @@ M4x4 m4x4_inverse_rigid(M4x4 m) {
 	return r;
 }
 
-////////////////////////////////////////////////////////////////////////
-// Range Ops
+//////////////////////////////
+// Range ops
 
-///////////////////////////////////
-// Dim1
+// Dim1 ---------------------------
 Rng1u rng1u_size(u32 p, u32 s)          { return {p, p + s}; }
 Rng1u rng1u_shift(Rng1u r, u32 x)       { return {r.min + x, r.max + x}; }
 Rng1u rng1u_pad(Rng1u r, u32 x)         { return {r.min - x, r.max + x}; }
@@ -2264,8 +2176,7 @@ f32 rng1_clamp(Rng1 r, f32 x)          { return Clamp(x, r.min, r.max); }
 
 f32 rng1_align_dim(Rng1 r, f32 size) 		{ return r.min + (rng1_dim(r) - size) * 0.5f; }
 
-///////////////////////////////////
-// Dim2
+// Dim2 ---------------------------
 f32 rng2u_width(Rng2u r) { return r.x1 - r.x0; }
 f32 rng2u_height(Rng2u r) { return r.y1 - r.y0; }
 
@@ -2284,29 +2195,29 @@ Rng2 rng2_intersection(Rng2 a, Rng2 b) { return {V2{Max(a.min.x, b.min.x), Max(a
 b32 rng2_intersect(Rng2 a, Rng2 b)     { return (a.min.x < b.max.x && b.min.x < a.max.x) && (a.min.y < b.max.y && b.min.y < a.max.y); }
 V2 rng2_clamp(Rng2 r, V2 x)            { return {Clamp(x.x, r.min.x, r.max.x), Clamp(x.y, r.min.y, r.max.y)}; }
 
-Rng2 rng2_size(V2 min, V2 size)        { return {min, min+size}; }
+Rng2 rng2_size(V2 p, V2 s)             { return {p, p+s}; }
 Rng2 rng2_centered(V2 pos, V2 halfdim) { return {pos - halfdim, pos + halfdim}; }
 Rng2 rng2_scale_centered(Rng2 r, V2 scale) { V2 halfdim = rng2_dim(r)/2; V2 c = rng2_center(r); return {c - v2_hadamard(halfdim, scale), c + v2_hadamard(halfdim, scale)}; }
-Rng2 rng2_cut_left(Rng2* r, f32 amount) {
-	f32 x = Min(r->min.x + amount, r->max.x);
+Rng2 rng2_cut_left(Rng2* r, f32 amt) {
+	f32 x = Min(r->min.x + amt, r->max.x);
 	Rng2 cut = {r->min, V2{x, r->max.y}};
 	r->min.x = x;
 	return cut;
 }
-Rng2 rng2_cut_right(Rng2* r, f32 amount) {
-	f32 x = Max(r->max.x - amount, r->min.x);
+Rng2 rng2_cut_right(Rng2* r, f32 amt) {
+	f32 x = Max(r->max.x - amt, r->min.x);
 	Rng2 cut = {V2{x, r->min.y}, r->max};
 	r->max.x = x;
 	return cut;
 }
-Rng2 rng2_cut_top(Rng2* r, f32 amount) {
-	f32 y = Min(r->min.y + amount, r->max.y);
+Rng2 rng2_cut_top(Rng2* r, f32 amt) {
+	f32 y = Min(r->min.y + amt, r->max.y);
 	Rng2 cut = {r->min, V2{r->max.x, y}};
 	r->min.y = y;
 	return cut;
 }
-Rng2 rng2_cut_bottom(Rng2* r, f32 amount) {
-	f32 y = Max(r->max.y - amount, r->min.y);
+Rng2 rng2_cut_bottom(Rng2* r, f32 amt) {
+	f32 y = Max(r->max.y - amt, r->min.y);
 	Rng2 cut = {V2{r->min.x, y}, r->max};
 	r->max.y = y;
 	return cut;
@@ -2317,8 +2228,7 @@ Rng2 rng2_bottom(Rng2 r, f32 height) { return {V2{r.min.x, r.max.y - height}, r.
 Rng2 rng2_left(Rng2 r, f32 width)    { return {r.min, V2{r.min.x + width, r.max.y}}; }
 Rng2 rng2_right(Rng2 r, f32 width)   { return {V2{r.max.x - width, r.min.y}, r.max}; }
 
-///////////////////////////////////
-// Dim3
+// Dim3 ---------------------------
 Rng3 rng3_shift(Rng3 r, V3 x)    { return {r.min + x, r.max + x}; }
 Rng3 rng3_pad(Rng3 r, f32 x)     { return {r.min - v3(x), r.max + v3(x)}; }
 V3 rng3_center(Rng3 r)           { return {(r.min.x + r.max.x)/2, (r.min.y + r.max.y)/2, (r.min.z + r.max.z)/2}; }
@@ -2365,7 +2275,7 @@ Rng3 rng3_transform(Rng3 r, M4x4 m) {
 f32 smoothstep(f32 t)   { return t*t*(3-2*t); }
 f32 smootherstep(f32 t) { return t * t * t * (t * (t * 6 - 15) + 10); }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Ease
 f32 ease_quad_in(f32 t)     { return t*t; }
 f32 ease_quad_out(f32 t)    { return -(t * (t - 2)); }
@@ -2516,8 +2426,7 @@ u32 time_anim_frame_once(f32 t, f32 fps, u32 count, f32 start) {
 
 b32 time_now_tick(f32 period) { return time_tick(time_now, time_dt, period); }
 
-////////////////////////////////////////////////////////////////////////
-// Arena
+// Arena ---------------------------
 Arena arena__make(ArenaParams params) {
 	u8* base = os_reserve(params.reserve_size);
 	Arena res = {
@@ -2630,7 +2539,7 @@ u8* arena_realloc_zero(Arena& a, void* ptr, u64 old_size, u64 new_size, u64 alig
 Temp temp_begin(Arena* a) { return {a, a->pos}; };
 void temp_end(Temp temp) { arena_release_to(*temp.arena, temp.pos); }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Pow2Alloc
 Pow2Alloc pow2_alloc__make(ArenaParams params) {
 	Pow2Alloc res = {.lock = params.lock};
@@ -2703,7 +2612,7 @@ u8* pow2_alloc_realloc_zero(Pow2Alloc& a, void* ptr, u64 old_size, u64 new_size)
 	return res;
 }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // TSLF
 #define TLSF_FREE 1ull
 
@@ -2967,7 +2876,7 @@ u8* tlsf_realloc_zero(Tlsf& t, void* ptr, u64 old_size, u64 new_size, u64 align)
 	return res;
 }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // TLSFOOB
 void tlsf_oob__map(u32 size, u32* fl, u32* sl) {
 	if(size < TLSF_OOB_SL_COUNT) {
@@ -3133,7 +3042,7 @@ void tlsf_oob_free(TlsfOOB& t, u32 idx) {
 }
 
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Allocator Interface
 u8* mem_alloc(Allocator alloc, u64 size, u64 align) {
 	switch(alloc.type) {
@@ -3176,7 +3085,7 @@ void mem_free(Allocator alloc, void* ptr, u64 size) {
 	}
 }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Utils
 struct SoALayout {
 	u64 size;
@@ -3272,13 +3181,32 @@ MemFormatSize mem_format_size(f32 value) {
 	return result;
 }
 
+void tctx_init() {
+	tctx.arenas[0] = arena_make();
+	tctx.arenas[1] = arena_make();
+	tctx.id = atomic_inc(&_next_thread_id);
+}
+
+Temp tctx_get_scratch() { return temp_begin(&tctx.arenas[0]); }
+
+Temp tctx_get_scratch_conflict(Allocator conflict) {
+	Arena* arena_conflict = (Arena*)conflict.ctx;
+	Arena* arena_result = {};
+	if(arena_conflict == &tctx.arenas[0]) {
+		arena_result = &tctx.arenas[1];
+	} else {
+		arena_result = &tctx.arenas[0];
+	}
+	return temp_begin(arena_result);
+}
+
 String::String(const char* str_) { 
 	str = (u8*)str_;
 	size = cstr_len(str);
 }
 
-Slice<u8> dstr_slice(DString dstr) { return {dstr.str, dstr.pos}; }
-DString dstr_make(Allocator alloc) { return {.alloc = alloc}; }
+Slice<u8> dstr_slice(DString a) { return {a.str, a.pos}; }
+DString dstr_make(Allocator a) { return {.alloc = a}; }
 void dstr_clear(DString& a) { a.pos = 0; }
 void dstr_reserve(DString& a, u64 extra) {
 	u64 need = a.pos + extra;
@@ -3314,25 +3242,14 @@ DString::operator String() { return String(str, pos); }
 u64 cstr_len(const void* c) {
 	u8* p = (u8*)c;
 	for(;*p != 0; p++);
-	return (u64)(p - (u8*)c);
+	return u64(p - (u8*)c);
 }
 
-////////////////////////////////////////////////////////////////////////
-// String <=> Integer Conversions
+// String <-> Integer Conversions ---------------------------
 u32 str_u64_len(u64 x) {
 	u32 n = 1;
 	while(n < 20 && x >= u64_pow10[n]) n++;
 	return n;
-}
-
-u32 str_write_u64(u8* dest, u64 x) {
-	u32 length = str_u64_len(x);
-	u32 i = length;
-	do {
-		dest[--i] = '0' + (x % 10);
-		x /= 10;
-	} while(x);
-	return length;
 }
 
 u32 str_i64_len(i64 x) {
@@ -3340,16 +3257,6 @@ u32 str_i64_len(i64 x) {
 		return 1+str_u64_len(-x);
 	else
 		return str_u64_len(x);
-}
-
-u32 str_write_i64(u8* dest, i64 x) {
-	if(x < 0) {
-		dest[0] = '-';
-		return 1 + str_write_u64(dest+1, -x);
-	}
-	else {
-		return str_write_u64(dest, x);
-	}
 }
 
 u32 str_f64_len(f64 x, u32 precision) {
@@ -3364,6 +3271,26 @@ u32 str_f64_len(f64 x, u32 precision) {
 		len += precision;
 	}
 	return len;
+}
+
+u32 str_write_u64(u8* dest, u64 x) {
+	u32 length = str_u64_len(x);
+	u32 i = length;
+	do {
+		dest[--i] = '0' + (x % 10);
+		x /= 10;
+	} while(x);
+	return length;
+}
+
+u32 str_write_i64(u8* dest, i64 x) {
+	if(x < 0) {
+		dest[0] = '-';
+		return 1 + str_write_u64(dest+1, -x);
+	}
+	else {
+		return str_write_u64(dest, x);
+	}
 }
 
 u32 str_write_f64(u8* dest, f64 x, u32 precision) {
@@ -3388,51 +3315,51 @@ u32 str_write_f64(u8* dest, f64 x, u32 precision) {
 	return len;
 }
 
-void str_write_u64_hex(u8* dest, u64 value, b32 upper) {
+void str_write_u64_hex(u8* dest, u64 x, b32 upper) {
 #define HEX_LENGTH 16
 	var* digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
 	LoopReverse(i, HEX_LENGTH) {
-		dest[i] = digits[value & 0xF];
-		value >>= 4;
+		dest[i] = digits[x & 0xF];
+		x >>= 4;
 	}
 }
 
 u32 str_u32_len(u32 x) { return str_u64_len(x); }
 u32 str_i32_len(i32 x) { return str_i64_len(x); }
 u32 str_f32_len(f32 x, u32 precision) { return str_f64_len(x, precision); }
-u32 str_write_u32(u8* dest, u32 x) { return str_write_u64(dest, x); }
-u32 str_write_i32(u8* dest, i32 x) { return str_write_i64(dest, x); }
-u32 str_write_f32(u8* dest, f32 x, u32 precision) { return str_write_f64(dest, x, precision); }
+u32 str_write_u32(u8* dst, u32 x) { return str_write_u64(dst, x); }
+u32 str_write_i32(u8* dst, i32 x) { return str_write_i64(dst, x); }
+u32 str_write_f32(u8* dst, f32 x, u32 precision) { return str_write_f64(dst, x, precision); }
 
-u64 u64_from_str(String str) {
+u64 u64_from_str(String s) {
 	u64 x = 0;
-	Loop(i, str.size) {
+	Loop(i, s.size) {
 		x *= 10;
-		x += str.str[i]-'0';
+		x += s.str[i]-'0';
 	}
 	return x;
 }
 
-i64 i64_from_str(String str) {
+i64 i64_from_str(String s) {
 	i64 x = 0;
 	u32 i = 0;
 	b32 negative = false;
-	if(str.str[i] == '-') {
+	if(s.str[i] == '-') {
 		negative = true;
 		i++;
 	}
-	Loop(j, str.size - i) {
+	Loop(j, s.size - i) {
 		x *= 10;
-		x += str.str[i + j] - '0';
+		x += s.str[i + j] - '0';
 	}
 	if(negative)
 		x = -x;
 	return x;
 }
 
-f64 f64_from_str(String str) {
-	u8* p = str.str;
-	u8* end = p + str.size;
+f64 f64_from_str(String s) {
+	u8* p = s.str;
+	u8* end = p + s.size;
 	u64 mant = 0;
 	u32 ndig = 0;
 	i32 exp10 = 0;
@@ -3481,21 +3408,19 @@ f64 f64_from_str(String str) {
 	return neg ? -r : r;
 }
 
-u32 u32_from_str(String str) { return u64_from_str(str); };
-i32 i32_from_str(String str) { return i64_from_str(str); };
-f32 f32_from_str(String str) { return f64_from_str(str); };
+u32 u32_from_str(String s) { return u64_from_str(s); };
+i32 i32_from_str(String s) { return i64_from_str(s); };
+f32 f32_from_str(String s) { return f64_from_str(s); };
 
 struct Writer {
 	u8* buf;
 	u32 pos;
 	u32 cap;
 };
-
 void w_bytes(Writer* w, u8* src, u32 len) {
 	if(w->buf && len <= w->cap - w->pos && w->pos <= w->cap) mem_copy(w->buf + w->pos, src, len);
 	w->pos += len;
 }
-
 void w_byte(Writer* w, u8 b) {
 	if(w->buf && w->pos < w->cap) w->buf[w->pos] = b;
 	w->pos += 1;
@@ -3576,8 +3501,7 @@ u32 str_fmt(u8* buf, u32 cap, String fmt, VaList args) {
 	return w.pos;
 }
 
-////////////////////////////////////////////////////////////////////////
-// Character Classification & Conversion Functions
+// Character Classification & Conversion Functions ---------------------------
 b32 char_is_space(u8 c)        { return c == ' ' || c == '\t'; }
 b32 char_is_newline(u8 c)      { return c == '\r' || c == '\n'; }
 b32 char_is_ws(u8 c)           { return char_is_space(c) || char_is_newline(c); }
@@ -3589,48 +3513,46 @@ b32 char_is_digit(u8 c)        { return (c >= '0' && c <= '9'); }
 u8 char_to_lower(u8 c)         { if(char_is_upper(c)) { c += ('a' - 'A'); } return c; }
 u8 char_to_upper(u8 c)         { if(char_is_lower(c)) { c += ('A' - 'a'); } return c; }
 u8 char_to_correct_slash(u8 c) { if(char_is_slash(c)) { c = '/'; } return c; }
-b32 char_is_number_cont(u8 c)  { return char_is_digit(c) || c == '.' || c == '-'; }
 
-////////////////////////////////////////////////////////////////////////
-// String Constructors
-String str_make(Bytes str) { return {str.data, str.count}; }
+// String Constructors ---------------------------
+String str_from_bytes(Bytes bytes) { return {bytes.data, bytes.count}; }
 String str_range(u8* first, u8* one_past_last) { return {first, u64(one_past_last - first)}; }
-String str_cstr(const char* str) { return {(u8*)str, cstr_len(str)}; }
+String str_cstr(const char* s) { return {(u8*)s, cstr_len(s)}; }
 
-////////////////////////////////////////////////////////////////////////
-// String Stylization
-String str_to_upper(Allocator arena, String str) {
-	str = str_copy(arena, str);
-	Loop(i, str.size) {
-		str.str[i] = char_to_upper(str.str[i]);
+// String Stylization ---------------------------
+String str_to_upper(Allocator arena, String s) {
+	s = str_copy(arena, s);
+	Loop(i, s.size) {
+		s.str[i] = char_to_upper(s.str[i]);
 	}
-	return str;
+	return s;
 }
 
-String str_to_lower(Allocator arena, String str) {
-	str = str_copy(arena, str);
-	Loop(i, str.size) {
-		str.str[i] = char_to_lower(str.str[i]);
+String str_to_lower(Allocator arena, String s) {
+	s = str_copy(arena, s);
+	Loop(i, s.size) {
+		s.str[i] = char_to_lower(s.str[i]);
 	}
-	return str;
+	return s;
 }
 
-////////////////////////////////////////////////////////////////////////
-// String Matching
-b32 str_match(String str0, String str1) {
-	if(str0.size != str1.size) return false;
-	Loop(i, str0.size) {
-		if(str0.str[i] != str1.str[i]) {
+// String Matching ---------------------------
+b32 str_eq(String a, String b) {
+	if(a.size != b.size) return false;
+	if(a.str == b.str) return true;
+	Loop(i, a.size) {
+		if(a.str[i] != b.str[i]) {
 			return false;
 		}
 	}
 	return true;
 }
 
-b32 str_matchi(String str0, String str1) {
-	if(str0.size != str1.size) return false;
-	Loop(i, str0.size) {
-		if(char_to_lower(str0.str[i]) != char_to_lower(str1.str[i])) {
+b32 str_eq_nocase(String a, String b) {
+	if(a.size != b.size) return false;
+	if(a.str == b.str) return true;
+	Loop(i, a.size) {
+		if(char_to_lower(a.str[i]) != char_to_lower(b.str[i])) {
 			return false;
 		}
 	}
@@ -3645,7 +3567,7 @@ u64 str_find_needle(String hay, String needle) {
 	u8* end = hay.str + hay.size + 1 - needle.size;
 	for(;p < end; p++) {
 		if(p[0] == first_char && p[needle.size-1] == last_char) {
-			if(str_match(str_range(p, p+needle.size), needle)) {
+			if(str_eq(str_range(p, p+needle.size), needle)) {
 				return u64(p - hay.str);
 			}
 		}
@@ -3653,54 +3575,52 @@ u64 str_find_needle(String hay, String needle) {
 	return hay.size;
 }
 
-b32 str_ends_with(String string, String end) {
-	String postfix = str_postfix(string, end.size);
-	b32 is_match = str_match(end, postfix);
+b32 str_ends_with(String s, String end) {
+	String postfix = str_postfix(s, end.size);
+	b32 is_match = str_eq(end, postfix);
 	return is_match;
 }
 
-////////////////////////////////////////////////////////////////////////
-// String Slicing
-String str_substr(String str, Rng1u range) {
-	range.min = ClampTop(range.min, str.size);
-	range.max = ClampTop(range.max, str.size);
-	str.str += range.min;
-	str.size = rng1u_dim(range);
-	return str;
+// String Slicing ---------------------------
+String str_substr(String s, Rng1u range) {
+	range.min = ClampTop(range.min, s.size);
+	range.max = ClampTop(range.max, s.size);
+	s.str += range.min;
+	s.size = rng1u_dim(range);
+	return s;
 }
 
-String str_prefix(String str, u64 size) {
-	str.size = ClampTop(size, str.size);
-	return str;
+String str_prefix(String s, u64 size) {
+	s.size = ClampTop(size, s.size);
+	return s;
 }
 
-String str_skip(String str, u64 amt) {
-	amt = ClampTop(amt, str.size);
-	str.str += amt;
-	str.size -= amt;
-	return str;
+String str_skip(String s, u64 amt) {
+	amt = ClampTop(amt, s.size);
+	s.str += amt;
+	s.size -= amt;
+	return s;
 }
 
-String str_postfix(String str, u64 size) {
-	size = ClampTop(size, str.size);
-	str.str = (str.str + str.size) - size;
-	str.size = size;
-	return str;
+String str_postfix(String s, u64 size) {
+	size = ClampTop(size, s.size);
+	s.str = (s.str + s.size) - size;
+	s.size = size;
+	return s;
 }
 
-String str_chop(String str, u64 amt) {
-	amt = ClampTop(amt, str.size);
-	str.size -= amt;
-	return str;
+String str_chop(String s, u64 amt) {
+	amt = ClampTop(amt, s.size);
+	s.size -= amt;
+	return s;
 }
 
-////////////////////////////////////////////////////////////////////////
-// String Formatting & Copying
-String str_cat(Allocator arena, String s1, String s2) {
-	u64 size = s1.size + s2.size;
+// String Formatting & Copying ---------------------------
+String str_cat(Allocator arena, String a, String b) {
+	u64 size = a.size + b.size;
 	u8* buf = push_array(arena, u8, size + 1);
-	mem_copy(buf, s1.str, s1.size);
-	mem_copy(buf + s1.size, s2.str, s2.size);
+	mem_copy(buf, a.str, a.size);
+	mem_copy(buf + a.size, b.str, b.size);
 	buf[size] = 0;
 	return {buf, size};
 }
@@ -3725,13 +3645,13 @@ String strfv(Allocator arena, String fmt, VaList args) {
 		u32 n = str_fmt(buf, cap, fmt, tmp);
 		va_end(tmp);
 		if(n > cap) {
-			if(a->lock) os_mutex_unlock(a->mutex);
+			// if(a->lock) os_mutex_unlock(a->mutex);
 			buf = push_buffer(*a, n + 1);
 			va_copy(tmp, args);
 			str_fmt(buf, n, fmt, tmp);
 			va_end(tmp);
 		} else {
-			if(a->lock) os_mutex_unlock(a->mutex);
+			// if(a->lock) os_mutex_unlock(a->mutex);
 			a->pos += n + 1;
 		}
 		buf[n] = 0;
@@ -3763,8 +3683,7 @@ String strf(Allocator arena, String fmt, ...) {
 	return result;
 }
 
-////////////////////////////////////////////////////////////////////////
-// String List Construction Functions
+// String List Construction Functions ---------------------------
 StringNode* str_list_push_node(StringList& list, StringNode* node) {
 	psll_queue_push(list.first, list.last, node);
 	list.node_count++;
@@ -3772,17 +3691,17 @@ StringNode* str_list_push_node(StringList& list, StringNode* node) {
 	return node;
 }
 
-StringNode* str_list_push_node_set_string(StringList& list, StringNode* node, String string) {
+StringNode* str_list_push_node_set_string(StringList& list, StringNode* node, String s) {
 	psll_queue_push(list.first, list.last, node);
 	list.node_count++;
-	list.total_size += string.size;
-	node->string = string;
+	list.total_size += s.size;
+	node->string = s;
 	return node;
 }
 
-StringNode* str_list_push(Allocator arena, StringList& list, String string) {
+StringNode* str_list_push(Allocator arena, StringList& list, String s) {
 	StringNode* node = push_struct(arena, StringNode);
-	str_list_push_node_set_string(list, node, string);
+	str_list_push_node_set_string(list, node, s);
 	return node;
 }
 
@@ -3795,104 +3714,49 @@ StringNode* str_list_pushf(Allocator arena, StringList& list, String fmt, ...) {
 	return result;
 }
 
-////////////////////////////////////////////////////////////////////////
-// String utils
-String str_next_word(String line, u32& pos) {
-	while(pos < line.size && char_is_space(line.str[pos])) pos++;
-	u32 word_start = pos;
-	while(pos < line.size && !char_is_space(line.str[pos])) pos++;
-	return {line.str + word_start, pos - word_start};
+// String utils ---------------------------
+String str_next_word(String line, u32& cur) {
+	while(cur < line.size && char_is_space(line.str[cur])) cur++;
+	u32 word_start = cur;
+	while(cur < line.size && !char_is_space(line.str[cur])) cur++;
+	return {line.str + word_start, cur - word_start};
 }
 
 String str_trim(String str) {
-	u8 *s = str.str, *e = s + str.size;
+	u8 *s = str.str, *e = str.str + str.size;
 	while(s < e && char_is_space(*s)) s++;
 	while(e > s && char_is_space(*(e - 1))) --e;
-	return {s, u32(e - s)};
+	return {s, u64(e - s)};
 }
 
-i32 str_index_of_char(String string, u8 c) {
-	Loop(i, string.size) {
-		if(string.str[i] == c) {
-			return i;
-		}
-	}
-	return -1;
+// String Path Helpers ---------------------------
+u64 str_find_first(String s, u8 c) {
+	u64 i = 0;
+	while(i < s.size && s.str[i] != c) i++;
+	return i;
+}
+u64 str_find_last(String s, u8 c) {
+	for(u64 i = s.size; i > 0; i--)
+		if(s.str[i - 1] == c) return i - 1;
+	return s.size;
+}
+u64 str_path_file_start(String s) {
+	u64 i = s.size;
+	while(i > 0 && !char_is_slash(s.str[i-1])) i--;
+	return i;
 }
 
-////////////////////////////////////////////////////////////////////////
-// String Path Helpers
-u8* str_find_last_slash(String s) {
-	u8* p = s.str + s.size - 1;
-	for(;p >= s.str; --p) {
-		if(char_is_slash(*p)) return p;
-	}
-	return s.str - 1;
-}
+String str_before_last(String s, u8 c) { return str_prefix(s, str_find_last(s, c)); }
+String str_through_last(String s, u8 c) { return str_prefix(s, str_find_last(s, c) + 1); }
+String str_after_first(String s, u8 c) { return str_skip(s, str_find_first(s, c) + 1); }
+String str_after_last(String s, u8 c) { return str_skip(s, str_find_last(s, c) + 1); }
 
-String str_chop_last_slash(String s) {
-	u8* p = str_find_last_slash(s);
-	if(p >= s.str) s.size = u32(p - s.str);
-	return s;
-}
+String str_path_dir(String s) { return str_prefix(s, str_path_file_start(s) - 1); }
+String str_path_file(String s) { return str_skip(s, str_path_file_start(s)); }
+String str_path_stem(String s) { String f = str_path_file(s); return str_prefix(f, str_find_last(f, '.')); }
+String str_path_ext(String s) { String f = str_path_file(s); return str_skip(f, str_find_last(f, '.') + 1); }
 
-String str_chop_past_last_slash(String s) {
-	u8* p = str_find_last_slash(s);
-	if(p >= s.str) s.size = u32(p - s.str) + 1;
-	return s;
-}
-
-String str_skip_slash(String s) {
-	u8* p = s.str;
-	for(;p < s.str+s.size; p++) {
-		if(char_is_slash(*p)) {
-			p++;
-			return {p, u32(s.str + s.size - p)};
-		}
-	}
-	return s;
-}
-
-String str_skip_last_slash(String s) {
-	u8* p = str_find_last_slash(s);
-	if(p >= s.str) {
-		p += 1;
-		s.size = (u32)(s.str + s.size - p);
-		s.str = p;
-	}
-	return s;
-}
-
-String str_chop_last_dot(String s) {
-	String res = s;
-	u32 p = s.size;
-	while(p > 0) {
-		p -= 1;
-		if(s.str[p] == '.') {
-			res = str_prefix(s, p);
-			break;
-		}
-	}
-	return res;
-}
-
-String str_skip_last_dot(String s) {
-	u8* ptr = s.str + s.size - 1;
-	for(;ptr >= s.str; --ptr) {
-		if(*ptr == '.') {
-			break;
-		}
-	}
-	if(ptr >= s.str) {
-		ptr += 1;
-		s.size = (u32)(s.str + s.size - ptr);
-		s.str = ptr;
-	}
-	return s;
-}
-
-////////////////////////////////////////////////////////////////////////
-// Wchar stuff
+// Wchar stuff ---------------------------
 u64 wchar_to_char(char* out, const wchar_t* in, u64 out_size) {
 	u64 out_len = 0;
 	while(*in && out_len < out_size) {
@@ -3913,7 +3777,7 @@ String push_str_wchar(Allocator arena, const wchar_t* in, u32 wchar_length) {
 	return {buf, wchar_length};
 }
 
-///////////////////////////////////
+//////////////////////////////
 // Radix
 u32 sort_u32_from_i32(i32 x) { return x ^ 0x80000000; }
 u32 sort_u32_from_f32(f32 sort_key) {
@@ -3957,25 +3821,6 @@ void sort_radix64(Slice<SortEntry64> arr) {
 	if(src != arr.data) mem_copy(arr.data, src, n * sizeof(*src));
 }
 
-void tctx_init() {
-	tctx.arenas[0] = arena_make();
-	tctx.arenas[1] = arena_make();
-	tctx.id = atomic_inc(&_next_thread_id);
-}
-
-Temp tctx_get_scratch() { return temp_begin(&tctx.arenas[0]); }
-
-Temp tctx_get_scratch_conflict(Allocator conflict) {
-	Arena* arena_conflict = (Arena*)conflict.ctx;
-	Arena* arena_result = {};
-	if(arena_conflict == &tctx.arenas[0]) {
-		arena_result = &tctx.arenas[1];
-	} else {
-		arena_result = &tctx.arenas[0];
-	}
-	return temp_begin(arena_result);
-}
-
 void prof_begin_block(String label) {
 	var& g = prof_st;
 	if(g.paused) return;
@@ -4009,7 +3854,7 @@ void prof_end_block() {
 	} else {
 		var event = array_pop(g.workers_stack[thread_idx-1]);
 		event.end_tsc = cpu_now();
-		MutexScope2(g.workers_lock[thread_idx-1]);
+		MutexGuard(g.workers_lock[thread_idx-1]);
 		queue_push(g.tracks[Prof_TrackWorkers + thread_idx-1].events, event);
 	}
 }
@@ -4096,7 +3941,7 @@ void thread_wait(WaitGroup* wg) {
 		if(p == 0) return;
 		Task t;
 		if(thread_try_pop(&t)) {
-			ProfScope2("helping");
+			ProfGuard("helping");
 			thread_run(t);
 			continue;
 		}
@@ -4113,7 +3958,7 @@ void thread_worker(void* ctx) {
 	tctx_init();
 	Task t;
 	For {
-		if(thread_try_pop(&t)) { ProfScope2("working"); thread_run(t); continue; }
+		if(thread_try_pop(&t)) { ProfGuard("working"); thread_run(t); continue; }
 
 		// b32 got = false;
 		// for(u32 i = 0; i < 64 && !got; i++) { cpu_pause(); got = thread_try_pop(&t); }
@@ -4121,7 +3966,7 @@ void thread_worker(void* ctx) {
 
 		u32 seq = atomic_load(&g.wake_seq);
 		if(thread_try_pop(&t)) { thread_run(t); continue; }
-		// ProfScope2("sleep");
+		// ProfGuard("sleep");
 		atomic_inc(&g.sleepers);
 		os_futex_wait(&g.wake_seq, seq);
 		atomic_dec(&g.sleepers);
@@ -4197,7 +4042,7 @@ VkBool32 vk_debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT message_severi
 			for(var skip : skip_warnings) {
 				String warn = callback_data->pMessage;
 				if(warn.size >= skip.size) {
-					if(str_match(str_prefix(warn, skip.size), skip)) {
+					if(str_eq(str_prefix(warn, skip.size), skip)) {
 						return false;
 					}
 				}

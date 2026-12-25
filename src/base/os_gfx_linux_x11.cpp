@@ -323,8 +323,7 @@ void os_gfx_init() {
 	g.screen_width = iter.data->width_in_pixels;
 	g.screen_height = iter.data->height_in_pixels;
 
-	///////////////////////////////////
-	// Window creation
+	// Window creation ---------------------------
 	g.window = xcb_generate_id(g.connection);
 	u32 mask = XCB_CW_BACK_PIXEL | XCB_CW_EVENT_MASK;
 	u32 values[] = {
@@ -349,8 +348,7 @@ void os_gfx_init() {
 	xcb_change_property(g.connection, XCB_PROP_MODE_REPLACE, g.window, g.wm_protocols, XCB_ATOM_ATOM, 32, 1, &g.wm_delete_window);
 	xcb_map_window(g.connection, g.window);
 
-	///////////////////////////////////
-	// Clipboard
+	// Clipboard ---------------------------
 	g.clipboard.atom = lnx_x11_intern_atom("CLIPBOARD");
 	g.clipboard.targets_atom = lnx_x11_intern_atom("TARGETS");
 	g.clipboard.utf8_atom = lnx_x11_intern_atom("UTF8_STRING");
@@ -361,8 +359,7 @@ void os_gfx_init() {
 	// Keysym extension
 	g.key_symbols = xcb_key_symbols_alloc(g.connection);
 
-	///////////////////////////////////
-	// detect autorepeat extension
+	// detect autorepeat extension ---------------------------
 	xcb_xkb_use_extension(g.connection, XCB_XKB_MAJOR_VERSION, XCB_XKB_MINOR_VERSION);
 	xcb_xkb_per_client_flags(g.connection,
 		XCB_XKB_ID_USE_CORE_KBD,
@@ -370,8 +367,7 @@ void os_gfx_init() {
 		XCB_XKB_PER_CLIENT_FLAG_DETECTABLE_AUTO_REPEAT,
 		0, 0, 0);
 
-	///////////////////////////////////
-	// Raw mouse input
+	// Raw mouse input ---------------------------
 	struct {
 		xcb_input_event_mask_t head;
 		u32 mask;
@@ -512,8 +508,7 @@ String os_clipboard_text_get() {
 	return g.clipboard.str_to_read;
 }
 
-////////////////////////////////////////////////////////////////////////
-// Cursor
+// Cursor ---------------------------
 void os_cursor_show() {
 	var& g = gfx_st;
 	uint32_t values[] = {XCB_NONE};
@@ -575,8 +570,7 @@ void os_mouse_set_pos(V2i pos) {
 	xcb_flush(g.connection);
 }
 
-////////////////////////////////////////////////////////////////////////
-// Input
+// Input ---------------------------
 Slice<OS_InputEvent> os_get_input_events() { return slice(gfx_st.input_events); }
 u64* os_get_keys() { return gfx_st.cur_keys; }
 OS_Modifiers os_key_modifiers() { return gfx_st.modifiers; }

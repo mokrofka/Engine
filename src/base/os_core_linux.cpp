@@ -6,9 +6,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
-#include <semaphore.h>
 #include <spawn.h>
-#include <stdlib.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
 #include <sys/sendfile.h>
@@ -21,6 +19,38 @@
 #include <time.h>
 #include <unistd.h>
 
+#if 0
+struct iovec {
+	void* iov_base;
+	u64 iov_len;
+};
+
+// dirent.h
+typedef u64 DIR;
+
+// unistd.h
+#define	STDIN_FILENO	0	/* Standard input.  */
+#define	STDOUT_FILENO	1	/* Standard output.  */
+#define	STDERR_FILENO	2	/* Standard error output.  */
+
+extern void _exit (int __status);
+
+// time.h
+typedef i32 clockid_t;
+#define CLOCK_MONOTONIC	1
+struct timespec {
+	u64 tv_nsec;
+	u64 tv_sec;
+};
+
+extern i32 clock_gettime(clockid_t clock_id, timespec* tp);
+extern i32 nanosleep(const timespec* requested_time, timespec* remaining);
+
+// sys/uio.h
+extern u64 writev(i32 fd, const iovec* iovec, i32 count);
+#endif
+
+
 _MutexScope::_MutexScope(Mutex& mutex_) : mutex(mutex_) { os_mutex_lock(mutex); }
 _MutexScope::~_MutexScope() { os_mutex_unlock(mutex); }
 
@@ -29,79 +59,66 @@ struct OS_LNX_FileIter {
 	struct dirent* dp;
 	String path;
 };
+static_assert(sizeof(OS_LNX_FileIter) >= sizeof(OS_FileIter::memory));
 
-enum OS_LNX_EntityType {
-	LNX_EntityType_Thread,
-	LNX_EntityType_Mutex,
-	LNX_EntityType_MutexRW,
-	LNX_EntityType_Semaphore,
-	LNX_EntityType_Barrier,
-};
-
-struct OS_LNX_Entity {
-	OS_LNX_Entity* next;
-	OS_LNX_EntityType type;
-	union {
-		struct {
-			pthread_t handle;
-			ThreadEntryPointFn* func;
-			void* ptr;
-		} thread;
-		pthread_mutex_t mutex;
-		pthread_rwlock_t rwmutex;
-		pthread_cond_t cv;
-		sem_t semaphore;
-		pthread_barrier_t barrier;
-	};
-};
+void foo() {
+	AT_FDCWD;
+}
 
 struct OS_State {
-	Arena arena;
-	Slice<String> args;
-	OS_LNX_Entity* entity_free;
-	Array<OS_LNX_Entity, 128> entities;
 	String binary_filepath;
 	String binary_directory;
 	String binary_name;
 	u64 mem_commited;
 	u64 mem_address_space_reserve;
+	Array<String, 20> args;
+	Array<String, 50> envs;
 };
 
-unit_local_var OS_State os_st;
+global_var OS_State os_st;
 
-OS_LNX_Entity* os_lnx_entity_push(OS_LNX_EntityType type) {
-	OS_LNX_Entity* entity = 0;
-	entity = os_st.entity_free;
-	if(entity) {
-		psll_stack_pop(os_st.entity_free);
-	} else {
-		entity = &os_st.entities[array_push(os_st.entities, {})];
-	}
-	entity->type = type;
-	return entity;
+i64 os_lnx_sys(i64 n, i64 a, i64 b, i64 c, i64 d, i64 e, i64 f) {
+	register i64 r10 __asm__("r10") = d, r8 __asm__("r8") = e, r9 __asm__("r9") = f;
+	i64 ret;
+	__asm__ volatile("syscall" : "=a"(ret)
+					: "a"(n), "D"(a), "S"(b), "d"(c), "r"(r10), "r"(r8), "r"(r9)
+					: "rcx", "r11", "memory");
+	return ret;
 }
+#define SYS6(n,a,b,c,d,e,f) os_lnx_sys(i64(n), i64(a), i64(b), i64(c), i64(d), i64(e), i64(f))
+#define SYS1(n,a)         SYS6(n,a,0,0,0,0,0)
+#define SYS2(n,a,b)       SYS6(n,a,b,0,0,0,0)
+#define SYS3(n,a,b,c)     SYS6(n,a,b,c,0,0,0)
+#define SYS4(n,a,b,c,d)   SYS6(n,a,b,c,d,0,0)
+#define SYS5(n,a,b,c,d,e) SYS6(n,a,b,c,d,e,0)
 
-void os_lnx_entity_remove(OS_LNX_Entity* entity) {
-	psll_stack_push(os_st.entity_free, entity);
+int os_open(const char *path, int flags, unsigned mode) {
+	return (int)SYS4(SYS_openat, AT_FDCWD, path, flags | O_CLOEXEC, mode);
 }
 
 String os_cur_filepath()     { return os_st.binary_filepath; }
-String os_cur_directory()    { return os_st.binary_directory; }
-String os_cur_binary_name()  { return os_st.binary_name; }
+String os_cur_directory()    { return str_path_dir(os_st.binary_filepath); }
+String os_cur_binary_name()  { return str_path_file(os_st.binary_filepath); }
 u64 os_commited_size()       { return os_st.mem_commited; }
 u64 os_reserved_size()       { return os_st.mem_address_space_reserve; }
-Slice<String> os_args()						{ return os_st.args; }
-
-void os_init(Slice<char*> args) {
-	var& g = os_st;
-	g.arena = arena_make(.name = "os arena");
-	g.binary_filepath = args[0];
-	g.binary_directory = str_chop_last_slash(g.binary_filepath);
-	g.binary_name = str_skip_last_slash(g.binary_filepath);
-	g.args = push_slice(g.arena, String, args.count);
-	Loop(i, args.count) {
-		g.args[i] = args[i];
+Slice<String> os_args()						{ return slice(os_st.args); }
+String os_env(String name) {
+	String res = {};
+ for(var env : os_st.envs) {
+		if(str_eq(name, str_prefix(env, name.size))) {
+			res = str_skip(env, name.size + 1);
+			break;
+		}
 	}
+	return res;
+}
+
+void os_init(Slice<char*> args, char** env) {
+	var& g = os_st;
+	g.binary_filepath = args[0];
+	Loop(i, args.count) array_push(g.args, str_cstr(args[i]));
+	u32 i = 0;
+	while(env[i]) {array_push(g.envs, str_cstr(env[i])); i++;}
 }
 
 void os_exit(i32 exit_code) { _exit(exit_code); }
@@ -143,22 +160,13 @@ void os_console_write(String message, u32 color) {
 	writev(STDOUT_FILENO, iov, ArrayCount(iov));
 }
 
-String os_get_environment(String name) {
-	Scratch scratch;
-	String name_c = str_copy(scratch, name);
-	String result = getenv((char*)name_c.str);
-	return result;
-}
-
-//////////////////////////////////////////////////////////////////////////
-// Memory
+// Memory ---------------------------
 u8*  os_reserve(u64 size)                  { atomic_add(&os_st.mem_address_space_reserve, size); return (u8*)mmap(nil, size, PROT_NONE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0); }
 b32  os_commit(void* ptr, u64 size)        { atomic_add(&os_st.mem_commited, size); return mprotect(ptr, size, PROT_READ | PROT_WRITE);}
 void os_decommit(void* ptr, u64 size)      { mprotect(ptr, size, PROT_NONE);}
 void os_release(void* ptr, u64 size)       { munmap(ptr, size);}
 
-//////////////////////////////////////////////////////////////////////////
-// Files
+// Files ---------------------------
 FileProperties os_lnx_file_properties_from_stat(struct stat fd_stat) {
 	FileProperties props = {
 		.size = (u64)fd_stat.st_size,
@@ -171,7 +179,7 @@ FileProperties os_lnx_file_properties_from_stat(struct stat fd_stat) {
 	return props;
 }
 
-OS_Handle os_file_open(String path, OS_AccessFlags flags) {
+File os_file_open(String path, OS_AccessFlags flags) {
 	Scratch scratch;
 	String path_c = str_copy(scratch, path);
 	int lnx_flags = 0;
@@ -198,39 +206,39 @@ OS_Handle os_file_open(String path, OS_AccessFlags flags) {
 	//   String str = strerror(errno);
 	//   log_info("%s", str);
 	// }
-	OS_Handle handle = {};
+	File handle = {};
 	if(fd != -1) {
 		handle.v = fd;
 	}
 	return handle;
 }
 
-void os_file_close(OS_Handle file) {
+void os_file_close(File file) {
 	if(file.v == 0) { return; }
 	int fd = file.v;
 	close(fd); 
 }
 
-u64 os_file_read(OS_Handle file, Slice<u8> out_data) {
+u64 os_file_read(File file, Slice<u8> out_data) {
 	if(file.v == 0) { return 0; }
 	int fd = file.v;
 	u64 read_result = read(fd, out_data.data, out_data.count);
 	return read_result;
 }
 
-u64 os_file_write(OS_Handle file, Slice<u8> data) {
+u64 os_file_write(File file, Slice<u8> data) {
 	if(file.v == 0) { return 0; }
 	int fd = file.v;
 	u64 size_written = write(fd, data.data, data.count);
 	return size_written;
 }
 
-u64 os_file_size(OS_Handle file) {
+u64 os_file_size(File file) {
 	FileProperties props = os_file_properties(file);
 	return props.size;
 }
 
-FileProperties os_file_properties(OS_Handle file) {
+FileProperties os_file_properties(File file) {
 	if(file.v == 0) { return {}; }
 	Scratch scratch;
 	struct stat fd_stat = {};
@@ -256,8 +264,8 @@ b32 os_file_path_exists(String path) {
 
 b32 os_file_path_copy(String src, String dst) {
 	b32 result = 0;
-	OS_Handle src_h = os_file_open(src, OS_AccessFlag_Read);
-	OS_Handle dst_h = os_file_open(dst, OS_AccessFlag_Write);
+	File src_h = os_file_open(src, OS_AccessFlag_Read);
+	File dst_h = os_file_open(dst, OS_AccessFlag_Write);
 	if(src_h.v != 0 && dst_h.v != 0) {
 		FileProperties props = os_file_properties(src_h);
 		int src_fd = src_h.v;
@@ -291,19 +299,19 @@ FileProperties os_file_path_properties(String path) {
 	return props;
 }
 
-Slice<u8> os_file_path_read_all(Allocator arena, String path) {
-	OS_Handle f = os_file_open(path, OS_AccessFlag_Read);
+Bytes os_file_path_read_all(Allocator arena, String path) {
+	File f = os_file_open(path, OS_AccessFlag_Read);
 	u64 file_size = os_file_size(f);
-	Slice buffer = push_buffer_slice(arena, file_size);
+	var buffer = push_buffer_slice(arena, file_size);
 	u64 read_size = os_file_read(f, buffer);
 	os_file_close(f);
 	return {buffer.data, read_size};
 }
 
-String os_file_path_read_all_str(Allocator arena, String path) { return str_make(os_file_path_read_all(arena, path)); }
+String os_file_path_read_all_str(Allocator arena, String path) { return str_from_bytes(os_file_path_read_all(arena, path)); }
 
 u64 os_file_path_write_all(String path, Slice<u8> data) {
-	OS_Handle file = os_file_open(path, OS_AccessFlag_Write | OS_AccessFlag_Trunc);
+	File file = os_file_open(path, OS_AccessFlag_Write | OS_AccessFlag_Trunc);
 	u64 write_size = os_file_write(file, data);
 	os_file_close(file);
 	return write_size;
@@ -325,21 +333,18 @@ void os_file_path_move(String src, String dst) {
 
 }
 
-///////////////////////////////////
-// Directory
-
-OS_Handle os_directory_open(String path) {
-	Scratch scratch;
-	String path_c = str_copy(scratch, path);
-	DIR* dir = opendir((char*)path_c.str);
-	OS_Handle result = {};
+// Directory ---------------------------
+File os_directory_open(String path) {
+	u8* path_c = str_copy_alloca(path);
+	DIR* dir = opendir((char*)path_c);
+	File res = {};
 	if(dir != nil) {
-		result.v = (u64)dir;
+		res.v = u64(dir);
 	}
-	return result;
+	return res;
 }
 
-OS_Handle os_directory_make(String path) {
+File os_directory_make(String path) {
 	Scratch scratch;
 	Loop(i, path.size) {
 		if(char_is_slash(path.str[i])) {
@@ -349,13 +354,13 @@ OS_Handle os_directory_make(String path) {
 			}
 		}
 	}
-	OS_Handle result = {};
+	File res = {};
 	String path_c = str_copy(scratch, path);
 	int fd = mkdir((char*)path_c.str, S_IRWXU);
 	if(fd != -1) {
-		result.v = fd;
+		res.v = fd;
 	}
-	return result;
+	return res;
 }
 
 b32 os_directory_path_exist(String path) {
@@ -370,16 +375,13 @@ b32 os_directory_path_exist(String path) {
 	return false;
 }
 
-///////////////////////////////////
-// Watch
-
 OS_Watch os_watch_open(OS_WatchFlags flags) {
 	int fd = inotify_init1(IN_NONBLOCK);
-	OS_Watch result = {
+	OS_Watch res = {
 		.handle = {(u64)fd},
 		.flags = flags,
 	};
-	return result;
+	return res;
 }
 
 void os_watch_close(OS_Watch watch) {
@@ -387,7 +389,7 @@ void os_watch_close(OS_Watch watch) {
 	close(fd);
 }
 
-OS_Handle os_watch_attach(OS_Watch watch, String name) {
+OS_Descriptor os_watch_attach(OS_Watch watch, String name) {
 	Scratch scratch;
 	String name_c = str_copy(scratch, name);
 	int lnx_flags = 0;
@@ -402,14 +404,14 @@ OS_Handle os_watch_attach(OS_Watch watch, String name) {
 	}
 	int watch_fd = watch.handle.v;
 	int fd = inotify_add_watch(watch_fd, (char*)name_c.str, lnx_flags);
-	OS_Handle result = {};
+	OS_Descriptor res = {};
 	if(fd != -1) {
-		result.v = fd;
+		res.v = fd;
 	}
-	return result;
+	return res;
 }
 
-void os_watch_deattach(OS_Watch watch, OS_Handle attached) {
+void os_watch_deattach(OS_Watch watch, OS_Descriptor attached) {
 	int watch_fd = watch.handle.v;
 	int fd = attached.v;
 	inotify_rm_watch(watch_fd, fd);
@@ -417,7 +419,7 @@ void os_watch_deattach(OS_Watch watch, OS_Handle attached) {
 
 Slice<String> os_watch_check(Allocator arena, OS_Watch watch) {
 	Slice buf = push_buffer_slice(arena, KB);
-	u64 read_size = os_file_read(watch.handle, buf);
+	u64 read_size = os_file_read(File{watch.handle.v}, buf);
 	if(read_size == -1) {
 		return {};
 	}
@@ -433,9 +435,7 @@ Slice<String> os_watch_check(Allocator arena, OS_Watch watch) {
 	return slice(strs);
 }
 
-///////////////////////////////////
-// Directory iteration
-
+// Directory iteration ---------------------------
 OS_FileIter* os_file_iter_begin(Allocator arena, String path, OS_FileIterFlags flags) {
 	OS_FileIter* base_iter = push_struct(arena, OS_FileIter);
 	base_iter->flags = flags;
@@ -495,11 +495,9 @@ Slice<OS_FileInfo> os_file_iter_directory(Allocator arena, String path, OS_FileI
 	return slice(file_pathes);
 }
 
-////////////////////////////////////////////////////////////////////////
-// Processes
-OS_Handle os_process_make(Slice<String> arr) {
+// Processes ---------------------------
+Pid os_process_make(Slice<String> arr) {
 	Scratch scratch;
-	OS_Handle handle = {};
 	char** argv = push_array(scratch, char*, arr.count + 1);
 	argv[arr.count] = nil;
 	Loop(i, arr.count) {
@@ -507,34 +505,36 @@ OS_Handle os_process_make(Slice<String> arr) {
 	}
 	pid_t pid = 0;
 	int spawn_code = posix_spawnp(&pid, argv[0], nil, nil, argv, nil);
+	Pid res = {};
 	if(spawn_code == 0) {
-		handle.v = spawn_code;
+		res.v = spawn_code;
 	}
-	return handle;
+	return res;
 }
 
-i32 os_process_join(OS_Handle handle) {
-	int pid = handle.v;
+i32 os_process_join(Pid process) {
+	int pid = process.v;
 	int status;
 	waitpid(pid, &status, 0);
 	return status;
 }
 
-////////////////////////////////////////////////////////////////////////
-// Threads
+// Threads ---------------------------
+struct ThreadCtx {
+	void* ctx;
+	ThreadEntryPointFn* fn;
+};
 void* os_thread_entry(void* ctx) {
-	OS_LNX_Entity* entity = (OS_LNX_Entity*)ctx;
-	entity->thread.func(entity->thread.ptr);
+	ThreadCtx* t_ctx = (ThreadCtx*)ctx;
+	t_ctx->fn(t_ctx->ctx);
 	return nil;
 }
 
-Thread os_thread_make(ThreadEntryPointFn* func, void* ptr) {
-	OS_LNX_Entity* entity = os_lnx_entity_push(LNX_EntityType_Thread);
-	entity->thread.func = func;
-	entity->thread.ptr = ptr;
-	pthread_create(&entity->thread.handle, nil, os_thread_entry, entity);
-	Thread handle = {(u64)entity};
-	return handle;
+Thread os_thread_make(ThreadEntryPointFn* fn, void* ctx) {
+	ThreadCtx t_ctx = {ctx, fn};
+	pthread_t thread;
+	pthread_create(&thread, nil, os_thread_entry, &t_ctx);
+	return {thread};
 }
 
 b32 os_thread_join(Thread handle) {
@@ -543,11 +543,9 @@ b32 os_thread_join(Thread handle) {
 	return result;
 }
 
-void os_thread_detach(Thread handle) {
-	pthread_detach(handle.v);
-}
+void os_thread_detach(Thread handle) { pthread_detach(handle.v); }
 
-///////////////////////////////////
+//////////////////////////////
 // Sync primitives
 void futex_syscall(Futex* uaddr, u32 futex_op, u32 val, timespec* timeout, u32* uaddr2, u32 val3) {
 	syscall(SYS_futex, uaddr, futex_op, val, timeout, uaddr2, val3);
@@ -618,23 +616,23 @@ void os_sem_post(Semaphore& s) {
 	os_futex_wake(&s.futex, 1);
 }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Lib
-OS_Handle os_lib_open(String path) { 
+Lib os_lib_open(String path) { 
 	Scratch scratch;
 	String path_c = str_copy(scratch, path);
 	void* so = dlopen((char*)path_c.str, RTLD_NOW); 
-	OS_Handle result = {(u64)so};
-	AssertMsg(result.v, "dlopen failed: %s", str_cstr(dlerror()));
-	return result;
+	Lib res = {(u64)so};
+	AssertMsg(res.v, "dlopen failed: %s", str_cstr(dlerror()));
+	return res;
 }
 
-void os_lib_close(OS_Handle lib) {
+void os_lib_close(Lib lib) {
 	void* so = (void*)lib.v;
 	dlclose(so);
 }
 
-void* os_lib_get_proc(OS_Handle lib, String name) {
+void* os_lib_get_proc(Lib lib, String name) {
 	Scratch scratch;
 	String name_c = str_copy(scratch, name);
 	void* so = (void*)lib.v;

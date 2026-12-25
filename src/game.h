@@ -18,6 +18,7 @@
 // tiled rendering?
 // debug camera
 // make superduper shaders
+// call syscall directly
 
 #define UnscopedEnum
 #include "shader_header.h"
@@ -533,6 +534,7 @@ struct GlobalState {
 	V4 ambient_color;
 	b32 lit_on;
 	u32 fps;
+	u64 rng;
 	
 	GFX_State gfx;
 
@@ -553,7 +555,7 @@ struct GlobalState {
 	// Array<String, MAX_MATERIALS> str_from_material_id;
 
 	struct ShaderCompile {
-		OS_Handle pid;
+		Pid pid;
 		String name;
 	};
 	Slice<ShaderCompile> shaders_compile;
@@ -602,7 +604,7 @@ struct GlobalState {
 	Array<SortEntry64, MAX_DRAW_CALLS> draw_entries;
 	u64 culled_draws[(MAX_DRAW_CALLS+63)/64];
 
-	///////////////////////////////////
+	//////////////////////////////
 	// Skeleton Anim
 	Array<Bone, 16> bones;
 	Array<Bone, 16> runtime_bones;
@@ -624,7 +626,7 @@ struct GlobalState {
 	
 	
 
-	////////////////////////////////////////////////////////////////////////
+	//////////////////////////////
 	// Render
 	V2u old_size;
 	u32 cur_image;
@@ -639,7 +641,7 @@ struct GlobalState {
 
 	GFX_Sampler sampler;
 
-	///////////////////////////////////
+	//////////////////////////////
 	// Pipelines
 	u32 z_pass_pip;
 	u32 uber_pip;
@@ -648,7 +650,7 @@ struct GlobalState {
 	u32 prev_pip;
 	GFX_PipelineState prev_pip_state;
 
-	///////////////////////////////////
+	//////////////////////////////
 	// Targets
 	u32 target_width, target_height;
 	RenderTarget color_target;
@@ -660,9 +662,9 @@ struct GlobalState {
 	RenderTarget view_depth_target;
 	GFX_Sync swapchain_sync;
 	u32 resolve_descriptor_idx;
-	u32 view_descriptor_idx;
+	u32 view_resolve_descriptor_idx;
 	
-	///////////////////////////////////
+	//////////////////////////////
 	// Profiler
 	GFX_Query query_pools[FRAMES_IN_FLIGHT];
 	GFX_Query stats_query_pools[FRAMES_IN_FLIGHT];
@@ -674,7 +676,7 @@ struct GlobalState {
 	Array<GFX_PipelineStats, 32> stats;
 	Array<String, 32> stats_names;
 
-	///////////////////////////////////
+	//////////////////////////////
 	// Pending
 	// QueueSPSC<FinishedGpuTask, 256> finished_gpu_queue;
 	Array<Pending, 256> pending;
@@ -685,7 +687,7 @@ struct GlobalState {
 	// QueueSPSC<WaitingFont, 32> waiting_fonts;
 	Mutex font_mutex;
 
-	///////////////////////////////////
+	//////////////////////////////
 	// Staging
 	u64 stage_buffer;
 	RingBuffer stage_ring;
@@ -701,7 +703,7 @@ struct GlobalState {
 	};
 	Queue<StageBatch, FRAMES_IN_FLIGHT> in_flight;
 
-	///////////////////////////////////
+	//////////////////////////////
 	// Buffers
 	Mutex gpu_buf_mutex;
 	R_Buffer gpu_vertices;
@@ -832,7 +834,7 @@ String dumb_struct(Allocator arena, Slice<MemberDefinition> members, void* ptr);
 void dumb_struct_load(Slice<MemberDefinition> members, void* ptr, Parser* parser);
 
 void init();
-extern "C" void update(HotReloadData* data);
+extern "C" void update(void* ctx, String path);
 
 b32 input_key_down(Key key);
 b32 input_key_up(Key key);

@@ -181,7 +181,7 @@ String    os_get_current_directory()    { return st.binary_directory; }
 String    os_get_current_binary_name()  { return st.binary_name; }
 String    os_get_current_filepath()     { return st.binary_filepath; }
 
-//////////////////////////////////////////////////////////////////////////
+////////////////////////////////
 // Memory
 #define OS_PAGE_SIZE 4096
 u8*   os_reserve(u64 size)                  { return (u8*)VirtualAlloc(0, size, MEM_RESERVE, PAGE_READWRITE); }
@@ -191,7 +191,7 @@ void  os_release(void* ptr, u64 size)       { VirtualFree(ptr, 0, MEM_RELEASE); 
 void* os_reserve_large(u64 size)            { return VirtualAlloc(0, size, MEM_RESERVE | MEM_COMMIT | MEM_LARGE_PAGES, PAGE_READWRITE); } // we commit on reserve because windows
 b32   os_commit_large(void* ptr, u64 size)  { return 1; }
 
-//////////////////////////////////////////////////////////////////////////
+////////////////////////////////
 // File
 OS_Handle os_file_open(String path, OS_AccessFlags flags) {
   Scratch scratch;
@@ -435,7 +435,7 @@ void os_process_create(String cmd) {
   is_process_alive = true;
 }
 
-///////////////////////////////////////////////////////////////////////////
+/////////////////////////////////
 // WinProc
 LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK win32_process_message(HWND hwnd, u32 msg, WPARAM w_param, LPARAM l_param) {

@@ -241,8 +241,8 @@ enum GFX_QueryType {
 };
 struct GFX_Callibration { u64 tsc, gpu; };
 
-////////////////////////////////////////////////////////////////////////
-// @Vulkan
+//////////////////////////////
+//~ Vulkan
 
 #if BUILD_DEBUG
 	#define vk_check(expr)                 \
@@ -338,8 +338,8 @@ void vk_loader_load_device();
 void vk_init_instance();
 void vk_init_device();
 
-////////////////////////////////////////////////////////////////////////
-// @Gfx
+//////////////////////////////
+//~ Gfx
 struct GFX_State {
 	Arena arena;
 	VkAllocationCallbacks allocator_;
@@ -389,7 +389,7 @@ struct GFX_State {
 	// u64 gpu_buf_address;
 	// u64 cpu_buf_address;
 
-	///////////////////////////////////
+	//////////////////////////////
 	// Vulkan loader
 	#define VK_GET_PROC_LIST \
 		X(GetInstanceProcAddr) \
@@ -527,7 +527,7 @@ struct GFX_State {
 	#define VK_INSTANCE_GET_PROC(name) g.name = (Glue(PFN_, vk##name))g.GetInstanceProcAddr(g.instance, Stringify(vk##name));
 	#define VK_DEVICE_GET_PROC(name) g.name = (Glue(PFN_, vk##name))g.GetDeviceProcAddr(vkdevice, Stringify(vk##name));
 
-	OS_Handle lib;
+	Lib lib;
 
 #define X(name) VK_DECL(name)
 	VK_GET_PROC_LIST;

@@ -119,93 +119,93 @@ f64 copy_sign(f64 x, f64 s);
 #define Million  1000000ull
 #define Billion  1000000000ull
 
-#define OffsetOf(T,m)        (u64)(&((T*)0)->m)
-#define ContainerOf(ptr,T,m) (T*)(((u8*)(ptr) - OffsetOf(T,m)))
+#define OffsetOf(T,m)      (u64)(&((T*)0)->m)
+#define ContainerOf(p,T,m) (T*)(((u8*)(p) - OffsetOf(T,m)))
 
 #define restrict       __restrict
 #define unreachable    __builtin_unreachable()
-#define bit_cast(T, x) __builtin_bit_cast(T, (x))
+#define bit_cast(T, v) __builtin_bit_cast(T, (v))
 
 typedef __builtin_va_list VaList;
 #define va_start(ap, param) __builtin_va_start(ap, param)
 #define va_end(ap) 									__builtin_va_end(ap)
 #define va_arg(ap, type) 			__builtin_va_arg(ap, type)
-#define va_copy(dest, src)  __builtin_va_copy(dest, src)
-#define alloca_with_align(size, align) (u8*)__builtin_alloca_with_align(size, (align)*8) // align in bits
-#define alloca(size) (u8*)__builtin_alloca(size)
+#define va_copy(dst, src)   __builtin_va_copy(dst, src)
+#define alloca_align(size, align) (u8*)__builtin_alloca_with_align(size, (align)*8) // align in bits
+#define alloca_buffer(size)       (u8*)__builtin_alloca(size)
+#define alloca_array(T, c)        (T*)alloca_align(sizeof(T) * (c), alignof(T))
+#define alloca_slice(T, c)         Slice{alloca_array(T, c), c}
 
 template<typename T> void swap(T& a, T& b) { T temp = a; a = b; b = temp; }
 
-no_debug f32 KB_from_bytes(u64 x);
-no_debug f32 MB_from_bytes(u64 x);
-no_debug f32 GB_from_bytes(u64 x);
+void mem_set(void* dst, i32 byte, u64 size);
+void mem_zero(void* dst, u64 size);
+void mem_copy(void* dst, void* src, u64 size);
+void mem_move(void* dst, void* src, u64 size);
+b32  mem_eq(void* a, void* b, u64 size);
 
-void mem_set(void *d, i32 byte, u64 size);
-void mem_zero(void *d, u64 size);
-void mem_copy(void* d, void* s, u64 size);
-b32  mem_match(void* a, void* b, u64 size);
-#define mem_zero_struct(x)       mem_zero((x), sizeof(*(x)))
-#define mem_zero_array(x, c)     mem_zero((x), sizeof(*(x)) * (c))
-#define mem_copy_struct(d, s)    mem_copy((d), (s), sizeof(*(d)))
-#define mem_copy_array(d, s, c)  mem_copy((d), (s), sizeof(*(d)) * (c))
-#define mem_match_struct(a, b)   mem_match((a), (b), sizeof(*(a)))
-#define mem_match_array(a, b, c) mem_match((a), (b), sizeof(*(a)) * (c))
+#define mem_zero_struct(v)      mem_zero((v), sizeof(*(v)))
+#define mem_zero_array(a, c)    mem_zero((a), sizeof(*(a)) * (c))
+#define mem_copy_struct(d, s)   mem_copy((d), (s), sizeof(*(d)))
+#define mem_copy_array(d, s, c) mem_copy((d), (s), sizeof(*(d)) * (c))
+#define mem_struct_eq(a, b)     mem_eq((a), (b), sizeof(*(a)))
+#define mem_array_eq(a, b, c)   mem_eq((a), (b), sizeof(*(a)) * (c))
 
-u64 align_up(u64 x, u64 a);
-u64 align_down(u64 x, u64 a);
-u64 align_pad_up(u64 x, u64 a);
-u64 align_pad_down(u64 x, u64 a);
-b32 is_aligned(u64 x, u64 a);
+u64 align_up(u64 x, u64 align);
+u64 align_down(u64 x, u64 align);
+u64 align_pad_up(u64 x, u64 align);
+u64 align_pad_down(u64 x, u64 align);
+b32 is_aligned(u64 x, u64 align);
 b32 is_pow2(u64 x);
 
-u64 clz64(u64 v);
-u32 clz32(u32 v);
-u64 ctz64(u64 v);
-u32 ctz32(u32 v);
-u32 count_ones(u64 v);
-u32 fls32(u32 size);
-u64 fls64(u64 size);
-u64 remove_lowest_bit(u64 v);
-u32 remove_highest_bit32(u32 v);
-u64 remove_highest_bit64(u64 v);
-#define set_flag(var, set, mask) ((set) ? (var) |= (mask) : (var) &= ~(mask))
+u64 clz64(u64 x);
+u32 clz32(u32 x);
+u64 ctz64(u64 x);
+u32 ctz32(u32 x);
+u32 count_ones(u64 x);
+u32 fls32(u32 x);
+u64 fls64(u64 x);
+u64 remove_lowest_bit(u64 x);
+u32 remove_highest_bit32(u32 x);
+u64 remove_highest_bit64(u64 x);
+#define set_flag(flags, set, flag) ((set) ? (flags) |= (flag) : (flags) &= ~(flag))
 #define bit_width(x) (64 - __builtin_clzll(x))
 
 #define Max(a, b)              ((a) > (b) ? (a) : (b))
 #define Min(a, b)              ((a) < (b) ? (a) : (b))
-#define Max3(a, b, c)          Max(Max((a),(b)), (c))
-#define Min3(a, b, c)          Min(Min((a),(b)), (c))
-#define ClampTop(x, a)         Min((x), (a))
-#define ClampBot(x, a)         Max((x), (a))
-#define Clamp(x, a, b)         ((x) < (a) ? (a) : (x) > (b) ? (b) : (x))
+#define Max3(a, b, c)          Max(Max((a), (b)), (c))
+#define Min3(a, b, c)          Min(Min((a), (b)), (c))
+#define ClampTop(x, top)       Min((x), (top))
+#define ClampBot(x, bot)       Max((x), (bot))
+#define Clamp(x, lo, hi)       ((x) < (lo) ? (lo) : (x) > (hi) ? (hi) : (x))
 #define Clamp01(x)             Clamp((x), 0, 1)
 #define Clamp11(x)             Clamp((x), -1, 1)
-#define ReverseClamp(x, a, b)  ((x) < (a) ? (b) : (b) < (x) ? (a) : (x))
+#define ReverseClamp(x, lo, hi)((x) < (lo) ? (hi) : (hi) < (x) ? (lo) : (x))
 #define Square(x)              ((x) * (x))
 #define Cube(x)                ((x) * (x) * (x))
 #define Sign(x)                (((x) < 0) ? -1 : 1)
 #define Abs(x)                 (((x) < 0) ? -(x) : (x))
-#define InRange(a, x, b)							((a) <= (x) && (x) < (b))
-#define IsBetween(a, x, b)					((a) <= (x) && (x) <= (b))
+#define InRange(x, lo, hi)					((lo) <= (x) && (x) < (hi))
+#define IsBetween(x, lo, hi)			((lo) <= (x) && (x) <= (hi))
 
-u64 div_ceil(u64 x, u64 b);
-u64 round_up(u64 x, u64 a);
-u64 round_down(u64 x, u64 a);
+u64 div_ceil(u64 x, u64 d);
+u64 round_up(u64 x, u64 step);
+u64 round_down(u64 x, u64 step);
 u32 next_pow2(u32 x);
 u32 prev_pow2(u32 x);
 
-#define ArrayCount(x)   (sizeof((x)) / sizeof((x)[0]))
-#define ArrayZero(arr)  mem_zero((arr), sizeof((arr)))
+#define ArrayCount(a)   (sizeof((a)) / sizeof((a)[0]))
+#define ArrayZero(a)  mem_zero((a), sizeof((a)))
 #define ArrayCopy(d, s) mem_copy((d), (s), sizeof((d)))
 #define Assign(a,b)    (*((u8**)(&(a))) = (u8*)(b))
 #define _Stringify(S)  #S
 #define Stringify(S)   _Stringify(S)
 #define _Glue(A,B)     A##B
 #define Glue(A,B)      _Glue(A,B)
-#define Def(val, def)    								((val) ? (val) : (def))
-#define DefSet(val, def) 								((!val) ? (val) = (def) : (val))
-#define DefIf(val, expr, def) 			((val) == (expr) ? (def) : (val))
-#define DefIfSet(val, expr, def) ((val) == (expr) ? (val) = (def) : (val))
+#define Def(v, def)    								((v) ? (v) : (def))
+#define DefSet(v, def) 								((!v) ? (v) = (def) : (v))
+#define DefIf(v, expr, def) 			((v) == (expr) ? (def) : (v))
+#define DefIfSet(v, expr, def) ((v) == (expr) ? (v) = (def) : (v))
 #define MakeId(T) struct T {u32 idx : 24, gen : 8;}
 #define For 																						for(;;)
 #define Loop(it, c)          					for(i32 it = 0; it < c; it++)
@@ -216,16 +216,6 @@ u32 prev_pow2(u32 x);
 #define LoopRange(it, range)      for(i32 it = (range).min; it < (range).max; it++)
 #define LoopNode(it, first)       for(var* it = first; it != 0; it = it->next)
 #define LoopNodeReverse(it, last) for(var* it = last; it != 0; it = it->prev)
-// #define LoopINode(it, first, arr) for(var it = first; it != 0; it = (arr)[it].next)
-// #define LoopINodeEx(it, first, arr, suffix)	for(var it = first; (it)suffix != 0; it = (arr)[(it)suffix].next)
-
-// #define X(a, ...) X_IMPL(a, ##__VA_ARGS__, 3)
-// #define X_IMPL(a, value, ...) x_foo(a, value)
-
-// #define X_1(a) x_foo(a, 3)
-// #define X_2(a, value) x_foo(a, value)
-// #define X_SELECT(_1, _2, NAME, ...) NAME
-// #define X(...) X_SELECT(__VA_ARGS__, X_2, X_1)(__VA_ARGS__)
 
 #define Trap() __builtin_trap()
 #define DebugTrap() __builtin_debugtrap()
@@ -245,7 +235,7 @@ u32 prev_pow2(u32 x);
 	#define AssertOk(x) x
 #endif
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Atomic Operations
 #define ATOMIC_SEQ_CST 	__ATOMIC_SEQ_CST
 #define ATOMIC_RELAXED __ATOMIC_RELAXED
@@ -275,12 +265,12 @@ u32 prev_pow2(u32 x);
 #define atomic_nand(x, v)  atomic_nand_explicit((x), (v), ATOMIC_SEQ_CST)
 #define atomic_xor(x, v)   atomic_xor_explicit((x), (v), ATOMIC_SEQ_CST)
 #define atomic_swap(x, v)  atomic_swap_explicit((x), (v), ATOMIC_SEQ_CST)
-#define atomic_cmp_swap(x, expect, v) atomic_cmp_swap_explicit((x), (expect), (v), (ATOMIC_SEQ_CST), (ATOMIC_SEQ_CST))
+#define atomic_cmp_swap(x, expect, v)      atomic_cmp_swap_explicit((x), (expect), (v), (ATOMIC_SEQ_CST), (ATOMIC_SEQ_CST))
 #define atomic_cmp_swap_weak(x, expect, v) atomic_cmp_swap_weak_explicit((x), (expect), (v), (ATOMIC_SEQ_CST), (ATOMIC_SEQ_CST))
 #define atomic_cmp_set(x, expect, v) 					({typeof(*(x)) temp = expect; atomic_cmp_swap(x, &temp, v);})
 #define atomic_cmp_swap_old(x, expect, v) ({typeof(*(x)) temp = expect; atomic_cmp_swap(x, &temp, v); temp;})
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Defer
 struct _DeferDummy {};
 template <typename F> struct _Defer { F f; ~_Defer() { f(); } };
@@ -289,96 +279,96 @@ template <typename F> _Defer<F> operator+(_DeferDummy, F f) { return {f}; }
 #define DeferLoop(begin, end) for(int _i_ = ((begin), 1); _i_; _i_ = 0, (end))
 #define DeferLoopIf(begin, end) for(int _i_ = (begin); _i_; _i_ = false, (end))
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Circular Linked List
-#define cdll_list_init_ex(a, n, next, prev) \
-	(a[n].next = n,                        \
+#define cdll_list_init_ex(a, n, next, prev)         \
+	(a[n].next = n,                                    \
 		a[n].prev = n)
 #define cdll_insert_before_ex(a, at, n, next, prev) \
-	a[n].next = at;                            \
-	a[n].prev = a[at].prev;                    \
-	a[a[at].prev].next = n;                    \
+	a[n].next = at;                                    \
+	a[n].prev = a[at].prev;                            \
+	a[a[at].prev].next = n;                            \
 	a[at].prev = n;
-#define cdll_insert_after_ex(a, at, n, next, prev) \
-	a[n].next = a[at].next;                      \
-	a[n].prev = at;                              \
-	a[a[at].next].prev = n;                      \
+#define cdll_insert_after_ex(a, at, n, next, prev)  \
+	a[n].next = a[at].next;                            \
+	a[n].prev = at;                                    \
+	a[a[at].next].prev = n;                            \
 	a[at].next = n;
-#define cdll_remove_ex(a, n, next, prev) \
-	a[a[n].next].prev = a[n].prev;           \
+#define cdll_remove_ex(a, n, next, prev)            \
+	a[a[n].next].prev = a[n].prev;                     \
 	a[a[n].prev].next = a[n].next;
 #define cdll_init(a, x) 													cdll_list_init_ex(a, x, next, prev)
 #define cdll_insert_before(a, at, n) cdll_insert_before_ex(a, at, n, next, prev)
 #define cdll_insert_after(a, at, n) 	cdll_insert_after_ex(a, at, n, next, prev)
 #define cdll_remove(a, n) 											cdll_remove_ex(a, n, next, prev)
 
-#define pcdll_init_ex(at, next, prev) \
-	(at)->next = at;                   \
+#define pcdll_init_ex(at, next, prev)             \
+	(at)->next = at;                                 \
 	(at)->prev = at;
 #define pcdll_insert_before_ex(at, n, next, prev) \
-	(n)->next = (at);                        \
-	(n)->prev = (at)->prev;                  \
-	(at)->prev->next = n;                    \
+	(n)->next = (at);                                \
+	(n)->prev = (at)->prev;                          \
+	(at)->prev->next = n;                            \
 	(at)->prev = n;
-#define pcdll_insert_after_ex(at, n, next, prev) \
-	(n)->next = (at)->next;                    \
-	(n)->prev = at;                            \
-	(at)->next->prev = n;                      \
+#define pcdll_insert_after_ex(at, n, next, prev)  \
+	(n)->next = (at)->next;                          \
+	(n)->prev = at;                                  \
+	(at)->next->prev = n;                            \
 	(at)->next = n;
-#define pcdll_remove_ex(n, next, prev) \
-	(n)->next->prev = (n)->prev;           \
+#define pcdll_remove_ex(n, next, prev)            \
+	(n)->next->prev = (n)->prev;                     \
 	(n)->prev->next = (n)->next;
 #define pcdll_init(at) pcdll_init_ex(at, next, prev)
 #define pcdll_insert_before(at, n) pcdll_insert_before_ex(at, n, next, prev)
 #define pcdll_insert_after(at, n) pcdll_insert_after_ex(at, n, next, prev)
 #define pcdll_remove(n)	pcdll_remove_ex(n, next, prev)
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Doulby Linked List
-#define dll_push_back_ex(arr, first, last, n, next, prev)  \
-	((arr)[n].prev = (last),                                \
-		(arr)[n].next = 0,                                     \
-		((last) ? ((arr)[last].next = (n)) : ((first) = (n))), \
-		(last) = (n))
-#define dll_remove_ex(arr, first, last, n, next, prev)           \
-	(((arr)[n].prev ? ((arr)[(arr)[n].prev].next = (arr)[n].next) \
-																	: ((first) = (arr)[n].next)),                 \
-		((arr)[n].next ? ((arr)[(arr)[n].next].prev = (arr)[n].prev) \
-																	: ((last) = (arr)[n].prev)))
-#define dll_push_back(arr, first, last, n)  dll_push_back_ex(arr, first, last, n, next, prev)
-#define dll_remove(arr, first, last, n)     dll_remove_ex(arr, first, last, n, next, prev)
+#define dll_push_back_ex(a, f, l, n, next, prev)         \
+	((a)[n].prev = (l),                                     \
+		(a)[n].next = 0,                                       \
+		((l) ? ((a)[l].next = (n)) : ((f) = (n))),             \
+		(l) = (n))
+#define dll_remove_ex(a, f, l, n, next, prev)            \
+	(((a)[n].prev ? ((a)[(a)[n].prev].next = (a)[n].next)   \
+																	: ((f) = (a)[n].next)),                 \
+		((a)[n].next ? ((a)[(a)[n].next].prev = (a)[n].prev)   \
+																	: ((l) = (a)[n].prev)))
+#define dll_push_back(a, f, l, n)  dll_push_back_ex(a, f, l, n, next, prev)
+#define dll_remove(a, f, l, n)     dll_remove_ex(a, f, l, n, next, prev)
 
-#define pdll_list_push_back_ex(first, last, n, next, prev)    \
-	((n)->prev = (last),                                \
-	 (n)->next = nil,                                  \
-	 ((last) ? ((last)->next = (n)) : ((first) = (n))), \
-	 (last) = (n))
-#define pdll_list_remove_ex(first, last, n, next, prev) \
-	(((n)->prev ? ((n)->prev->next = (n)->next)   \
-													: ((first) = (n)->next)),         \
-		((n)->next ? ((n)->next->prev = (n)->prev)   \
-													: ((last) = (n)->prev)))
-#define pdll_list_push_back(first, last, n)  pdll_list_push_back_ex(first, last, n, next, prev)
-#define pdll_list_remove(first, last, n)     pdll_list_remove_ex(first, last, n, next, prev)
+#define pdll_list_push_back_ex(f, l, n, next, prev)    \
+	((n)->prev = (l),                                     \
+	 (n)->next = nil,                                     \
+	 ((l) ? ((l)->next = (n)) : ((f) = (n))),             \
+	 (l) = (n))
+#define pdll_list_remove_ex(f, l, n, next, prev)       \
+	(((n)->prev ? ((n)->prev->next = (n)->next)           \
+													: ((f) = (n)->next)),                     \
+		((n)->next ? ((n)->next->prev = (n)->prev)           \
+													: ((l) = (n)->prev)))
+#define pdll_list_push_back(f, l, n)  pdll_list_push_back_ex(f, l, n, next, prev)
+#define pdll_list_remove(f, l, n)     pdll_list_remove_ex(f, l, n, next, prev)
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Singly Linked List
-#define psll_stack_push_ex(first, n, next) \
-	((n)->next = (first), (first) = (n))
-#define psll_stack_pop_ex(first, next) \
-	((first) = (first)->next)
-#define psll_stack_push(first, n)       psll_stack_push_ex(first, n, next)
-#define psll_stack_pop(first)           psll_stack_pop_ex(first, next)
+#define psll_stack_push_ex(f, n, next)              \
+	((n)->next = (f), (f) = (n))
+#define psll_stack_pop_ex(f, next)                  \
+	((f) = (f)->next)
+#define psll_stack_push(f, n)       psll_stack_push_ex(f, n, next)
+#define psll_stack_pop(f)           psll_stack_pop_ex(f, next)
 
-#define psll_queue_push_ex(first, last, n, next)         \
+#define psll_queue_push_ex(f, l, n, next)           \
 	((n)->next = nil,                                  \
-		((last) ? ((last)->next = (n)) : ((first) = (n))), \
-		(last) = (n))
-#define psll_queue_pop_ex(first, last, next)          \
-	(((first) == (last)) ? ((first) = (last) = nil) \
-																						: ((first) = (first)->next))
-#define psll_queue_push(first, last, n) psll_queue_push_ex(first, last, n, next)
-#define psll_queue_pop(first, lsat, n)  psll_queue_pop_ex(first, last, next)
+		((l) ? ((l)->next = (n)) : ((f) = (n))),          \
+		(l) = (n))
+#define psll_queue_pop_ex(f, l, next)               \
+	(((f) == (l)) ? ((f) = (l) = nil)                  \
+																						: ((f) = (f)->next))
+#define psll_queue_push(f, l, n) psll_queue_push_ex(f, l, n, next)
+#define psll_queue_pop(f, l, n)  psll_queue_pop_ex(f, l, next)
 
 #define cpu_pause() __builtin_ia32_pause()
 #define cpu_now() __rdtsc()
@@ -389,7 +379,6 @@ typedef u32 Futex;
 struct Mutex { Futex futex; };
 struct CondVar { Futex futex; };
 struct Semaphore { Futex futex; };
-struct OS_Handle { u64 v; };
 
 struct String {
 	u8* str;
@@ -397,11 +386,6 @@ struct String {
 	String() = default;
 	no_debug String(const char* str_);
 	no_debug String(u8* str, u64 size):str(str),size(size){}
-};
-
-struct HotReloadData {
-	void* ctx;
-	String lib_path;
 };
 
 b32  bitset_get(u64* b, u64 i)    { return (b[i >> 6] >> (i & 63)) & 1; }
@@ -414,6 +398,27 @@ void bitset_assign(u64* b, u64 i, b32 v) {
 	w = (w & ~m) | (u64(v != 0) * m);
 }
 
+struct BitPool4K {
+	u64 top;
+	u64 leaf[64];
+};
+u64 bitpool_alloc(BitPool4K& p) {
+	Assert(p.top);
+	u64 i = ctz64(~p.top);
+	u64 j = ctz64(~p.leaf[i]);
+	p.leaf[i] |= p.leaf[i] + 1;
+	if(p.leaf[i] == ~0) p.top |= 1ull << i;
+	return i * 64 + j;
+}
+void bitpool_free(BitPool4K& p, u64 i) {
+	Assert(i < 4096);
+	Assert(p.leaf[i / 64] & (1ull << (i % 64))); 
+	p.leaf[i / 64] &= ~(1ull << (i % 64));
+	p.top          &= ~(1ull << (i / 64));
+}
+
+//////////////////////////////
+// Ring
 struct RingBuffer {
 	u8* base;
 	u64 size;
@@ -425,23 +430,22 @@ u64 ring_used(RingBuffer& r);
 u64 ring_free(RingBuffer& r);
 b32 ring_empty(RingBuffer& r);
 void ring_reset(RingBuffer& r);
-void ring__plan_nowrap(RingBuffer& r, u64 pos, u64 bytes, u64 align, u64* out_offset, u64* out_advance);
-void ring__copy_in(RingBuffer& r, u64 offset, void* src, u64 bytes);
-void ring__copy_out(RingBuffer& r, u64 offset, void* dst, u64 bytes);
-b32 ring_try_alloc(RingBuffer& r, u64 bytes, u64* out_offset, u64 align = 1);
-u64 ring_alloc(RingBuffer& r, u64 bytes, u64 align = 1);
+b32 ring_try_alloc(RingBuffer& r, u64 size, u64* out_offset, u64 align = 1);
+u64 ring_alloc(RingBuffer& r, u64 size, u64 align = 1);
 void ring_release_to(RingBuffer& r, u64 pos);
-void ring_release(RingBuffer& r, u64 bytes);
-b32 ring_try_write(RingBuffer& r, void* src, u64 bytes, u64* out_offset = 0);
-b32 ring_try_write_nowrap(RingBuffer& r, void* src, u64 bytes, u64* out_offset = 0);
-u64 ring_write(RingBuffer& r, void* src, u64 bytes);
-u64 ring_write_nowrap(RingBuffer& r, void* src, u64 bytes);
-b32 ring_try_peek(RingBuffer& r, void* dst, u64 bytes);
-b32 ring_try_read(RingBuffer& r, void* dst, u64 bytes, u64* out_offset = 0);
-b32 ring_try_read_nowrap(RingBuffer& r, void* dst, u64 bytes, u64* out_offset = 0);
-u64 ring_read(RingBuffer& r, void* dst, u64 bytes);
-u64 ring_read_nowrap(RingBuffer& r, void* dst, u64 bytes);
+void ring_release(RingBuffer& r, u64 size);
+b32 ring_try_write(RingBuffer& r, void* src, u64 size, u64* out_offset = 0);
+b32 ring_try_write_nowrap(RingBuffer& r, void* src, u64 size, u64* out_offset = 0);
+u64 ring_write(RingBuffer& r, void* src, u64 size);
+u64 ring_write_nowrap(RingBuffer& r, void* src, u64 size);
+b32 ring_try_peek(RingBuffer& r, void* dst, u64 size);
+b32 ring_try_read(RingBuffer& r, void* dst, u64 size, u64* out_offset = 0);
+b32 ring_try_read_nowrap(RingBuffer& r, void* dst, u64 size, u64* out_offset = 0);
+u64 ring_read(RingBuffer& r, void* dst, u64 size);
+u64 ring_read_nowrap(RingBuffer& r, void* dst, u64 size);
 
+//////////////////////////////
+// Slice
 template<typename T> struct Slice {
 	T* data;
 	u64 count;
@@ -465,6 +469,7 @@ template<typename T> no_debug Slice<T> slice_chop(Slice<T> a, u64 n)            
 template<typename T> no_debug u64 slice_bytes(Slice<T> s)  { return s.count * sizeof(T); }
 template<typename T> no_debug Bytes bytes_from(Slice<T> s) { return {(u8*)s.data, s.count * sizeof(T)}; }
 template<typename T> no_debug Bytes bytes_from(T* s)       { return {(u8*)s, sizeof(T)}; }
+no_debug Bytes bytes_from(String s) { return {s.str, (s.size)}; }
 
 template<typename To, typename From> no_debug Slice<To> slice_cast(Slice<From> s) {
 	Assert((s.count * sizeof(From)) % sizeof(To) == 0);
@@ -475,7 +480,7 @@ template<typename T> no_debug void slice_copy(Slice<T> dst, Slice<T> src) { Asse
 template<typename T> void slice_reverse(Slice<T> s) { Loop(i, s.count/2) swap(s[i], s[s.count - 1 - i]); }
 void mem_copy(void* d, Bytes s);
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Coroutine
 #define CO_MAX_DEPTH  2
 #define CO_ARENA_SIZE 32
@@ -580,6 +585,8 @@ void _co_pop(Co* co, u32 d);
 // f32x4 simd_clamp(f32x4 a, f32x4 x, f32x4 b);
 // f32x4 simd_clamp01(f32x4 x);
 
+//////////////////////////////
+// Log
 enum LogLevel {
 	LogLevel_Trace = 1,
 	LogLevel_Debug,
@@ -607,8 +614,8 @@ void println(String fmt, ...);
 	#define log_error(message, ...)
 #endif
 
-////////////////////////////////////////////////////////////////////////
-// @Math
+//////////////////////////////
+//~ Math
 #define PI 											3.14159265358f
 #define TAU           (PI * 2)
 #define EULER    	    2.71828182846f
@@ -622,7 +629,6 @@ union V2u   {struct{u32 x,y;}; u32 v[2];};
 union V2i   {struct{i32 x,y;}; i32 v[2];};
 union V2f16 {struct{f16 x,y;}; f16 v[2];};
 union V2    {struct{f32 x,y;}; f32 v[2];};
-typedef V2i V2b;
 
 union V3u8  {struct{u8 x,y,z;}; u8 v[3];};
 union V3i8  {struct{i8 x,y,z;}; i8 v[3];};
@@ -632,11 +638,10 @@ union V3u   {struct{u32 x,y,z;}; u32 v[3];};
 union V3i   {struct{i32 x,y,z;}; i32 v[3];};
 union V3f16 {struct{f16 x,y,z;}; f16 v[3];};
 union V3    {struct{f32 x,y,z;}; struct{V2 xy;}; f32 v[3];};
-typedef V3i V3b;
 
-union V4   {struct{f32 x,y,z,w;}; V3 xyz; f32 v[4];};
 union V4u8 {struct{u8 x,y,z,w;}; u8 v[4];};
 union V4u  {struct{u32 x,y,z,w;}; u32 v[4];};
+union V4   {struct{f32 x,y,z,w;}; V3 xyz; f32 v[4];};
 struct M2x2 {f32 v[2][2];};
 struct M3x2 {f32 v[3][2];};
 struct M3x3 {f32 v[3][3];};
@@ -652,12 +657,10 @@ union Rng2u    {struct{V2u min,max;}; struct{u32 x0,y0,x1,y1;};};
 union Rng3     {struct{V3 min,max;}; struct {f32 x0,y0,z0,x1,y1,z1;};};
 
 struct Transform { V3 pos; V4 rot; V3 scale; };
-struct Ray 						{ V3 pos; V3 dir; };
-struct Polar2 			{ f32 r; f32 theta; };
-struct Plane 				{ V3 norm; f32 dist; };
+struct Ray 						{ V3 pos, dir; };
 struct Frustum 		{ V4 planes[6]; };
-struct Orbit2 { V2 center; f32 radius, angle; };
-struct Orbit3 { V3 center; V3 u, v; f32 radius, angle; };
+// struct Orbit2 { V2 center; f32 radius, angle; };
+// struct Orbit3 { V3 center; V3 u, v; f32 radius, angle; };
 
 V2 v2(f32 x);
 V2 v2(V2u v);
@@ -695,8 +698,7 @@ V4 v4(V3 xyz, f32 w);
 	0,0,0,1  \
 }
 
-////////////////////////////////////////////////////////////////////////
-// Float Ops
+// Float Ops ---------------------------
 no_debug f32 Sin(f32 x);
 no_debug f32 Cos(f32 x);
 no_debug f32 Tan(f32 x);
@@ -704,11 +706,11 @@ no_debug f32 Asin(f32 x);
 no_debug f32 Acos(f32 x);
 no_debug f32 Atan2(f32 y, f32 x);
 no_debug f32 Sqrt(f32 x);
-no_debug f32 Pow(f32 a, f32 b);
+no_debug f32 Pow(f32 x, f32 p);
 no_debug f32 Floor(f32 x);
 no_debug f32 Ceil(f32 x);
 no_debug f32 Round(f32 x);
-no_debug f32 Mod(f32 a, f32 b);
+no_debug f32 Mod(f32 a, f32 m);
 no_debug f32 Trunc(f32 x);
 no_debug f32 Exp(f32 x);
 no_debug f32 Loge(f32 x);
@@ -756,86 +758,80 @@ u16 rotate_left16(u16 x, i32 k);
 u32 rotate_left32(u32 x, i32 k);
 u64 rotate_left64(u64 x, i32 k);
 
-////////////////////////////////////////////////////////////////////////
-// Hash
+// Hash ---------------------------
 #define HASH_DEFAULT_SEED 0x9e3779b97f4a7c15ull
-u64 hash_bytes(Bytes data, u64 seed = HASH_DEFAULT_SEED);
+u64 hash_bytes(Bytes bytes, u64 seed = HASH_DEFAULT_SEED);
 u64 hash(u64 x);
 u64 hash(u64 a, u64 b);
 u64 hash(u64 a, u64 b, u64 c);
 u64 hash(u64 a, u64 b, u64 c, u64 d);
-u64 hash(String x, u64 seed = HASH_DEFAULT_SEED);
+u64 hash(String s, u64 seed = HASH_DEFAULT_SEED);
 
-////////////////////////////////////////////////////////////////////////
-// Random
-no_debug u64 rand_u64();
-no_debug u32 rand_u32();
-no_debug u32 rand_u32_max(u32 max);
-no_debug u32 rand_u32_range(u32 min, u32 max);
-no_debug i32 rand_i32();
-no_debug i32 rand_i32_max(i32 max);
-no_debug i32 rand_i32_range(i32 min, i32 max);
-no_debug f32 rand_f32();
-no_debug f32 rand_f32_11();
-no_debug f32 rand_f32_max(f32 max);
-no_debug f32 rand_f32_range(f32 min, f32 max);
-no_debug f32 rand_f32_around(f32 base, f32 radius);
-no_debug f32 rand_f32_signed(f32 magnitude);
-no_debug b32 rand_b32();
-void rand_seed(u64 seed);
-template<typename T> void rand_shuffle(Slice<T> data) {
-	Loop(i, data.count) {
-		u32 j = rand_u32_max(data.count);
-		swap(data[i], data[j]);
+// Random ---------------------------
+no_debug u64 rand_u64(u64* s);
+no_debug u32 rand_u32(u64* s);
+no_debug u32 rand_u32_max(u64* s, u32 max);
+no_debug u32 rand_u32_range(u64* s, u32 min, u32 max);
+no_debug i32 rand_i32(u64* s);
+no_debug i32 rand_i32_max(u64* s, i32 max);
+no_debug i32 rand_i32_range(u64* s, i32 min, i32 max);
+no_debug f32 rand_f32(u64* s);
+no_debug f32 rand_f32_11(u64* s);
+no_debug f32 rand_f32_max(u64* s, f32 max);
+no_debug f32 rand_f32_range(u64* s, f32 min, f32 max);
+no_debug f32 rand_f32_around(u64* s, f32 base, f32 radius);
+no_debug f32 rand_f32_signed(u64* s, f32 magnitude);
+no_debug b32 rand_b32(u64* s);
+no_debug b32 rand_f32_chance(u64* s, f32 chance);
+template<typename T> void rand_shuffle(u64* s, Slice<T> a) {
+	Loop(i, a.count) {
+		u32 j = rand_u32_max(s, a.count);
+		swap(a[i], a[j]);
 	}
 }
-template<typename T> T rand_choice(Slice<T> s) { return s[rand_u32()%s.count]; }
-V2 rand_on_circle();
-V2 rand_in_circle();
-V3 rand_on_sphere();
-V3 rand_in_sphere();
+template<typename T> T rand_choice(u64* s, Slice<T> a) { return a[rand_u32(s)%a.count]; }
+V2 rand_on_circle(u64* state);
+V2 rand_in_circle(u64* state);
+V3 rand_on_sphere(u64* state);
+V3 rand_in_sphere(u64* state);
 
-V2 v2_rand_range(V2 a, V2 b);
-V2 v2_rand();
-V2 v2_rand_11();
-V3 v3_rand_range(V3 a, V3 b);
-V3 v3_rand();
-V3 v3_rand_11();
+V2 v2_rand_range(u64* s, V2 a, V2 b);
+V3 v3_rand_range(u64* s, V3 a, V3 b);
 
-////////////////////////////////////////////////////////////////////////
-// Misc
-f32 safe_divn(f32 a, f32 b, f32 n);
-f32 safe_div0(f32 a, f32 b);
-f32 safe_div1(f32 a, f32 b);
-i32 wrap_i32(i32 x, i32 min, i32 max);
-f32 wrap_f32(f32 x, f32 min, f32 max);
+// Misc ---------------------------
+f32 safe_divn(f32 x, f32 d, f32 n);
+f32 safe_div0(f32 x, f32 d);
+f32 safe_div1(f32 x, f32 d);
+u32 wrap(u32 x, u32 lo, u32 hi);
+i32 wrap(i32 x, i32 lo, i32 hi);
+f32 wrap(f32 x, f32 lo, f32 hi);
 f32 lerp(f32 a, f32 b, f32 t);
-f64 lerp_f64(f64 a, f64 b, f64 t);
+f64 lerp(f64 a, f64 b, f64 t);
 f32 lerp_clamp(f32 a, f32 b, f32 t);
 f32 unlerp(f32 a, f32 b, f32 x);
-f64 unlerp_f64(f64 a, f64 b, f64 x);
-f32 remap(f32 x, f32 old_min, f32 old_max, f32 new_min, f32 new_max);
-f32 remap(f32 x, f32 old_max, f32 new_max);
-f64 remap_f64(f64 x, f64 old_min, f64 old_max, f64 new_min, f64 new_max);
-f64 remap_f64(f64 x, f64 old_max, f64 new_max);
-f32 remap_clamp(f32 x, f32 old_min, f32 old_max, f32 new_min, f32 new_max);
+f64 unlerp(f64 a, f64 b, f64 x);
+f32 remap(f32 x, f32 from_lo, f32 from_hi, f32 to_lo, f32 to_hi);
+f64 remap(f64 x, f64 from_lo, f64 from_hi, f64 to_lo, f64 to_hi);
+f32 remap_clamp(f32 x, f32 from_lo, f32 from_hi, f32 to_lo, f32 to_hi);
 f32 approach(f32 from, f32 to, f32 step);
 
-f32 exp_decay(f32 x, f32 target, f32 decay, f32 dt);
+f32 exp_decay(f32 from, f32 to, f32 rate, f32 dt);
+f32 exp_decay_halflife(f32 from, f32 to, f32 rate, f32 dt);
 
-f32 wrap_2pi(f32 a);
-f32 wrap_pi(f32 a);
+f32 wrap_2pi(f32 x);// 0..2pi
+f32 wrap_pi(f32 x); // -pi..pi
+
 f32 angle_delta(f32 from, f32 to);
 f32 angle_delta_cw(f32 from, f32 to);
 f32 angle_delta_ccw(f32 from, f32 to);
 f32 angle_delta_longest(f32 from, f32 to);
 f32 angle_approach(f32 from, f32 to, f32 step);
 
-Polar2 cartesian_to_polar(V2 p);
-V2 polar_to_cartesian(Polar2 p);
+V2 polar_from_cartesian(V2 p);
+V2 cartesian_from_polar(V2 p);
 
-V2 orbit_pos(Orbit2 o);
-V3 orbit_pos(Orbit3 o);
+// V2 orbit_pos(Orbit2 o);
+// V3 orbit_pos(Orbit3 o);
 
 V3 spherical_coord(f32 r, f32 theta, f32 phi);
 V3 cylindrical_coord(f32 r, f32 theta, f32 z);
@@ -851,29 +847,28 @@ f32 v3_falloff(V3 p, V3 center, f32 radius, f32 max);
 V3 v3_bezier2(V3 p0, V3 p1, V3 p2, f32 t);
 V3 v3_bezier3(V3 p0, V3 p1, V3 p2, V3 p3, f32 t);
 
-V2 ndc_to_screen(V2 ndc);
-V2 screen_to_ndc(V2 p);
-b32 world_to_screen(M4x4 view_proj, V3 p, V2* out, f32* out_depth = nil);
-V3 screen_to_world(M4x4 inv_view_proj, V2 p, f32 ndc_z);
-Ray screen_to_ray(M4x4 inv_view_proj, V3 pos, V2 p);
+V2 screen_from_ndc(V2 ndc, V2 dim);
+V2 ndc_from_screen(V2 p, V2 dim);
+b32 screen_from_world(M4x4 view_proj, V2 dim, V3 p, V2* out, f32* out_depth);
+V3 world_from_screen(M4x4 inv_view_proj, V2 dim, V2 p, f32 ndc_z);
+Ray ray_from_screen(M4x4 inv_view_proj, V2 dim, V3 pos, V2 p);
 b32 ray_plane(Ray r, V3 plane_p, V3 plane_n, V3* out_hit);
-b32 screen_to_ground(M4x4 inv_view_proj, V3 pos, V2 p, f32 ground_y, V3* out_hit);
+b32 ground_from_screen(M4x4 inv_view_proj, V2 dim, V3 pos, V2 p, f32 ground_y, V3* out_hit);
 
 Frustum frustum_from_viewproj(M4x4 m);
 b32 frustum_intersects_sphere(Frustum f, V3 c, f32 r);
 b32 frustum_intersects_aabb(Frustum f, Rng3 aabb);
 
-////////////////////////////////////////////////////////////////////////
-// Vector2
+// Vector2 ---------------------------
 no_debug V2  operator+(V2 a, V2 b);
 no_debug V2  operator-(V2 a, V2 b);
-no_debug V2  operator*(V2 v, f32 scalar);
-no_debug V2  operator*(f32 scalar, V2 v);
-no_debug V2  operator/(V2 v, f32 scalar);
+no_debug V2  operator*(V2 v, f32 s);
+no_debug V2  operator*(f32 s, V2 v);
+no_debug V2  operator/(V2 v, f32 s);
 no_debug V2  operator+=(V2& a, V2 b);
 no_debug V2  operator-=(V2& a, V2 b);
-no_debug V2  operator*=(V2& v, f32 scalar);
-no_debug V2  operator/=(V2& v, f32 scalar);
+no_debug V2  operator*=(V2& v, f32 s);
+no_debug V2  operator/=(V2& v, f32 s);
 no_debug b32 operator==(V2 a, V2 b);
 no_debug b32 operator!=(V2 a, V2 b);
 no_debug V2  operator-(V2 v);
@@ -884,23 +879,23 @@ no_debug b32 operator!=(V2u a, V2u b);
 no_debug V2  v2_abs(V2 v);
 no_debug V2  v2_min(V2 a, V2 b);
 no_debug V2  v2_max(V2 a, V2 b);
-no_debug V2  v2_clamp(V2 min, V2 v, V2 max);
-no_debug V2  v2_sign(V2 v);
+no_debug V2  v2_clamp(V2 v, V2 lo, V2 hi);
+no_debug V2  v2_copy_sign(V2 v, V2 s);
 no_debug V2  v2_invert(V2 v);
-no_debug V2b v2_greater(V2 a, V2 b);
-no_debug V2b v2_less(V2 a, V2 b);
-no_debug b32 v2_greater_all(V2 a, V2 b);
-no_debug b32 v2_less_all(V2 a, V2 b);
-no_debug b32 v2_greater_any(V2 a, V2 b);
-no_debug b32 v2_less_any(V2 a, V2 b);
+no_debug V2i v2_gt(V2 a, V2 b);
+no_debug V2i v2_lt(V2 a, V2 b);
+no_debug b32 v2_gt_all(V2 a, V2 b);
+no_debug b32 v2_lt_all(V2 a, V2 b);
+no_debug b32 v2_gt_any(V2 a, V2 b);
+no_debug b32 v2_lt_any(V2 a, V2 b);
 no_debug V2  v2_swizzle(V2 v, u32 x, u32 y);
 no_debug V3  v2_swizzle(V2 v, u32 x, u32 y, u32 z);
 
 no_debug f32 v2_len(V2 v);
-no_debug f32 v2_len_sqr(V2 v);
+no_debug f32 v2_len_sq(V2 v);
 no_debug V2  v2_norm(V2 v);
 no_debug f32 v2_dist(V2 a, V2 b);
-no_debug f32 v2_dist_sqr(V2 a, V2 b);
+no_debug f32 v2_dist_sq(V2 a, V2 b);
 no_debug f32 v2_dot(V2 a, V2 b);
 no_debug f32 v2_cross(V2 a, V2 b);
 no_debug V2  v2_lerp(V2 a, V2 b, f32 t);
@@ -916,30 +911,28 @@ no_debug f32 v2_angle(V2 a, V2 b);
 no_debug f32 v2_angle(V2 v);
 no_debug V2  v2_from_angle(f32 rad);
 
-V2 v2_approach(V2 current, V2 target, f32 step);
-V2 v2_clamp_len(f32 min, V2 v, f32 max);
-V2 v2_bounce(V2 v, V2 normal, f32 restitution);
-
 no_debug V2  v2_flip_y(V2 v);
-no_debug V2  v2_remap_01_to_11(V2 pos, V2 range);
 no_debug f32 v2_line_angle(V2 start, V2 end);
 no_debug V2  v2_cw90(V2 v);
 no_debug V2  v2_ccw90(V2 v);
-no_debug V2  v2_rotate(V2 v, f32 sine, f32 cosine);
+no_debug V2  v2_rotate(V2 v, f32 s, f32 c);
 no_debug V2  v2_rotate(V2 v, f32 rad);
 no_debug V2  v2_rotate_around(V2 v, V2 pivot, f32 rad);
 
-////////////////////////////////////////////////////////////////////////
-// Vector3
+V2 v2_approach(V2 from, V2 to, f32 step);
+V2 v2_clamp_len(V2 v, f32 lo, f32 hi);
+V2 v2_bounce(V2 vel, V2 n, f32 restitution);
+
+// Vector3 ---------------------------
 no_debug V3  operator+(V3 a, V3 b);
 no_debug V3  operator-(V3 a, V3 b);
-no_debug V3  operator*(V3 v, f32 scalar);
-no_debug V3  operator*(f32 scalar, V3 v);
-no_debug V3  operator/(V3 v, f32 scalar);
+no_debug V3  operator*(V3 v, f32 s);
+no_debug V3  operator*(f32 s, V3 v);
+no_debug V3  operator/(V3 v, f32 s);
 no_debug V3  operator+=(V3& a, V3 b);
 no_debug V3  operator-=(V3& a, V3 b);
-no_debug V3  operator*=(V3& v, f32 scalar);
-no_debug V3  operator/=(V3& v, f32 scalar);
+no_debug V3  operator*=(V3& v, f32 s);
+no_debug V3  operator/=(V3& v, f32 s);
 no_debug b32 operator==(V3 a, V3 b);
 no_debug b32 operator!=(V3 a, V3 b);
 no_debug V3  operator-(V3 v);
@@ -949,24 +942,23 @@ no_debug b32 operator==(V3u a, V3u b);
 no_debug V3  v3_abs(V3 v);
 no_debug V3  v3_min(V3 a, V3 b);
 no_debug V3  v3_max(V3 a, V3 b);
-no_debug V3  v3_clamp(V3 min, V3 v, V3 max);
-no_debug V3  v3_sign(V3 v);
+no_debug V3  v3_clamp(V3 v, V3 lo, V3 hi);
+no_debug V3  v3_copy_sign(V3 v, V3 s);
 no_debug V3  v3_invert(V3 v);
-no_debug b32 v3_equal(V3 a, V3 b);
-no_debug V3b v3_greater(V3 a, V3 b);
-no_debug V3b v3_less(V3 a, V3 b);
-no_debug b32 v3_greater_all(V3 a, V3 b);
-no_debug b32 v3_less_all(V3 a, V3 b);
-no_debug b32 v3_greater_any(V3 a, V3 b);
-no_debug b32 v3_less_any(V3 a, V3 b);
+no_debug V3i v3_gt(V3 a, V3 b);
+no_debug V3i v3_lt(V3 a, V3 b);
+no_debug b32 v3_gt_all(V3 a, V3 b);
+no_debug b32 v3_lt_all(V3 a, V3 b);
+no_debug b32 v3_gt_any(V3 a, V3 b);
+no_debug b32 v3_lt_any(V3 a, V3 b);
 no_debug V2  v3_swizzle(V3 v, u32 x, u32 y);
 no_debug V3  v3_swizzle(V3 v, u32 x, u32 y, u32 z);
 
 no_debug f32 v3_len(V3 v);
-no_debug f32 v3_len_sqr(V3 v);
+no_debug f32 v3_len_sq(V3 v);
 no_debug V3  v3_norm(V3 v);
 no_debug f32 v3_dist(V3 a, V3 b);
-no_debug f32 v3_dist_sqr(V3 a, V3 b);
+no_debug f32 v3_dist_sq(V3 a, V3 b);
 no_debug f32 v3_dot(V3 a, V3 b);
 no_debug V3  v3_cross(V3 a, V3 b);
 no_debug V3  v3_lerp(V3 a, V3 b, f32 t);
@@ -974,13 +966,12 @@ no_debug V3  v3_hadamard(V3 a, V3 b);
 no_debug V3  v3_hadamard_div(V3 a, V3 b);
 no_debug V3  v3_project(V3 a, V3 b);
 no_debug V3  v3_project_on_norm(V3 a, V3 b);
-no_debug f32 v3_len_projection(V3 a, V3 b);
 no_debug V3  v3_reject(V3 a, V3 b);
 no_debug V3  v3_reject_on_norm(V3 a, V3 b);
 no_debug V3  v3_reflect(V3 v, V3 normal);
 no_debug f32 v3_angle(V3 a, V3 b);
 
-V3 v3_approach(V3 current, V3 target, f32 step);
+V3 v3_approach(V3 from, V3 to, f32 step);
 V3 v3_clamp_len(f32 min, V3 v, f32 max);
 V3 v3_bounce(V3 v, V3 normal, f32 restitution);
 
@@ -995,31 +986,28 @@ V3 v3_perpendicular(V3 v);
 V3 v3_rotate_around_axis(V3 v, V3 axis, f32 rad);
 V3 v3_refract(V3 v, V3 n, f32 r);
 
-////////////////////////////////////////////////////////////////////////
-// Vector4
+// Vector4 ---------------------------
 no_debug V4  operator+(V4 a, V4 b);
 no_debug V4  operator-(V4 a, V4 b);
-no_debug V4  operator*(V4 v, f32 scalar);
-no_debug V4  operator*(f32 scalar, V4 v);
-no_debug V4  operator/(V4 v, f32 scalar);
+no_debug V4  operator*(V4 v, f32 s);
+no_debug V4  operator*(f32 s, V4 v);
+no_debug V4  operator/(V4 v, f32 s);
 no_debug V4  operator+=(V4& a, V4 b);
 no_debug V4  operator-=(V4& a, V4 b);
-no_debug V4  operator*=(V4& v, f32 scalar);
-no_debug V4  operator/=(V4& v, f32 scalar);
+no_debug V4  operator*=(V4& v, f32 s);
+no_debug V4  operator/=(V4& v, f32 s);
 no_debug V4  operator-(V4 v);
 
 no_debug V4  v4_abs(V4 v);
-no_debug V4  v4_set_w(V4 v, f32 w);
 no_debug V4  v4_min(V4 a, V4 b);
 no_debug V4  v4_max(V4 a, V4 b);
 no_debug V4  v4_invert(V4 v);
-no_debug b32 v4_equal(V4 a, V4 b);
 
 no_debug f32 v4_len(V4 v);
-no_debug f32 v4_len_sqr(V4 v);
+no_debug f32 v4_len_sq(V4 v);
 no_debug V4  v4_norm(V4 v);
 no_debug f32 v4_dist(V4 a, V4 b);
-no_debug f32 v4_dist_sqr(V4 a, V4 b);
+no_debug f32 v4_dist_sq(V4 a, V4 b);
 no_debug f32 v4_dot(V4 v);
 no_debug V4  v4_lerp(V4 a, V4 b, f32 t);
 no_debug V4  v4_hadamard(V4 a, V4 b);
@@ -1029,15 +1017,14 @@ V3 transform_point(Transform t, V3 p);
 V3 transform_inverse_point(Transform t, V3 p);
 V3 transform_direction(Transform t, V3 v);
 
-////////////////////////////////////////////////////////////////////////
-// Quatornion
+// Quatornion ---------------------------
 V3 quat_forward(V4 q);
 V3 quat_back(V4 q);
 V3 quat_right(V4 q);
 V3 quat_up(V4 q);
 V4 quat_conjugate(V4 q);
 V4 quat_inverse(V4 q);
-V4 quat_axis_angle(V3 axis, f32 rad);
+V4 quat_from_axis_angle(V3 axis, f32 rad);
 V3 quat_rotate(V4 q, V3 v);
 V4 quat_mul(V4 a, V4 b);
 f32 quat_angle(V4 a, V4 b);
@@ -1049,33 +1036,30 @@ V4 quat_from_euler(V3 e);
 V4 quat_look_rotation(V3 dir, V3 up);
 V3 quat_rotate_point(V4 q, V3 point, V3 pivot);
 
-////////////////////////////////////////////////////////////////////////
-// M2x2
+// M2x2 ---------------------------
 M2x2 operator*(M2x2 a, M2x2 b);
 M2x2& operator*=(M2x2& a, M2x2 b);
-V2 operator*(M2x2 mat, V2 v);
+V2 operator*(M2x2 m, V2 v);
 M2x2 m2x2_identity();
 M2x2 m2x2_rotate(f32 rad);
 M2x2 m2x2_scale(V2 scale);
 M2x2 m2x2_inverse(M2x2 m);
-M2x2 m2x2_scale_all_elements(M2x2 mat, f32 scale);
+M2x2 m2x2_scale_all_elements(M2x2 m, f32 scale);
 
-////////////////////////////////////////////////////////////////////////
-// M3x2
+// M3x2 ---------------------------
 M3x2 operator*(M3x2 a, M3x2 b);
 M3x2& operator*=(M3x2 a, M3x2 b);
-V2 operator*(M3x2 mat, V2 v);
+V2 operator*(M3x2 m, V2 v);
 M3x2 m3x2_identity();
 M3x2 m3x2_translate(V2 pos);
 M3x2 m3x2_scale(V2 scale);
 M3x2 m3x2_rotate(f32 rad);
 M3x2 m3x2_transform(V2 pos, V2 scale, f32 rad);
 
-////////////////////////////////////////////////////////////////////////
-// M3x3
+// M3x3 ---------------------------
 M3x3 operator*(M3x3 a, M3x3 b);
 M3x3& operator*=(M3x3& a, M3x3 b);
-V3 operator*(M3x3 mat, V3 vec);
+V3 operator*(M3x3 m, V3 vec);
 M3x3 m3x3_identity();
 M3x3 m3x3_translate(V2 pos);
 M3x3 m3x3_scale(V2 scale);
@@ -1083,11 +1067,10 @@ M3x3 m3x3_rotate(f32 rad);
 M3x3 m3x3_inverse(M3x3 m);
 M3x3 m3x3_scale_all_elements(M3x3 m, f32 scale);
 
-////////////////////////////////////////////////////////////////////////
-// M4x3
+// M4x3 ---------------------------
 M4x3 operator*(M4x3 a, M4x3 b);
 M4x3& operator*=(M4x3& a, M4x3 b);
-V3 operator*(M4x3 mat, V3 v);
+V3 operator*(M4x3 m, V3 v);
 M4x3 m4x3_identity();
 M4x3 m4x3_translate(V3 pos);
 M4x3 m4x3_scale(V3 scale);
@@ -1095,18 +1078,14 @@ M4x3 m4x3_scale_translate(V3 scale, V3 pos);
 M4x3 m4x3_transform(V3 scale, V3 pos, V4 q);
 M4x3 m4x3_from_quat(V4 q);
 
-////////////////////////////////////////////////////////////////////////
-// M4x4
-V3 m4x4_view_forward(M4x4 matrix);
-V3 m4x4_view_backward(M4x4 matrix);
-V3 m4x4_view_up(M4x4 matrix);
-V3 m4x4_view_down(M4x4 matrix);
-V3 m4x4_view_right(M4x4 matrix);
-V3 m4x4_view_left(M4x4 matrix);
+// M4x4 ---------------------------
+V3 m4x4_view_forward(M4x4 m);
+V3 m4x4_view_up(M4x4 m);
+V3 m4x4_view_right(M4x4 m);
 
 M4x4 operator*(M4x4 a, M4x4 b);
 V4 operator*(M4x4 m, V4 v);
-V3 operator*(M4x4 mat, V3 v);
+V3 operator*(M4x4 m, V3 v);
 
 M4x4 m4x4_translate(V3 pos);
 M4x4 m4x4_scale(V3 scale);
@@ -1122,17 +1101,19 @@ M4x4 m4x4_orthographic(f32 left, f32 right, f32 bottom, f32 top, f32 near, f32 f
 M4x4 m4x4_orthographic_inverse(f32 left, f32 right, f32 bottom, f32 top, f32 near, f32 far);
 M4x4 m4x4_perspective(f32 fov_radians, f32 aspect_ratio, f32 near, f32 far);
 M4x4 m4x4_perspective_inverse(f32 fov_rad, f32 aspect, f32 near, f32 far);
-M4x4 m4x4_look_at(V3 pos, V3 target, V3 up = V3_UP);
-M4x4 m4x4_look_at_inverse(V3 pos, V3 target, V3 up = V3_UP);
-M4x4 m4x4_transpose(M4x4 matrix);
-M4x4 m4x4_inverse(M4x4 matrix);
+M4x4 m4x4_look_at(V3 from, V3 to, V3 up = V3_UP);
+M4x4 m4x4_look_at_inverse(V3 from, V3 to, V3 up = V3_UP);
+M4x4 m4x4_transpose(M4x4 m);
+M4x4 m4x4_inverse(M4x4 m);
 M4x4 m4x4_from_quat(V4 q);
 M4x4 m4x4_from_euler(V3 e);
 M4x4 m4x4_from_m4x3(M4x3 m);
 M4x4 m4x4_inverse_rigid(M4x4 m);
 
-///////////////////////////////////
-// Dim1
+//////////////////////////////
+// Range ops
+
+// Dim1 ---------------------------
 Rng1u rng1u_size(u32 p, u32 s);
 Rng1u rng1u_shift(Rng1u r, u32 x);
 Rng1u rng1u_pad(Rng1u r, u32 x);
@@ -1173,8 +1154,7 @@ f32 rng1_clamp(Rng1 r, f32 v);
 
 f32 rng1_align_dim(Rng1 r, f32 size);
 
-///////////////////////////////////
-// Dim2
+// Dim2 ---------------------------
 f32 rng2u_width(Rng2u r);
 f32 rng2u_height(Rng2u r);
 
@@ -1193,21 +1173,20 @@ Rng2 rng2_intersection(Rng2 a, Rng2 b);
 b32 rng2_intersect(Rng2 a, Rng2 b);
 V2 rng2_clamp(Rng2 r, V2 x);
 
-Rng2 rng2_size(V2 min, V2 size);             
+Rng2 rng2_size(V2 p, V2 s);             
 Rng2 rng2_centered(V2 pos, V2 halfdim); 
 Rng2 rng2_scale_centered(Rng2 r, V2 scale);  
-Rng2 rng2_cut_left(Rng2* r, f32 amount);
-Rng2 rng2_cut_right(Rng2* r, f32 amount);
-Rng2 rng2_cut_top(Rng2* r, f32 amount);
-Rng2 rng2_cut_bottom(Rng2* r, f32 amount);
+Rng2 rng2_cut_left(Rng2* r, f32 amt);
+Rng2 rng2_cut_right(Rng2* r, f32 amt);
+Rng2 rng2_cut_top(Rng2* r, f32 amt);
+Rng2 rng2_cut_bottom(Rng2* r, f32 amt);
 Rng2 rng2_align_dim(Rng2 r, V2 size);
 Rng2 rng2_top(Rng2 r, f32 height);
 Rng2 rng2_bottom(Rng2 r, f32 height);
 Rng2 rng2_left(Rng2 r, f32 width);
 Rng2 rng2_right(Rng2 r, f32 width);
 
-///////////////////////////////////
-// Dim3
+// Dim3 ---------------------------
 Rng3 rng3_shift(Rng3 r, V3 x);
 Rng3 rng3_pad(Rng3 r, f32 x);
 V3 rng3_center(Rng3 r);
@@ -1226,7 +1205,7 @@ Rng3 rng3_empty();
 void rng3_push(Rng3& r, V3 p);
 Rng3 rng3_transform(Rng3 r, M4x4 m);
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Ease
 f32 smoothstep(f32 t);
 f32 smootherstep(f32 t);
@@ -1271,7 +1250,7 @@ f32 ease_bounce_in(f32 t);
 f32 ease_bounce_out(f32 t);
 f32 ease_bounce_in_out(f32 t);
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Time
 i32 time_cycle(f32 t, f32 period, f32 offset = 0);
 f32 time_phase(f32 t, f32 period, f32 offset = 0);
@@ -1310,8 +1289,8 @@ u32 time_anim_frame_once(f32 t, f32 fps, u32 count, f32 start = 0);
 
 b32 time_now_tick(f32 period);
 
-////////////////////////////////////////////////////////////////////////
-// @Mem
+//////////////////////////////
+//~ Mem
 #define DEFAULT_ALIGNMENT 	  8
 #define DEFAULT_RESERVE_SIZE (64*MB)
 #define DEFAULT_COMMIT_SIZE  (4*KB)
@@ -1349,8 +1328,7 @@ struct ArenaTrack {
 	b32 active;
 };
 
-////////////////////////////////////////////////////////////////////////
-// Arena
+// Arena ---------------------------
 struct ArenaParams {
 	String name;
 	String file;
@@ -1393,8 +1371,7 @@ void arena_clear(Arena& arena);
 Temp temp_begin(Arena* arena);
 void temp_end(Temp temp);
 
-////////////////////////////////////////////////////////////////////////
-// Pow2Alloc
+// Pow2Alloc ---------------------------
 #define POW2_ALLOC_MIN_SHIFT 3
 #define POW2_ALLOC_MIN_SIZE (1 << POW2_ALLOC_MIN_SHIFT)
 #define POW2_ALLOC_CLASS_COUNT 12
@@ -1416,8 +1393,7 @@ Pow2Alloc pow2_alloc__make(ArenaParams params);
 void pow2_alloc_destroy(Pow2Alloc alloc);
 void pow2_alloc_clear(Pow2Alloc& alloc);
 
-////////////////////////////////////////////////////////////////////////
-// TLSF
+// TLSF ---------------------------
 #define TLSF_HDR 16u
 #define TLSF_MIN_BLOCK 32u
 #define TLSF_SL_BITS 5
@@ -1449,8 +1425,7 @@ Tlsf tlsf__make(ArenaParams params);
 void tlsf_destroy(Tlsf& t);
 void tlsf_clear(Tlsf& t);
 
-////////////////////////////////////////////////////////////////////////
-// TLSFOOB
+// TLSFOOB ---------------------------
 #define TLSF_OOB_SL_BITS 5
 #define TLSF_OOB_SL_COUNT (1u << TLSF_OOB_SL_BITS)
 #define TLSF_OOB_FL_COUNT (32u - TLSF_OOB_SL_BITS + 1u)
@@ -1514,9 +1489,6 @@ template<typename T> Slice<T> slice_clone(Allocator alloc, Slice<T> slice) {
 #define push_slice_zero(a, T, c) Slice{push_array_zero(a, T, c), c}
 #define push_buffer_slice(a, z) Slice{push_buffer(a, z), z}
 
-#define alloca_array(T, c) (T*)alloca_with_align(sizeof(T) * (c), alignof(T))
-#define alloca_slice(T, c) Slice{alloca_array(T, c), c}
-
 #define SoA_push_field(ptr) {(void**)(&ptr), sizeof(*ptr), alignof(*ptr)}
 
 struct SoA_Field {
@@ -1540,8 +1512,8 @@ struct MemFormatSize {
 };
 MemFormatSize mem_format_size(f32 value);
 
-////////////////////////////////////////////////////////////////////////
-// @TCTX
+//////////////////////////////
+//~ TCTX
 struct TCTX {
 	Arena arenas[2];
 	u32 id;
@@ -1558,8 +1530,8 @@ struct Scratch {
 	no_debug operator Allocator() { return {.type = AllocatorType_Arena, .ctx = temp.arena}; }
 };
 
-////////////////////////////////////////////////////////////////////////
-// @Str
+//////////////////////////////
+//~ Str
 struct DString {
 	u8* str;
 	u32 pos;
@@ -1580,43 +1552,43 @@ struct StringList {
 	u32 total_size;
 };
 
-Slice<u8> dstr_slice(DString dstr);
-DString dstr_make(Allocator alloc);
+Slice<u8> dstr_slice(DString a);
+DString dstr_make(Allocator a);
 void dstr_clear(DString& a);
 void dstr_push(DString& a, String s);
 void dstr_pushf(DString& a, String fmt, ...);
 
 u64 cstr_len(const void* c);
-#define str_varg(s) int((s).size), ((s).str)
+#define str_varg(s) i32((s).size), ((s).str)
 #define S(s) String{(u8*)(s), sizeof(s)-1}
+#define str_copy_alloca(s) ({u8* buf = alloca_buffer(s.size+1); mem_copy(buf, s.str, s.size); buf[s.size] = 0; buf;})
 
-////////////////////////////////////////////////////////////////////////
-// String <=> Integer Conversions
-u32 str_u32_len(u32 x);
+// String <-> Integer Conversions ---------------------------
 u32 str_u64_len(u64 x);
-u32 str_write_u32(u8* dest, u32 x);
-u32 str_write_u64(u8* dest, u64 x);
-u32 str_i32_len(i32 x);
 u32 str_i64_len(i64 x);
-u32 str_write_i32(u8* dest, i32 x);
-u32 str_write_i64(u8* dest, i64 x);
-u32 str_f32_len(f32 x, u32 precision);
 u32 str_f64_len(f64 x, u32 precision);
-u32 str_write_f32(u8* dest, f32 value, u32 precision);
-u32 str_write_f64(u8* dest, f64 value, u32 precision);
-void str_write_u64_hex(u8* dest, u64 value, b32 upper);
+u32 str_write_u64(u8* dst, u64 x);
+u32 str_write_i64(u8* dst, i64 x);
+u32 str_write_f64(u8* dst, f64 x, u32 precision);
+void str_write_u64_hex(u8* dst, u64 x, b32 upper);
 
-u64 u64_from_str(String str);
-i64 i64_from_str(String str);
-f64 f64_from_str(String str);
-u32 u32_from_str(String str);
-i32 i32_from_str(String str);
-f32 f32_from_str(String str);
+u32 str_u32_len(u32 x);
+u32 str_i32_len(i32 x);
+u32 str_f32_len(f32 x, u32 precision);
+u32 str_write_i32(u8* dst, i32 x);
+u32 str_write_u32(u8* dst, u32 x);
+u32 str_write_f32(u8* dst, f32 x, u32 precision);
+
+u64 u64_from_str(String s);
+i64 i64_from_str(String s);
+f64 f64_from_str(String s);
+u32 u32_from_str(String s);
+i32 i32_from_str(String s);
+f32 f32_from_str(String s);
 
 u32 str_fmt(u8* buf, u32 cap, String fmt, VaList argc);
 
-////////////////////////////////////////////////////////////////////////
-// Character Classification & Conversion Functions
+// Character Classification & Conversion Functions ---------------------------
 b32 char_is_space(u8 c);
 b32 char_is_newline(u8 c);
 b32 char_is_ws(u8);
@@ -1628,81 +1600,67 @@ b32 char_is_digit(u8 c);
 u8 char_to_lower(u8 c);
 u8 char_to_upper(u8 c);
 u8 char_to_correct_slash(u8 c);
-b32 char_is_number_cont(u8 c);
 
-////////////////////////////////////////////////////////////////////////
-// String Constructors
-String str_make(Bytes str);
+// String Constructors ---------------------------
+String str_from_bytes(Bytes str);
 String str_range(u8* first, u8* one_past_last);
 String str_cstr(const char* str);
 
-////////////////////////////////////////////////////////////////////////
-// String Stylization
-String str_to_upper(Allocator arena, String string);
-String str_to_lower(Allocator arena, String string);
+// String Stylization ---------------------------
+String str_to_upper(Allocator arena, String str);
+String str_to_lower(Allocator arena, String str);
 
-////////////////////////////////////////////////////////////////////////
-// String Matching
-b32 str_match(String str0, String str1);
-b32 str_matchi(String str0, String str1);
-u64 str_find_needle(String string, String needle);
-b32 str_ends_with(String string, String end);
+// String Matching ---------------------------
+b32 str_eq(String a, String b);
+b32 str_eq_nocase(String a, String b);
+u64 str_find_needle(String hay, String needle);
+b32 str_ends_with(String str, String end);
 
-////////////////////////////////////////////////////////////////////////
-// String Slicing
+// String Slicing ---------------------------
 String str_substr(String str, Rng1u range);
 String str_prefix(String str, u64 size);
 String str_skip(String str, u64 amt);
 String str_postfix(String str, u64 size);
 String str_chop(String str, u64 amt);
 
-////////////////////////////////////////////////////////////////////////
-// String Formatting & Copying
+// String Formatting & Copying ---------------------------
 String str_cat(Allocator arena, String s1, String s2);
 String str_copy(Allocator arena, String s);
 String strfv(Allocator arena, String fmt, VaList args);
 String strf(Allocator arena, String fmt, ...);
 
-////////////////////////////////////////////////////////////////////////
-// String List Construction Functions
+// String List Construction Functions ---------------------------
 StringNode* str_list_push_node(StringList&, StringNode* node);
 StringNode* str_list_push(Allocator arena, StringList& list, String string);
 StringNode* str_list_pushf(Allocator arena, StringList& list, String fmt, ...);
 
-////////////////////////////////////////////////////////////////////////
-// String utils
-String str_next_word(String line, u32& pos);
+// String utils ---------------------------
+String str_next_word(String line, u32& cur);
 String str_trim(String string);
-i32 str_index_of_char(String str, u8 c);
-#define str_copy_alloca(s) ({u8* buf = alloca(s.size); mem_copy(buf, s.str, s.size+1); buf[s.size] = 0; buf;})
 
-////////////////////////////////////////////////////////////////////////
-// String Path Helpers
-// one/two/three -> one/two
-String str_chop_last_slash(String s);
+// String Path Helpers ---------------------------
+u64 str_find_first(String s, u8 c);
+u64 str_find_last(String s, u8 c);
+u64 str_path_file_start(String s);
 
-// one/two/three -> one/two/
-String str_chop_past_last_slash(String s);
+// one/two/three, '/'
+String str_before_last(String s, u8 c);  // one/two
+String str_through_last(String s, u8 c); // one/two/
+String str_after_first(String s, u8 c);  // two/three
+String str_after_last(String s, u8 c);   // three
 
-// one/two/three -> two/three
-String str_skip_slash(String s);
+// one/two/three.fmt
+String str_path_dir(String path);  // one/two
+String str_path_file(String path); // three.fmt
+String str_path_stem(String path); // three
+String str_path_ext(String path);  // fmt
 
-// one/two/three -> three
-String str_skip_last_slash(String s);
-
-// name.fmt -> name
-String str_chop_last_dot(String s);
-
-// name.fmt -> fmt
-String str_skip_last_dot(String s);
-
-////////////////////////////////////////////////////////////////////////
-// Wchar stuff
+// Wchar stuff ---------------------------
 u64 wchar_to_char(char* out, const wchar_t* in, u64 out_size);
 String push_str_wchar(Allocator arena, const wchar_t* in, u32 wchar_length);
 
-////////////////////////////////////////////////////////////////////////
-// @Containers
+//////////////////////////////
+//~ Containers
 const u32 DEFAULT_CAPACITY = 8;
 const u32 DEFAULT_RESIZE_FACTOR = 2;
 
@@ -1741,7 +1699,7 @@ template<typename T, i32 N> void array_clear(Array<T, N>& a) { a.count = 0; }
 template<typename T, i32 N> T array_pop(Array<T, N>& a) 	{ Assert(a.count); return a.data[--a.count]; }
 template<typename T, i32 N> T array_back(Array<T, N>& a) { Assert(a.count); return a.data[a.count-1]; }
 
-///////////////////////////////////
+//////////////////////////////
 // Darray
 template <typename T> struct DArray {
 	u32 count;
@@ -1786,7 +1744,7 @@ template<typename T> void array_clear(DArray<T>& a) { a.count = 0; }
 template<typename T> T array_pop(DArray<T>& a)  { Assert(a.count); return a.data[--a.count]; }
 template<typename T> T array_back(DArray<T>& a) { Assert(a.count); return a.data[a.count-1]; }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // SparseSet
 template<typename T, i32 N> struct SparseSet {
 	u32 count;
@@ -1817,6 +1775,8 @@ template<typename T, i32 N> void sparse_set_remove(SparseSet<T, N>& a, u32 id) {
 	--a.count;
 }
 
+//////////////////////////////
+// SparseSetIdx
 template<i32 N> struct SparseSetIdx {
 	u32 count;
 	u32 sparse[N];
@@ -1838,7 +1798,7 @@ template<i32 N> void sparse_set_remove(SparseSetIdx<N>& a, u32 id) {
 	--a.count;
 }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Pool
 template<typename T, i32 N> struct Pool {
 	static_assert(sizeof(T) >= 4);
@@ -1874,7 +1834,7 @@ template<typename T, i32 N> void pool_clear(Pool<T, N>& p) {
 	p.max_idx = 0;
 }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // PoolGen
 template<typename T, i32 N, typename Handle> struct PoolGen {
 	static_assert(sizeof(T) >= 4);
@@ -1908,7 +1868,7 @@ template <typename T, i32 N, typename Handle> b32 pool_is_valid(PoolGen<T, N, Ha
 	return true;
 }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Queue
 template<typename T, i32 N> struct Queue {
 	static constexpr u32 cap = N;
@@ -1949,6 +1909,8 @@ template<typename T, i32 N> void queue_release_to(Queue<T, N>& q, u32 pos) {
 	q.read = pos;
 }
 
+//////////////////////////////
+// QueueSPSC
 template<typename T, i32 N> struct QueueSPSC {
 	static constexpr u32 cap = N;
 	alignas(64) u32 read;
@@ -2008,6 +1970,8 @@ template<typename T, i32 N> b32 queue_try_back(QueueSPSC<T, N>& q, T* out) {
 template<typename T, i32 N> T queue_front(QueueSPSC<T, N>& q) { T res; AssertOk(queue_try_front(q, &res)); return res; }
 template<typename T, i32 N> T queue_back(QueueSPSC<T, N>& q)  { T res; AssertOk(queue_try_back(q, &res)); return res; }
 
+//////////////////////////////
+// QueueMPMC
 template<typename T, i32 N> struct QueueMPMC {
 	static constexpr u32 cap = N;
 	struct Slot { T elem; u64 seq; };
@@ -2054,7 +2018,7 @@ template<typename T, i32 N> b32 queue_try_pop(QueueMPMC<T, N>& q, T* out) {
 template<typename T, i32 N> void queue_push(QueueMPMC<T, N>& q, T elem) { AssertOk(queue_try_push(q, elem)); }
 template<typename T, i32 N> T queue_pop(QueueMPMC<T, N>& q) { T res; AssertOk(queue_try_pop(q, &res)); return res; }
 
-////////////////////////////////////////////////////////////////////////
+//////////////////////////////
 // Map
 #define HASH_TOMBSTONE U64_MAX
 #define HASH_UNUSED 0
@@ -2122,7 +2086,7 @@ template<typename T, i32 N> b32 map_exists(Map<T, N>& m, u64 hash) {
 	return false;
 }
 
-///////////////////////////////////
+//////////////////////////////
 // DMap
 // template<typename V> struct DMap {
 // 	static constexpr f32 LF = 0.8;
@@ -2231,7 +2195,10 @@ template<typename T, i32 N> b32 map_exists(Map<T, N>& m, u64 hash) {
 // 		_quick_sort(arr, i + 1, high, cmp);
 // 	}
 // }
-template<typename T, typename Cmp> void _sort_merge(T* arr, T* tmp, u32 left, u32 right, Cmp cmp) {
+
+//////////////////////////////
+// Sort Merge
+template<typename T> void _sort_merge(T* arr, T* tmp, u32 left, u32 right, b32 (*cmp)(T a, T b)) {
 	if(left >= right) return;
 	u32 mid = left + (right - left) / 2;
 	_sort_merge(arr, tmp, left, mid, cmp);
@@ -2252,13 +2219,13 @@ template<typename T, typename Cmp> void _sort_merge(T* arr, T* tmp, u32 left, u3
 		arr[x] = tmp[x];
 	}
 }
-template<typename T, typename Cmp> void sort_merge(Allocator alloc, Slice<T> arr, Cmp cmp) {
+template<typename T> void sort_merge(Allocator alloc, Slice<T> arr, b32 (*cmp)(T a, T b)) {
 	if(arr.count < 2) return;
 	Slice tmp = push_slice(alloc, T, arr.count);
 	_sort_merge(arr.data, tmp.data, 0, arr.count-1, cmp);
 }
 
-///////////////////////////////////
+//////////////////////////////
 // Radix
 u32 sort_u32_from_i32(i32 x);
 u32 sort_u32_from_f32(f32 sort_key);
@@ -2274,8 +2241,8 @@ struct SortEntry64 {
 void sort_radix32(Slice<SortEntry32> arr);
 void sort_radix64(Slice<SortEntry64> arr);
 
-////////////////////////////////////////////////////////////////////////
-// @OS core
+//////////////////////////////
+//~ OS Core
 typedef u32 FilePropertyFlags;
 enum {
 	FilePropertyFlag_IsFolder = 1<<0,
@@ -2296,7 +2263,7 @@ enum {
 
 struct OS_FileIter {
 	OS_FileIterFlags flags;
-	u8 memory[800];
+	u8 memory[32];
 };
 
 struct OS_FileInfo {
@@ -2322,17 +2289,17 @@ enum {
 	OS_WatchFlag_Modify = 1<<2,
 };
 
+struct Thread { u64 v; };
+struct File { u64 v; };
+struct OS_Descriptor { u64 v; };
+struct Lib { u64 v; };
+struct Pid { u64 v; };
 struct OS_Watch{
-	OS_Handle handle;
+	OS_Descriptor handle;
 	OS_WatchFlags flags;
 };
 
 typedef void ThreadEntryPointFn(void* p);
-struct Thread { u64 v; };
-// struct Mutex { u64 v; };
-struct RWMutex { u64 v; };
-// struct CondVar { u64 v; };
-struct Barrier { u64 v; };
 
 struct _MutexScope {
 	Mutex& mutex;
@@ -2340,7 +2307,7 @@ struct _MutexScope {
 	~_MutexScope();
 };
 #define MutexScope(m) DeferLoop(os_mutex_lock(m), os_mutex_unlock(m))
-#define MutexScope2(m) _MutexScope Glue(_lock_scope, __LINE__)(m)
+#define MutexGuard(m) _MutexScope Glue(_lock_scope, __LINE__)(m)
 
 String os_cur_filepath();
 String os_cur_directory();
@@ -2349,31 +2316,29 @@ u64 os_commited_size();
 u64 os_reserved_size();
 Slice<String> os_args();
 
-void os_init(Slice<char*> args);
+void os_init(Slice<char*> args, char** env);
 void os_exit(i32 exit_code);
 
 u64 os_now_ns();
 void os_sleep_ms(u64 ms);
 void os_sleep_us(u64 us);
 void os_console_write(String message, u32 color);
-String os_get_environment(String name);
+String os_env(String name);
 
-///////////////////////////////////
-// Memory
+// Memory ---------------------------
 u8*  os_reserve(u64 size);
 b32  os_commit(void* ptr, u64 size);
 void os_decommit(void* ptr, u64 size);
 void os_release(void* ptr, u64 size);
 
-//////////////////////////////////////////////////////////////////////////
-// Files
-OS_Handle      os_file_open(String path, OS_AccessFlags flags);
-void           os_file_close(OS_Handle file);
-u64            os_file_read(OS_Handle file, Slice<u8> out_data);
-u64            os_file_write(OS_Handle file, Slice<u8> data);
-u64            os_file_size(OS_Handle file);
-FileProperties os_file_properties(OS_Handle file);
-Slice<u8>      os_file_path_read_all(Allocator arena, String path);
+// Files ---------------------------
+File           os_file_open(String path, OS_AccessFlags flags);
+void           os_file_close(File file);
+u64            os_file_read(File file, Slice<u8> out_data);
+u64            os_file_write(File file, Slice<u8> data);
+u64            os_file_size(File file);
+FileProperties os_file_properties(File file);
+Bytes          os_file_path_read_all(Allocator arena, String path);
 String         os_file_path_read_all_str(Allocator arena, String path);
 u64            os_file_path_write_all(String path, Slice<u8> data);
 b32            os_file_path_exists(String path);
@@ -2385,40 +2350,34 @@ void           os_file_path_rename(String path, String new_name);
 void           os_file_path_remove(String path);
 void           os_file_path_move(String src, String dst);
 
-///////////////////////////////////
-// Directory
-OS_Handle os_directory_open(String path);
-OS_Handle os_directory_make(String path);
-b32       os_directory_path_exist(String path);
+// Directory ---------------------------
+File os_directory_open(String path);
+File os_directory_make(String path);
+b32  os_directory_path_exist(String path);
 
-///////////////////////////////////
-// Watch
+// Watch ---------------------------
 OS_Watch      os_watch_open(OS_WatchFlags flags);
 void          os_watch_close(OS_Watch watch);
-OS_Handle     os_watch_attach(OS_Watch watch, String name);
-void          os_watch_deattach(OS_Watch watch, OS_Handle attached);
+OS_Descriptor os_watch_attach(OS_Watch watch, String name);
+void          os_watch_deattach(OS_Watch watch, OS_Descriptor attached);
 Slice<String> os_watch_check(Allocator arena, OS_Watch watch);
 
-///////////////////////////////////
-// Directory iteration
+// Directory iteration ---------------------------
 OS_FileIter*       os_file_iter_begin(Allocator arena, String path, OS_FileIterFlags flags);
 b32                os_file_iter_next(Allocator arena, OS_FileIter* iter, OS_FileInfo* info_out);
 void               os_file_iter_end(OS_FileIter* iter);
 Slice<OS_FileInfo> os_file_iter_directory(Allocator arena, String path, OS_FileIterFlags flags);
 
-///////////////////////////////////
-// Processes
-OS_Handle os_process_make(Slice<String> arr);
-i32       os_process_join(OS_Handle handle);
+// Processes ---------------------------
+Pid os_process_make(Slice<String> arr);
+i32     os_process_join(Pid process);
 
-///////////////////////////////////
-// Threads
-Thread os_thread_make(ThreadEntryPointFn* func, void* ptr);
+// Threads ---------------------------
+Thread os_thread_make(ThreadEntryPointFn* fn, void* ctx);
 b32 os_thread_join(Thread handle);
 void os_thread_detach(Thread handle);
 
-///////////////////////////////////
-// Sync primitives
+// Sync primitives ---------------------------
 void os_futex_wait(Futex* futex, u32 expect_val);
 void os_futex_wake(Futex* futex, u32 num_waiters);
 
@@ -2434,11 +2393,10 @@ void os_sem_wait(Semaphore& s);
 b32 os_sem_try_wait(Semaphore& s);
 void os_sem_post(Semaphore& s);
 
-////////////////////////////////////////////////////////////////////////
-// Lib
-OS_Handle os_lib_open(String path);
-void      os_lib_close(OS_Handle lib);
-void*     os_lib_get_proc(OS_Handle lib, String name);
+// Lib ---------------------------
+Lib   os_lib_open(String path);
+void  os_lib_close(Lib lib);
+void* os_lib_get_proc(Lib lib, String name);
 
 template<typename T> struct VArray {
 	u32 count;
@@ -2485,10 +2443,10 @@ template<typename T> void array_clear(VArray<T>& a) { a.count = 0; }
 template<typename T> T array_pop(VArray<T>& a)  { Assert(a.count); return a.data[--a.count]; }
 template<typename T> T array_back(VArray<T>& a) { Assert(a.count); return a.data[a.count-1]; }
 
-////////////////////////////////////////////////////////////////////////
-// @OS Gfx
+//////////////////////////////
+//~ OS Gfx
 enum Key {
-	// Control keys
+	// control keys
 	Key_None,
 	Key_Backspace = 1,
 	Key_Enter,
@@ -2507,7 +2465,7 @@ enum Key {
 	Key_Capslock,
 	Key_Super,
 
-	// Navigation
+	// navigation
 	Key_Space,
 	Key_Pageup,
 	Key_Pagedown,
@@ -2518,7 +2476,7 @@ enum Key {
 	Key_Right,
 	Key_Down,
 
-	// Special keys
+	// special keys
 	Key_Pause,
 	Key_Print,
 	Key_Printscreen,
@@ -2527,7 +2485,7 @@ enum Key {
 	Key_Apps,
 	Key_Numlock,
 
-	// Numbers
+	// numbers
 	Key_0,
 	Key_1,
 	Key_2,
@@ -2539,7 +2497,7 @@ enum Key {
 	Key_8,
 	Key_9,
 
-	// Letters
+	// letters
 	Key_A,
 	Key_B,
 	Key_C,
@@ -2567,7 +2525,7 @@ enum Key {
 	Key_Y,
 	Key_Z,
 
-	// Function keys
+	// function keys
 	Key_F1,
 	Key_F2,
 	Key_F3,
@@ -2581,7 +2539,7 @@ enum Key {
 	Key_F11,
 	Key_F12,
 
-	// Symbols
+	// symbols
 	Key_Semicolon,
 	Key_Apostrophe,
 	Key_Quote = Key_Apostrophe,
@@ -2636,8 +2594,7 @@ u8 os_key_to_character(Key key, OS_Modifiers modifiers);
 
 void os_gfx_init();
 
-////////////////////////////////////////////////////////////////////////
-// Window related
+// Window related ---------------------------
 void   os_pump_messages();
 b32    os_window_should_close();
 void   os_window_close();
@@ -2651,8 +2608,7 @@ void   os_get_gfx_handlers(void* out);
 void   os_clipboard_text_set(String str);
 String os_clipboard_text_get();
 
-////////////////////////////////////////////////////////////////////////
-// Cursor
+// Cursor ---------------------------
 void os_cursor_show();
 void os_cursor_hide();
 b32  os_cursor_is_hiden();
@@ -2662,8 +2618,7 @@ void os_cursor_lock();
 void os_cursor_unlock();
 void os_mouse_set_pos(V2i pos); // works only when cursor is hidden
 
-////////////////////////////////////////////////////////////////////////
-// Input
+// Input ---------------------------
 Slice<OS_InputEvent> os_get_input_events();
 u64* os_get_keys();
 OS_Modifiers os_key_modifiers();
@@ -2691,9 +2646,8 @@ V2  os_mouse_dt();
 const char* imgui_platform_get_clipboard_text(struct ImGuiContext* ctx);
 void imgui_platform_set_clipboard_text(struct ImGuiContext* ctx, const char* text);
 
-////////////////////////////////////////////////////////////////////////
-// @Thread
-
+//////////////////////////////
+//~ Thread
 #define THREAD_MAX_TASKS     1024
 #define THREAD_WORKER_COUNT  4
 #define THREAD_TASK_CTX_SIZE 128
@@ -2743,8 +2697,8 @@ void thread_wait_all();
 void thread_parallel_for(u32 count, u32 chunk, void* ctx, ParallelForFn fn, TaskPriority prio = TaskPriority_High);
 void thread_pool_init();
 
-////////////////////////////////////////////////////////////////////////
-// @Profile
+//////////////////////////////
+//~ Profile
 #define PROF_HISTORY_COUNT 4
 #define PROF_EVENT_COUNT 4096
 enum {
@@ -2791,16 +2745,16 @@ struct _ProfScope {
 };
 
 #if BUILD_DEV
-	#define ProfBeginBlock(str) prof_begin_block(str)
-	#define ProfEndBlock()      prof_end_block()
-	#define ProfScope(str)      DeferLoop(prof_begin_block(str), prof_end_block())
-	#define ProfScope2(Name, ...) _ProfScope Glue(__profiler_block, __LINE__)(Name, ##__VA_ARGS__)
-	#define ProfFunc ProfScope2(__func__)
+	#define ProfBeginBlock(str)  prof_begin_block(str)
+	#define ProfEndBlock()       prof_end_block()
+	#define ProfScope(str)       DeferLoop(prof_begin_block(str), prof_end_block())
+	#define ProfGuard(Name, ...) _ProfScope Glue(__profiler_block, __LINE__)(Name, ##__VA_ARGS__)
+	#define ProfFunc ProfGuard(__func__)
 #else
 	#define ProfBeginBlock(str)
 	#define ProfEndBlock(str)
 	#define ProfScope(str)
-	#define ProfScope2(Name, ...)
+	#define ProfGuard(Name, ...)
 	#define ProfFunc
 #endif
 

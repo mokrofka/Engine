@@ -583,7 +583,7 @@ void vk_init_instance() {
 	Loop(i, required_validation_layer_names.count) {
 		b32 found = false;
 		Loop(j, available_layer_count) {
-			if(str_match(required_validation_layer_names[i], available_layers[j].layerName)) {
+			if(str_eq(required_validation_layer_names[i], available_layers[j].layerName)) {
 				found = true;
 				log_info("Validation layer %s found", str_cstr(required_validation_layer_names[i]));
 				break;
@@ -608,7 +608,7 @@ void vk_init_instance() {
 	for(String extension : required_extensions) {
 		b32 found = false;
 		Loop(j, extension_count) {
-			if(str_match(extension, props[j].extensionName)) {
+			if(str_eq(extension, props[j].extensionName)) {
 				found = true;
 				log_info("extension %s found", extension);
 				break;
@@ -655,7 +655,7 @@ void vk_init_device() {
 	Scratch scratch;
 	var& g = st->gfx;
 
-	///////////////////////////////////
+	//////////////////////////////
 	// Physical device
 	{
 		u32 physical_device_count;
@@ -673,7 +673,7 @@ void vk_init_device() {
 			g.GetPhysicalDeviceFeatures(physical_devices[i], &device.features);
 			g.GetPhysicalDeviceMemoryProperties(physical_devices[i], &device.memory);
 
-			///////////////////////////////////
+			//////////////////////////////
 			// Swapchain info
 			{
 				vk_check(g.GetPhysicalDeviceSurfaceCapabilitiesKHR(device.physical_device, g.surface, &device.surface_capabilities));
@@ -685,7 +685,7 @@ void vk_init_device() {
 				vk_check(g.GetPhysicalDeviceSurfacePresentModesKHR(device.physical_device, g.surface, &device.present_mode_count, device.present_modes));
 			}
 
-			///////////////////////////////////
+			//////////////////////////////
 			// Select queue families
 			{
 				u32 queue_family_count = 0;
@@ -707,7 +707,7 @@ void vk_init_device() {
 				log_info("Queue Families: Graphics %i, Compute %i, Transfer %i", device.graphics_queue_family_idx, device.compute_queue_family_idx, device.transfer_queue_family_idx);
 			}
 
-			///////////////////////////////////
+			//////////////////////////////
 			// Gpu log_info
 			log_info("Available device: '%s'", str_cstr(device.properties.deviceName));
 			switch(device.properties.deviceType) {
@@ -732,7 +732,7 @@ void vk_init_device() {
 					log_info("Heap %i: System: %.2f GiB", i, mem_size);
 			}
 
-			///////////////////////////////////
+			//////////////////////////////
 			// Find cpu/gpu memory type index
 			Loop(i, device.memory.memoryTypeCount) {
 				VkMemoryType t = device.memory.memoryTypes[i];
@@ -759,7 +759,7 @@ void vk_init_device() {
 		log_info("Physical device selected");
 	}
 
-	///////////////////////////////////
+	//////////////////////////////
 	// Logical device
 	{
 		// Find unique queues
@@ -786,7 +786,7 @@ void vk_init_device() {
 			array_push(queue_create_infos, device_queue_create_info);
 		}
 
-		///////////////////////////////////
+		//////////////////////////////
 		// Features
 		VkPhysicalDeviceExtendedDynamicState3FeaturesEXT eds3 = {
 			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT,
@@ -862,22 +862,22 @@ void vk_init_device() {
 }
 
 u64 gfx_choose_address(u64 buf) {
-	if(InRange(u64(st->gfx.cpu_mapped), buf, u64(st->gfx.cpu_mapped) + GFX_CPU_MEM_SIZE)) {
+	if(InRange(buf, u64(st->gfx.cpu_mapped), u64(st->gfx.cpu_mapped) + GFX_CPU_MEM_SIZE)) {
 		return buf - u64(st->gfx.cpu_mapped);
 	}
-	Assert(InRange(GFX_GPU_ADDRESS_OFF, buf, GFX_GPU_ADDRESS_OFF + GFX_GPU_MEM_SIZE));
+	Assert(InRange(buf, GFX_GPU_ADDRESS_OFF, GFX_GPU_ADDRESS_OFF + GFX_GPU_MEM_SIZE));
 	return buf - GFX_GPU_ADDRESS_OFF;
 }
 VkBuffer gfx_choose_buffer(u64 buf) {
-	if(InRange(u64(st->gfx.cpu_mapped), buf, u64(st->gfx.cpu_mapped) + GFX_CPU_MEM_SIZE)) {
+	if(InRange(buf, u64(st->gfx.cpu_mapped), u64(st->gfx.cpu_mapped) + GFX_CPU_MEM_SIZE)) {
 		return st->gfx.cpu_buf;
 	}
-	Assert(InRange(GFX_GPU_ADDRESS_OFF, buf, GFX_GPU_ADDRESS_OFF + GFX_GPU_MEM_SIZE));
+	Assert(InRange(buf, GFX_GPU_ADDRESS_OFF, GFX_GPU_ADDRESS_OFF + GFX_GPU_MEM_SIZE));
 	return st->gfx.gpu_buf;
 }
 
-////////////////////////////////////////////////////////////////////////
-// @Gfx
+//////////////////////////////
+//~ Gfx
 u32 gfx_format_bytesize(GFX_Format fmt) {
 	switch(fmt) {
 		InvalidDefaultCase;
@@ -1134,7 +1134,7 @@ void gfx_bind_buffer(u64 buf, u64 size, u32 binding) {
 void gfx_flush_descriptors() {
 	var& g = st->gfx;
 
-	///////////////////////////////////
+	//////////////////////////////
 	// Descriptors
 	var& writer = g.descriptor_writer;
 	VkDescriptorSetLayoutBindingFlagsCreateInfo binding_flags_info = {
@@ -1163,7 +1163,7 @@ void gfx_flush_descriptors() {
 	}
 	g.UpdateDescriptorSets(vkdevice, writer.writes_count, writer.writes, 0, nil);
 
-	///////////////////////////////////
+	//////////////////////////////
 	// Pipeline layout
 	VkPushConstantRange push_constant = {
 		.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -1623,7 +1623,7 @@ void gfx_recreate_swapchain() {
 		vk_check(g.CreateImageView(vkdevice, &view_info, g.allocator, &g.swapchain.views[i]));
 	}
 
-	///////////////////////////////////
+	//////////////////////////////
 	// Destroy old one
 	gfx_idle();
 	if(g.swapchain.h_old) {
