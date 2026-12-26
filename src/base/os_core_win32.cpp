@@ -331,10 +331,10 @@ u64 os_file_size(OS_Handle file) {
   return result;
 }
 
-FileProperties os_properties_from_file(OS_Handle file) {
+OS_FileInfo os_properties_from_file(OS_Handle file) {
   BY_HANDLE_FILE_INFORMATION info;
   GetFileInformationByHandle((HANDLE)file, &info);
-  FileProperties props = {
+  OS_FileInfo props = {
     .size = Compose64Bit(info.nFileSizeHigh, info.nFileSizeLow),
     .modified = Compose64Bit(info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime),
     .created = Compose64Bit(info.ftCreationTime.dwHighDateTime, info.ftCreationTime.dwLowDateTime),
@@ -343,13 +343,13 @@ FileProperties os_properties_from_file(OS_Handle file) {
   return props;
 }
 
-FileProperties os_properties_from_file_path(String path) {
+OS_FileInfo os_properties_from_file_path(String path) {
   Scratch scratch;
   String path_c = push_str_copy(scratch, path);
   
   WIN32_FILE_ATTRIBUTE_DATA info;
   GetFileAttributesExA((char*)path_c.str, GetFileExInfoStandard, &info);
-  FileProperties props = {
+  OS_FileInfo props = {
     .size = Compose64Bit(info.nFileSizeHigh, info.nFileSizeLow),
     .modified = Compose64Bit(info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime),
     .created = Compose64Bit(info.ftCreationTime.dwHighDateTime, info.ftCreationTime.dwLowDateTime),

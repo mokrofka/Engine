@@ -506,91 +506,38 @@ void reload_shader(String name) {
 	}
 }
 
-void shaders_compile(Allocator arena) {
-	Scratch scratch(arena);
-	String cur_dir = os_cur_directory();
-	String shader_dir = st->shader_dir;
-	String compiled_shader_dir = st->shader_compiled_dir;
-	String saved_time_stamps = strf(scratch, "%s/%s", cur_dir, S("saved_time_stamps_for_shad"));
-	if(!os_directory_path_exist(shader_dir)) {
-		os_directory_make(shader_dir);
-	}
-	if(!os_directory_path_exist(compiled_shader_dir)) {
-		os_directory_make(compiled_shader_dir);
-	}
-	String com_path = strf(scratch, "%s/%s", shader_dir, S("com.slang"));
-	String lib_path = strf(scratch, "%s/%s", shader_dir, S("lib.slang"));
-	String header_path = strf(scratch, "%s/../src/shader_header.h", os_cur_directory());
-	u64 com_modified = os_file_path_mtime(com_path);
-	u64 lib_modified = os_file_path_mtime(lib_path);
-	u64 header_modified = os_file_path_mtime(header_path);
-	FileProperties time_stamp_file_props = os_file_path_properties(saved_time_stamps);
-
-	// Recompile? ---------------------------
-	struct FileData {
-		u64 com_modified;
-		u64 lib_modified;
-		u64 header_modified;
-	};
-	b32 recompile = false;
-	if(time_stamp_file_props.size == 0) {
-		recompile = true;
-	} else {
-		Slice buf = os_file_path_read_all(scratch, saved_time_stamps);
-		FileData* data = (FileData*)buf.data;
-		if(com_modified != data->com_modified || lib_modified != data->lib_modified || header_modified != data->header_modified) {
-			recompile = true;
-		}
-	}
-	if(recompile) {
-		FileData data = {
-			.com_modified = com_modified,
-			.lib_modified = lib_modified,
-			.header_modified = header_modified,
-		};
-		os_file_path_write_all(saved_time_stamps, bytes_from(&data));
-	}
-
-	// Which files recompile? ---------------------------
-	struct File {
-		String file_path;
-		String compiled_file_path;
-		String shader_name;
-	};
-	var files = array_make<File>(scratch);
-	Slice infos = os_file_iter_directory(scratch, shader_dir, OS_FileIterFlag_SkipFolders);
-	Loop(i, infos.count) {
-		String name = infos[i].name;
-		String file_path = strf(scratch, "%s/%s", shader_dir, name);
-		String shader_name = str_after_last(name, '.');
-		String compiled_file_path = strf(scratch, "%s/%s.spv", compiled_shader_dir, shader_name);
-		if(str_eq(name, "com.slang") || str_eq(name, "lib.slang")) {
-			continue;
-		}
-		FileProperties compiled_props = os_file_path_properties(compiled_file_path);
-		if(infos[i].props.modified != compiled_props.modified || recompile) {
-			File f = {
-				.file_path = file_path,
-				.compiled_file_path = compiled_file_path,
-				.shader_name = shader_name,
-			};
-			array_push(files, f);
-		}
-	}
-
-	// Compilation --------------------------- 
+void shaders_compile() {
+	Scratch scratch;
 	var& g = *st;
-	g.shaders_compile = push_slice(arena, GlobalState::ShaderCompile, files.count);
-	Loop(i, files.count) {
-		var& f = files[i];
-		String args[] = {S("slangc"), f.file_path, S("-target"), S("spirv"), S("-O0"), S("-g3"), S("-o"), f.compiled_file_path};
-		// String args[] = {S("slangc"), f.file_path, S("-target"), S("spirv"), S("-o"), f.compiled_file_path};
-		g.shaders_compile[i] = {
-			.pid = os_process_make(slice(args)),
-			.name = str_copy(arena, f.shader_name),
-		};
-		log_debug("%s", f.file_path);
+	String uber_path = strf(scratch, "%s/%s", g.shader_dir, S("uber.slang"));
+	u64 uber = os_file_path_mtime(uber_path);
+	u64 shared_header = os_file_path_mtime(strf(scratch, "%s/../src/shader_header.h", os_cur_directory()));
+	struct TimeStamps {
+		u64 uber;
+		u64 shared_header;
+	};
+	String timestamps_path = strf(scratch, "%s/saved_time_stamps_for_shad", os_cur_directory());
+	// var timestamps = os_file_path_read_all(scratch, timestamps_path);
+	var timestamps = slice_cast<TimeStamps>(os_file_path_read_all(scratch, timestamps_path)).data;
+	#if 0
+	b32 changed = false;
+	if(timestamps) {
+		if(uber != timestamps->uber || shared_header != timestamps->shared_header) {
+			changed = true;
+		}
 	}
+	TimeStamps ts {
+		.uber = uber,
+		.shared_header = shared_header,
+	};
+	os_file_path_write_all(timestamps_path, bytes_from(&ts));
+	if(changed) {
+		String args[] = {S("slangc"), uber_path, S("-target"), S("spirv"), S("-O0"), S("-g3"), S("-o"), strf(scratch, "%s/compiled/uber.spv", g.shader_dir)};
+		// String args[] = {S("slangc"), f.file_path, S("-target"), S("spirv"), S("-o"), f.compiled_file_path};
+		Pid pid = os_process_make(slice(args));
+		os_process_join(pid);
+	}
+	#endif
 }
 
 void shaders_compile_join() {
@@ -1884,7 +1831,6 @@ void test_tlsf_oob_alloc() {
 
 void test_tlsf_alloc() {
 	u64 state = 0;
-	Scratch scratch;
 	var alloc = tlsf_make();
 	defer{tlsf_destroy(alloc);};
 	struct AllocCtx {
@@ -3469,7 +3415,7 @@ void camera_zoom_and_pan(Camera2& c, V2 screen_center, b32 linear) {
 
 void watch_add(String watch_name, WatchOp op) {
 	var& g = *st;
-	FileProperties props = os_file_path_properties(watch_name);
+	OS_FileInfo props = os_file_path_properties(watch_name);
 	WatchFile file_watch = {
 		.path = watch_name,
 		.modified = props.modified,
@@ -3855,7 +3801,7 @@ void init() {
 	for(var s : os_args()) {
 		if(str_eq(s, "compile_shaders")) {
 			u64 s = os_now_ns();
-			shaders_compile(scratch);
+			shaders_compile();
 			shaders_compile_join();
 			log_info("took: %fms", f64(os_now_ns()-s) / Million);
 			os_exit(0);
@@ -3863,7 +3809,7 @@ void init() {
 	}
 
 	g.frame_arena = arena_make();
-	shaders_compile(scratch);
+	// shaders_compile();
 	cpu_find_frequency();
 	ProfScope("init") {
 		os_gfx_init();

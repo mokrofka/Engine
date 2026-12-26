@@ -735,7 +735,7 @@ TextureId make_texture_idle(TextureDesc desc);
 void recreate_targets();
 
 void reload_shader(String name);
-void shaders_compile(Allocator arena);
+void shaders_compile();
 void shaders_compile_join();
 void apply_pip_state(GFX_PipelineState s);
 

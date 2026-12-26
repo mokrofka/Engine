@@ -3539,7 +3539,6 @@ String str_to_lower(Allocator arena, String s) {
 // String Matching ---------------------------
 b32 str_eq(String a, String b) {
 	if(a.size != b.size) return false;
-	if(a.str == b.str) return true;
 	Loop(i, a.size) {
 		if(a.str[i] != b.str[i]) {
 			return false;
@@ -3550,7 +3549,6 @@ b32 str_eq(String a, String b) {
 
 b32 str_eq_nocase(String a, String b) {
 	if(a.size != b.size) return false;
-	if(a.str == b.str) return true;
 	Loop(i, a.size) {
 		if(char_to_lower(a.str[i]) != char_to_lower(b.str[i])) {
 			return false;
@@ -3754,7 +3752,6 @@ String str_after_last(String s, u8 c) { return str_skip(s, str_find_last(s, c) +
 String str_path_dir(String s) { return str_prefix(s, str_path_file_start(s) - 1); }
 String str_path_file(String s) { return str_skip(s, str_path_file_start(s)); }
 String str_path_stem(String s) { String f = str_path_file(s); return str_prefix(f, str_find_last(f, '.')); }
-String str_path_ext(String s) { String f = str_path_file(s); return str_skip(f, str_find_last(f, '.') + 1); }
 
 // Wchar stuff ---------------------------
 u64 wchar_to_char(char* out, const wchar_t* in, u64 out_size) {

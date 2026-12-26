@@ -445,6 +445,35 @@ u64 ring_read(RingBuffer& r, void* dst, u64 size);
 u64 ring_read_nowrap(RingBuffer& r, void* dst, u64 size);
 
 //////////////////////////////
+// Log
+enum LogLevel {
+	LogLevel_Trace = 1,
+	LogLevel_Debug,
+	LogLevel_Info,
+	LogLevel_Warn,
+	LogLevel_Error,
+};
+void _log_msg(LogLevel level, String fmt, ...);
+void printv(String fmt, VaList args, b32 newline);
+void print(String fmt, ...);
+void println(String fmt, ...);
+
+#define BUILD_LOG 1
+#if BUILD_LOG
+	#define log_trace(message, ...) _log_msg(LogLevel_Trace, message, ##__VA_ARGS__)
+	#define log_debug(message, ...) _log_msg(LogLevel_Debug, message, ##__VA_ARGS__)
+	#define log_info(message, ...) _log_msg(LogLevel_Info, message, ##__VA_ARGS__)
+	#define log_warn(message, ...) _log_msg(LogLevel_Warn, message, ##__VA_ARGS__)
+	#define log_error(message, ...) _log_msg(LogLevel_Error, message, ##__VA_ARGS__)
+#else
+	#define log_trace(message, ...)
+	#define log_debug(message, ...)
+	#define log_info(message, ...)
+	#define log_warn(message, ...)
+	#define log_error(message, ...)
+#endif
+
+//////////////////////////////
 // Slice
 template<typename T> struct Slice {
 	T* data;
@@ -471,7 +500,7 @@ template<typename T> no_debug Bytes bytes_from(Slice<T> s) { return {(u8*)s.data
 template<typename T> no_debug Bytes bytes_from(T* s)       { return {(u8*)s, sizeof(T)}; }
 no_debug Bytes bytes_from(String s) { return {s.str, (s.size)}; }
 
-template<typename To, typename From> no_debug Slice<To> slice_cast(Slice<From> s) {
+template<typename To, typename From> Slice<To> slice_cast(Slice<From> s) {
 	Assert((s.count * sizeof(From)) % sizeof(To) == 0);
 	Assert(is_aligned(u64(s.data), alignof(To)));
 	return {(To*)s.data, slice_bytes(s) / sizeof(To)};
@@ -584,35 +613,6 @@ void _co_pop(Co* co, u32 d);
 // f32x4 simd_sign_of(f32x4 a);
 // f32x4 simd_clamp(f32x4 a, f32x4 x, f32x4 b);
 // f32x4 simd_clamp01(f32x4 x);
-
-//////////////////////////////
-// Log
-enum LogLevel {
-	LogLevel_Trace = 1,
-	LogLevel_Debug,
-	LogLevel_Info,
-	LogLevel_Warn,
-	LogLevel_Error,
-};
-void _log_msg(LogLevel level, String fmt, ...);
-void printv(String fmt, VaList args, b32 newline);
-void print(String fmt, ...);
-void println(String fmt, ...);
-
-#define BUILD_LOG 1
-#if BUILD_LOG
-	#define log_trace(message, ...) _log_msg(LogLevel_Trace, message, ##__VA_ARGS__)
-	#define log_debug(message, ...) _log_msg(LogLevel_Debug, message, ##__VA_ARGS__)
-	#define log_info(message, ...) _log_msg(LogLevel_Info, message, ##__VA_ARGS__)
-	#define log_warn(message, ...) _log_msg(LogLevel_Warn, message, ##__VA_ARGS__)
-	#define log_error(message, ...) _log_msg(LogLevel_Error, message, ##__VA_ARGS__)
-#else
-	#define log_trace(message, ...)
-	#define log_debug(message, ...)
-	#define log_info(message, ...)
-	#define log_warn(message, ...)
-	#define log_error(message, ...)
-#endif
 
 //////////////////////////////
 //~ Math
@@ -1653,7 +1653,6 @@ String str_after_last(String s, u8 c);   // three
 String str_path_dir(String path);  // one/two
 String str_path_file(String path); // three.fmt
 String str_path_stem(String path); // three
-String str_path_ext(String path);  // fmt
 
 // Wchar stuff ---------------------------
 u64 wchar_to_char(char* out, const wchar_t* in, u64 out_size);
@@ -2243,15 +2242,52 @@ void sort_radix64(Slice<SortEntry64> arr);
 
 //////////////////////////////
 //~ OS Core
+
+//---------------------------
+
+struct OS_Fd { u64 v; };
+
+typedef u32 OS_FileFlags;
+enum {
+	OS_FileFlag_Read   = 1<<0,
+	OS_FileFlag_Write  = 1<<1,
+	OS_FileFlag_Append = 1<<2,
+	OS_FileFlag_Trunc  = 1<<3,
+};
+
+typedef u32 OS_PermissionFlags;
+enum {
+	OS_PermissionFlag_ExecuteOther = 1<<0,
+	OS_PermissionFlag_WriteOther   = 1<<1,
+	OS_PermissionFlag_ReadOther    = 1<<2,
+	OS_PermissionFlag_ExecuteGroup = 1<<3,
+	OS_PermissionFlag_WriteGroup   = 1<<4,
+	OS_PermissionFlag_ReadGroup    = 1<<5,
+	OS_PermissionFlag_ExecuteUser  = 1<<6,
+	OS_PermissionFlag_WriteUser    = 1<<7,
+	OS_PermissionFlag_ReadUser     = 1<<8,
+};
+
+enum OS_Error {
+	OS_Error_None,
+	OS_Error_PermissionDenied,
+	OS_Error_Exist,
+	OS_Error_NotExist,
+};
+//---------------------------
+
 typedef u32 FilePropertyFlags;
 enum {
 	FilePropertyFlag_IsFolder = 1<<0,
 };
 
-struct FileProperties {
+struct OS_FileInfo {
+	String fullpath;
+	String name;
 	u64 size;
-	u64 modified;
 	u64 created;
+	u64 modified;
+	u64 accessed;
 	FilePropertyFlags flags;
 };
 
@@ -2266,20 +2302,12 @@ struct OS_FileIter {
 	u8 memory[32];
 };
 
-struct OS_FileInfo {
-	String name;
-	FileProperties props;
-};
-
 typedef u32 OS_AccessFlags;
 enum {
 	OS_AccessFlag_Read       = 1<<0,
 	OS_AccessFlag_Write      = 1<<1,
 	OS_AccessFlag_Trunc      = 1<<2,
-	OS_AccessFlag_Execute    = 1<<3,
 	OS_AccessFlag_Append     = 1<<4,
-	OS_AccessFlag_ShareRead  = 1<<5,
-	OS_AccessFlag_ShareWrite = 1<<6,
 };
 
 typedef u32 OS_WatchFlags;
@@ -2317,7 +2345,7 @@ u64 os_reserved_size();
 Slice<String> os_args();
 
 void os_init(Slice<char*> args, char** env);
-void os_exit(i32 exit_code);
+void os_exit(i32 code);
 
 u64 os_now_ns();
 void os_sleep_ms(u64 ms);
@@ -2327,7 +2355,7 @@ String os_env(String name);
 
 // Memory ---------------------------
 u8*  os_reserve(u64 size);
-b32  os_commit(void* ptr, u64 size);
+void os_commit(void* ptr, u64 size);
 void os_decommit(void* ptr, u64 size);
 void os_release(void* ptr, u64 size);
 
@@ -2337,14 +2365,14 @@ void           os_file_close(File file);
 u64            os_file_read(File file, Slice<u8> out_data);
 u64            os_file_write(File file, Slice<u8> data);
 u64            os_file_size(File file);
-FileProperties os_file_properties(File file);
+OS_FileInfo os_file_properties(File file);
 Bytes          os_file_path_read_all(Allocator arena, String path);
 String         os_file_path_read_all_str(Allocator arena, String path);
 u64            os_file_path_write_all(String path, Slice<u8> data);
 b32            os_file_path_exists(String path);
 b32            os_file_path_copy(String src, String dst);
 void           os_file_path_copy_mtime(String src, String dst);
-FileProperties os_file_path_properties(String path);
+OS_FileInfo os_file_path_properties(String path);
 u64      						os_file_path_mtime(String path);
 void           os_file_path_rename(String path, String new_name);
 void           os_file_path_remove(String path);
