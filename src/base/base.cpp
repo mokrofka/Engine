@@ -4002,7 +4002,7 @@ void thread_pool_init() {
 	ProfFunc;
 	var& g = thread_st;
 	for(var& q : g.queues) q = queue_mpmc_make<Task, THREAD_MAX_TASKS>();
-	Loop(i, THREAD_WORKER_COUNT) g.threads[i] = os_thread_make(thread_worker, nil);
+	Loop(i, THREAD_WORKER_COUNT) g.threads[i] = os_make_thread(thread_worker, nil);
 }
 
 #ifndef VULKAN_CORE_H_

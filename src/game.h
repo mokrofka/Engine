@@ -433,25 +433,6 @@ struct JsParser {
 	u32 cursor;
 };
 
-enum WatchOp {
-	WatchOp_NotifyHotreload = 1,
-	WatchOp_RecompileShader,
-	WatchOp_ReloadShader,
-	WatchOp_ReloadUberShader,
-};
-
-struct WatchFile {
-	String path;
-	u64 modified;
-	WatchOp op;
-};
-
-struct WatchDirectory {
-	String path;
-	OS_Watch watch;
-	WatchOp op;
-};
-
 struct EntDesc {
 	V3 pos;
 	V4 rot;
@@ -545,6 +526,15 @@ struct GlobalState {
 	String texture_dir;
 	String font_dir;
 	
+	String bin_path;
+	u64 bin_modified;
+	String uber_path;
+	u64 uber_modified;
+	String uber_bin_path;
+	u64 uber_bin_modified;
+	String shared_header_path;
+	u64 shared_header_modified;
+	
 	// FontId font_ids[Font_COUNT];
 
 	// Map<TextureId, MAX_TEXTURES> texture_id_from_str;
@@ -555,13 +545,10 @@ struct GlobalState {
 	// Array<String, MAX_MATERIALS> str_from_material_id;
 
 	struct ShaderCompile {
-		Pid pid;
+		OS_Pid pid;
 		String name;
 	};
 	Slice<ShaderCompile> shaders_compile;
-
-	Array<WatchFile, 8> watches;
-	Array<WatchDirectory, 8> watch_directories;
 
 	Array<WindowDef, 8> windows;
 	b32 open_palette;
@@ -734,9 +721,8 @@ TextureId make_texture_idle(TextureDesc desc);
 
 void recreate_targets();
 
-void reload_shader(String name);
+void reload_shader(String path);
 void shaders_compile();
-void shaders_compile_join();
 void apply_pip_state(GFX_PipelineState s);
 
 void r_init();
@@ -821,9 +807,6 @@ void camera_pan(Camera2& camera, V2 screen_delta);
 void camera_pan2(Camera2& camera, V2 screen_delta);
 void camera_zoom_and_pan(Camera2& c, V2 screen_center, b32 linear = false);
 
-void watch_add(String watch_name, WatchOp op);
-void watch_directory_add(String watch_name, WatchOp op, OS_WatchFlags flags = OS_WatchFlag_Modify);
-void watch_update();
 
 EntDesc default_thing_desc();
 Ent& get_thing(EntId id);
@@ -834,7 +817,6 @@ String dumb_struct(Allocator arena, Slice<MemberDefinition> members, void* ptr);
 void dumb_struct_load(Slice<MemberDefinition> members, void* ptr, Parser* parser);
 
 void init();
-extern "C" void update(void* ctx, String path);
 
 b32 input_key_down(Key key);
 b32 input_key_up(Key key);

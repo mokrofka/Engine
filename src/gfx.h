@@ -527,7 +527,7 @@ struct GFX_State {
 	#define VK_INSTANCE_GET_PROC(name) g.name = (Glue(PFN_, vk##name))g.GetInstanceProcAddr(g.instance, Stringify(vk##name));
 	#define VK_DEVICE_GET_PROC(name) g.name = (Glue(PFN_, vk##name))g.GetDeviceProcAddr(vkdevice, Stringify(vk##name));
 
-	Lib lib;
+	OS_Lib lib;
 
 #define X(name) VK_DECL(name)
 	VK_GET_PROC_LIST;

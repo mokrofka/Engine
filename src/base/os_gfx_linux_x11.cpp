@@ -1,12 +1,633 @@
 #include "base.h"
 
-#include <xcb/xcb.h>
-#include <X11/keysym.h>
-#include <xcb/xcb_keysyms.h> // to handle keys
-#include <xcb/xinput.h>      // to handle input
-#define explicit xxxxx
-#include <xcb/xkb.h>         // to handle autorepeat press event
-#undef explicit
+//////////////////////////////
+// <X11/keysym.h>
+#define XK_BackSpace                     0xff08  /* U+0008 BACKSPACE */
+#define XK_Return                        0xff0d  /* U+000D CARRIAGE RETURN */
+#define XK_Tab                           0xff09  /* U+0009 CHARACTER TABULATION */
+#define XK_Delete                        0xffff  /* U+007F DELETE */
+#define XK_Shift_L                       0xffe1  /* Left shift */
+#define XK_Shift_R                       0xffe2  /* Right shift */
+#define XK_Control_L                     0xffe3  /* Left control */
+#define XK_Control_R                     0xffe4  /* Right control */
+#define XK_Alt_L                         0xffe9  /* Left alt */
+#define XK_Alt_R                         0xffea  /* Right alt */
+#define XK_Escape                        0xff1b  /* U+001B ESCAPE */
+#define XK_Caps_Lock                     0xffe5  /* Caps lock */
+#define XK_Super_L                       0xffeb  /* Left super */
+#define XK_Super_R                       0xffec  /* Right super */
+
+#define XK_space                         0x0020  /* U+0020 SPACE */
+#define XK_Page_Up                       0xff55  /* deprecated alias for Prior */
+#define XK_Page_Down                     0xff56  /* deprecated alias for Next */
+#define XK_End                           0xff57  /* EOL */
+#define XK_Home                          0xff50
+#define XK_Left                          0xff51  /* Move left, left arrow */
+#define XK_Up                            0xff52  /* Move up, up arrow */
+#define XK_Right                         0xff53  /* Move right, right arrow */
+#define XK_Down                          0xff54  /* Move down, down arrow */
+
+#define XK_F1                            0xffbe
+#define XK_F2                            0xffbf
+#define XK_F3                            0xffc0
+#define XK_F4                            0xffc1
+#define XK_F5                            0xffc2
+#define XK_F6                            0xffc3
+#define XK_F7                            0xffc4
+#define XK_F8                            0xffc5
+#define XK_F9                            0xffc6
+#define XK_F10                           0xffc7
+#define XK_F11                           0xffc8
+#define XK_F12                           0xffc9
+
+#define XK_a                             0x0061  /* U+0061 LATIN SMALL LETTER A */
+#define XK_b                             0x0062  /* U+0062 LATIN SMALL LETTER B */
+#define XK_c                             0x0063  /* U+0063 LATIN SMALL LETTER C */
+#define XK_d                             0x0064  /* U+0064 LATIN SMALL LETTER D */
+#define XK_e                             0x0065  /* U+0065 LATIN SMALL LETTER E */
+#define XK_f                             0x0066  /* U+0066 LATIN SMALL LETTER F */
+#define XK_g                             0x0067  /* U+0067 LATIN SMALL LETTER G */
+#define XK_h                             0x0068  /* U+0068 LATIN SMALL LETTER H */
+#define XK_i                             0x0069  /* U+0069 LATIN SMALL LETTER I */
+#define XK_j                             0x006a  /* U+006A LATIN SMALL LETTER J */
+#define XK_k                             0x006b  /* U+006B LATIN SMALL LETTER K */
+#define XK_l                             0x006c  /* U+006C LATIN SMALL LETTER L */
+#define XK_m                             0x006d  /* U+006D LATIN SMALL LETTER M */
+#define XK_n                             0x006e  /* U+006E LATIN SMALL LETTER N */
+#define XK_o                             0x006f  /* U+006F LATIN SMALL LETTER O */
+#define XK_p                             0x0070  /* U+0070 LATIN SMALL LETTER P */
+#define XK_q                             0x0071  /* U+0071 LATIN SMALL LETTER Q */
+#define XK_r                             0x0072  /* U+0072 LATIN SMALL LETTER R */
+#define XK_s                             0x0073  /* U+0073 LATIN SMALL LETTER S */
+#define XK_t                             0x0074  /* U+0074 LATIN SMALL LETTER T */
+#define XK_u                             0x0075  /* U+0075 LATIN SMALL LETTER U */
+#define XK_v                             0x0076  /* U+0076 LATIN SMALL LETTER V */
+#define XK_w                             0x0077  /* U+0077 LATIN SMALL LETTER W */
+#define XK_x                             0x0078  /* U+0078 LATIN SMALL LETTER X */
+#define XK_y                             0x0079  /* U+0079 LATIN SMALL LETTER Y */
+#define XK_z                             0x007a  /* U+007A LATIN SMALL LETTER Z */
+
+#define XK_A                             0x0041  /* U+0041 LATIN CAPITAL LETTER A */
+#define XK_B                             0x0042  /* U+0042 LATIN CAPITAL LETTER B */
+#define XK_C                             0x0043  /* U+0043 LATIN CAPITAL LETTER C */
+#define XK_D                             0x0044  /* U+0044 LATIN CAPITAL LETTER D */
+#define XK_E                             0x0045  /* U+0045 LATIN CAPITAL LETTER E */
+#define XK_F                             0x0046  /* U+0046 LATIN CAPITAL LETTER F */
+#define XK_G                             0x0047  /* U+0047 LATIN CAPITAL LETTER G */
+#define XK_H                             0x0048  /* U+0048 LATIN CAPITAL LETTER H */
+#define XK_I                             0x0049  /* U+0049 LATIN CAPITAL LETTER I */
+#define XK_J                             0x004a  /* U+004A LATIN CAPITAL LETTER J */
+#define XK_K                             0x004b  /* U+004B LATIN CAPITAL LETTER K */
+#define XK_L                             0x004c  /* U+004C LATIN CAPITAL LETTER L */
+#define XK_M                             0x004d  /* U+004D LATIN CAPITAL LETTER M */
+#define XK_N                             0x004e  /* U+004E LATIN CAPITAL LETTER N */
+#define XK_O                             0x004f  /* U+004F LATIN CAPITAL LETTER O */
+#define XK_P                             0x0050  /* U+0050 LATIN CAPITAL LETTER P */
+#define XK_Q                             0x0051  /* U+0051 LATIN CAPITAL LETTER Q */
+#define XK_R                             0x0052  /* U+0052 LATIN CAPITAL LETTER R */
+#define XK_S                             0x0053  /* U+0053 LATIN CAPITAL LETTER S */
+#define XK_T                             0x0054  /* U+0054 LATIN CAPITAL LETTER T */
+#define XK_U                             0x0055  /* U+0055 LATIN CAPITAL LETTER U */
+#define XK_V                             0x0056  /* U+0056 LATIN CAPITAL LETTER V */
+#define XK_W                             0x0057  /* U+0057 LATIN CAPITAL LETTER W */
+#define XK_X                             0x0058  /* U+0058 LATIN CAPITAL LETTER X */
+#define XK_Y                             0x0059  /* U+0059 LATIN CAPITAL LETTER Y */
+#define XK_Z                             0x005a  /* U+005A LATIN CAPITAL LETTER Z */
+
+#define XK_0                             0x0030  /* U+0030 DIGIT ZERO */
+#define XK_1                             0x0031  /* U+0031 DIGIT ONE */
+#define XK_2                             0x0032  /* U+0032 DIGIT TWO */
+#define XK_3                             0x0033  /* U+0033 DIGIT THREE */
+#define XK_4                             0x0034  /* U+0034 DIGIT FOUR */
+#define XK_5                             0x0035  /* U+0035 DIGIT FIVE */
+#define XK_6                             0x0036  /* U+0036 DIGIT SIX */
+#define XK_7                             0x0037  /* U+0037 DIGIT SEVEN */
+#define XK_8                             0x0038  /* U+0038 DIGIT EIGHT */
+#define XK_9                             0x0039  /* U+0039 DIGIT NINE */
+
+#define XK_semicolon                     0x003b  /* U+003B SEMICOLON */
+#define XK_apostrophe                    0x0027  /* U+0027 APOSTROPHE */
+#define XK_equal                         0x003d  /* U+003D EQUALS SIGN */
+#define XK_comma                         0x002c  /* U+002C COMMA */
+#define XK_minus                         0x002d  /* U+002D HYPHEN-MINUS */
+#define XK_period                        0x002e  /* U+002E FULL STOP */
+#define XK_slash                         0x002f  /* U+002F SOLIDUS */
+#define XK_grave                         0x0060  /* U+0060 GRAVE ACCENT */
+#define XK_bracketleft                   0x005b  /* U+005B LEFT SQUARE BRACKET */
+#define XK_bracketright                  0x005d  /* U+005D RIGHT SQUARE BRACKET */
+#define XK_backslash                     0x005c  /* U+005C REVERSE SOLIDUS */
+
+//////////////////////////////
+// <xbc/xcb.h>
+#define XCB_NONE 0L
+#define XCB_COPY_FROM_PARENT 0L
+
+typedef struct xcb_connection_t xcb_connection_t;
+
+struct xcb_void_cookie_t {
+ u32 sequence;
+};
+struct xcb_generic_event_t {
+	u8 response_type;
+	u8 pad0;
+	u16 sequence;
+	u32 pad[7];
+	u32 full_sequence;
+};
+struct xcb_generic_error_t {
+	u8 response_type;
+	u8 error_code;
+	u16 sequence;
+	u32 resource_id;
+	u16 minor_code;
+	u8 major_code;
+	u8 pad0;
+	u32 pad[5];
+	u32 full_sequence;
+};
+
+extern "C" {
+i32 xcb_flush(xcb_connection_t* c);
+i32 xcb_connection_has_error(xcb_connection_t* c);
+const struct xcb_setup_t* xcb_get_setup(xcb_connection_t* c);
+xcb_generic_event_t* xcb_poll_for_event(xcb_connection_t* c);
+}
+
+//////////////////////////////
+// <xcb/xkb.h>
+#define XCB_XKB_MAJOR_VERSION 1
+#define XCB_XKB_MINOR_VERSION 0
+#define XCB_CURRENT_TIME 0L
+
+typedef u16 xcb_xkb_device_spec_t;
+typedef struct xcb_connection_t xcb_connection_t;
+
+struct xcb_xkb_get_controls_cookie_t { u32 sequence; };
+struct xcb_xkb_use_extension_cookie_t { u32 sequence; };
+struct xcb_xkb_per_client_flags_cookie_t { u32 sequence; };
+
+enum xcb_xkb_id_t {
+	XCB_XKB_ID_USE_CORE_KBD = 256,
+	XCB_XKB_ID_USE_CORE_PTR = 512,
+	XCB_XKB_ID_DFLT_XI_CLASS = 768,
+	XCB_XKB_ID_DFLT_XI_ID = 1024,
+	XCB_XKB_ID_ALL_XI_CLASS = 1280,
+	XCB_XKB_ID_ALL_XI_ID = 1536,
+	XCB_XKB_ID_XI_NONE = 65280
+};
+enum xcb_xkb_per_client_flag_t {
+	XCB_XKB_PER_CLIENT_FLAG_DETECTABLE_AUTO_REPEAT = 1,
+	XCB_XKB_PER_CLIENT_FLAG_GRABS_USE_XKB_STATE = 2,
+	XCB_XKB_PER_CLIENT_FLAG_AUTO_RESET_CONTROLS = 4,
+	XCB_XKB_PER_CLIENT_FLAG_LOOKUP_STATE_WHEN_GRABBED = 8,
+	XCB_XKB_PER_CLIENT_FLAG_SEND_EVENT_USES_XKB_STATE = 16
+};
+
+struct xcb_xkb_get_controls_reply_t {
+	u8 response_type;
+	u8 deviceID;
+	u16 sequence;
+	u32 length;
+	u8 mouseKeysDfltBtn;
+	u8 numGroups;
+	u8 groupsWrap;
+	u8 internalModsMask;
+	u8 ignoreLockModsMask;
+	u8 internalModsRealMods;
+	u8 ignoreLockModsRealMods;
+	u8 pad0;
+	u16 internalModsVmods;
+	u16 ignoreLockModsVmods;
+	u16 repeatDelay;
+	u16 repeatInterval;
+	u16 slowKeysDelay;
+	u16 debounceDelay;
+	u16 mouseKeysDelay;
+	u16 mouseKeysInterval;
+	u16 mouseKeysTimeToMax;
+	u16 mouseKeysMaxSpeed;
+	i16 mouseKeysCurve;
+	u16 accessXOption;
+	u16 accessXTimeout;
+	u16 accessXTimeoutOptionsMask;
+	u16 accessXTimeoutOptionsValues;
+	u8 pad1[2];
+	u32 accessXTimeoutMask;
+	u32 accessXTimeoutValues;
+	u32 enabledControls;
+	u8 perKeyRepeat[32];
+};
+
+extern "C" {
+xcb_connection_t* xcb_connect(const char* displayname, i32* screenp);
+u32 xcb_generate_id(xcb_connection_t* c);
+xcb_xkb_use_extension_cookie_t xcb_xkb_use_extension(xcb_connection_t* c, u16 wantedMajor, u16 wantedMinor);
+xcb_xkb_per_client_flags_cookie_t xcb_xkb_per_client_flags(xcb_connection_t* c, xcb_xkb_device_spec_t deviceSpec, u32 change, u32 value, u32 ctrlsToChange, u32 autoCtrls, u32 autoCtrlsValues);
+xcb_xkb_get_controls_cookie_t xcb_xkb_get_controls(xcb_connection_t* c, xcb_xkb_device_spec_t deviceSpec);
+xcb_xkb_get_controls_reply_t* xcb_xkb_get_controls_reply(xcb_connection_t* c, xcb_xkb_get_controls_cookie_t cookie, xcb_generic_error_t** e);
+xcb_generic_event_t* xcb_wait_for_event(xcb_connection_t* c);
+}
+
+//////////////////////////////
+// <xproto.h>
+#define XCB_SELECTION_NOTIFY 31
+#define XCB_GE_GENERIC 35
+
+#define XCB_KEY_PRESS 2
+#define XCB_KEY_RELEASE 3
+#define XCB_BUTTON_PRESS 4
+#define XCB_BUTTON_RELEASE 5
+#define XCB_MOTION_NOTIFY 6
+#define XCB_CLIENT_MESSAGE 33
+#define XCB_CONFIGURE_NOTIFY 22
+#define XCB_SELECTION_REQUEST 30
+
+typedef u32 xcb_keysym_t;
+typedef u8 xcb_keycode_t;
+typedef u32 xcb_timestamp_t;
+typedef u32 xcb_window_t;
+typedef u32 xcb_atom_t;
+typedef u32 xcb_colormap_t;
+typedef u32 xcb_visualid_t;
+typedef u8 xcb_button_t;
+typedef u32 xcb_pixmap_t;
+typedef u32 xcb_drawable_t;
+typedef u32 xcb_cursor_t;
+
+struct xcb_grab_pointer_cookie_t { u32 sequence; };
+struct xcb_get_property_cookie_t { u32 sequence; };
+struct xcb_intern_atom_cookie_t { u32 sequence; };
+
+enum xcb_grab_mode_t {
+	XCB_GRAB_MODE_SYNC = 0,
+	XCB_GRAB_MODE_ASYNC = 1
+};
+enum xcb_get_property_type_t {
+	XCB_GET_PROPERTY_TYPE_ANY = 0
+};
+enum xcb_window_class_t {
+	XCB_WINDOW_CLASS_COPY_FROM_PARENT = 0,
+	XCB_WINDOW_CLASS_INPUT_OUTPUT = 1,
+	XCB_WINDOW_CLASS_INPUT_ONLY = 2
+};
+enum xcb_cw_t {
+	XCB_CW_BACK_PIXEL = 2,
+	XCB_CW_EVENT_MASK = 2048,
+	XCB_CW_CURSOR = 16384
+};
+enum xcb_event_mask_t {
+	XCB_EVENT_MASK_NO_EVENT = 0,
+	XCB_EVENT_MASK_KEY_PRESS = 1,
+	XCB_EVENT_MASK_KEY_RELEASE = 2,
+	XCB_EVENT_MASK_BUTTON_PRESS = 4,
+	XCB_EVENT_MASK_BUTTON_RELEASE = 8,
+	XCB_EVENT_MASK_POINTER_MOTION = 64,
+	XCB_EVENT_MASK_POINTER_MOTION_HINT = 128,
+	XCB_EVENT_MASK_EXPOSURE = 32768,
+	XCB_EVENT_MASK_FOCUS_CHANGE = 2097152,
+	XCB_EVENT_MASK_STRUCTURE_NOTIFY = 131072,
+};
+enum xcb_atom_enum_t {
+	XCB_ATOM_NONE = 0,
+	XCB_ATOM_ANY = 0,
+	XCB_ATOM_PRIMARY = 1,
+	XCB_ATOM_SECONDARY = 2,
+	XCB_ATOM_ARC = 3,
+	XCB_ATOM_ATOM = 4,
+	XCB_ATOM_BITMAP = 5,
+	XCB_ATOM_CARDINAL = 6,
+	XCB_ATOM_COLORMAP = 7,
+	XCB_ATOM_CURSOR = 8,
+	XCB_ATOM_CUT_BUFFER0 = 9,
+	XCB_ATOM_CUT_BUFFER1 = 10,
+	XCB_ATOM_CUT_BUFFER2 = 11,
+	XCB_ATOM_CUT_BUFFER3 = 12,
+	XCB_ATOM_CUT_BUFFER4 = 13,
+	XCB_ATOM_CUT_BUFFER5 = 14,
+	XCB_ATOM_CUT_BUFFER6 = 15,
+	XCB_ATOM_CUT_BUFFER7 = 16,
+	XCB_ATOM_DRAWABLE = 17,
+	XCB_ATOM_FONT = 18,
+	XCB_ATOM_INTEGER = 19,
+	XCB_ATOM_PIXMAP = 20,
+	XCB_ATOM_POINT = 21,
+	XCB_ATOM_RECTANGLE = 22,
+	XCB_ATOM_RESOURCE_MANAGER = 23,
+	XCB_ATOM_RGB_COLOR_MAP = 24,
+	XCB_ATOM_RGB_BEST_MAP = 25,
+	XCB_ATOM_RGB_BLUE_MAP = 26,
+	XCB_ATOM_RGB_DEFAULT_MAP = 27,
+	XCB_ATOM_RGB_GRAY_MAP = 28,
+	XCB_ATOM_RGB_GREEN_MAP = 29,
+	XCB_ATOM_RGB_RED_MAP = 30,
+	XCB_ATOM_STRING = 31,
+	XCB_ATOM_VISUALID = 32,
+	XCB_ATOM_WINDOW = 33,
+	XCB_ATOM_WM_COMMAND = 34,
+	XCB_ATOM_WM_HINTS = 35,
+	XCB_ATOM_WM_CLIENT_MACHINE = 36,
+	XCB_ATOM_WM_ICON_NAME = 37,
+	XCB_ATOM_WM_ICON_SIZE = 38,
+	XCB_ATOM_WM_NAME = 39,
+	XCB_ATOM_WM_NORMAL_HINTS = 40,
+	XCB_ATOM_WM_SIZE_HINTS = 41,
+	XCB_ATOM_WM_ZOOM_HINTS = 42,
+	XCB_ATOM_MIN_SPACE = 43,
+	XCB_ATOM_NORM_SPACE = 44,
+	XCB_ATOM_MAX_SPACE = 45,
+	XCB_ATOM_END_SPACE = 46,
+	XCB_ATOM_SUPERSCRIPT_X = 47,
+	XCB_ATOM_SUPERSCRIPT_Y = 48,
+	XCB_ATOM_SUBSCRIPT_X = 49,
+	XCB_ATOM_SUBSCRIPT_Y = 50,
+	XCB_ATOM_UNDERLINE_POSITION = 51,
+	XCB_ATOM_UNDERLINE_THICKNESS = 52,
+	XCB_ATOM_STRIKEOUT_ASCENT = 53,
+	XCB_ATOM_STRIKEOUT_DESCENT = 54,
+	XCB_ATOM_ITALIC_ANGLE = 55,
+	XCB_ATOM_X_HEIGHT = 56,
+	XCB_ATOM_QUAD_WIDTH = 57,
+	XCB_ATOM_WEIGHT = 58,
+	XCB_ATOM_POINT_SIZE = 59,
+	XCB_ATOM_RESOLUTION = 60,
+	XCB_ATOM_COPYRIGHT = 61,
+	XCB_ATOM_NOTICE = 62,
+	XCB_ATOM_FONT_NAME = 63,
+	XCB_ATOM_FAMILY_NAME = 64,
+	XCB_ATOM_FULL_NAME = 65,
+	XCB_ATOM_CAP_HEIGHT = 66,
+	XCB_ATOM_WM_CLASS = 67,
+	XCB_ATOM_WM_TRANSIENT_FOR = 68
+};
+enum xcb_prop_mode_t {
+	XCB_PROP_MODE_REPLACE = 0,
+};
+
+union xcb_client_message_data_t {
+	u8 data8[20];
+	u16 data16[10];
+	u32 data32[5];
+};
+
+struct xcb_client_message_event_t {
+	u8 response_type;
+	u8 format;
+	u16 sequence;
+	xcb_window_t window;
+	xcb_atom_t type;
+	xcb_client_message_data_t data;
+};
+struct xcb_ge_generic_event_t {
+	u8 response_type;
+	u8 extension;
+	u16 sequence;
+	u32 length;
+	u16 event_type;
+	u8 pad0[22];
+	u32 full_sequence;
+};
+struct xcb_key_press_event_t {
+	u8 response_type;
+	xcb_keycode_t detail;
+	u16 sequence;
+	xcb_timestamp_t time;
+	xcb_window_t root;
+	xcb_window_t event;
+	xcb_window_t child;
+	i16 root_x;
+	i16 root_y;
+	i16 event_x;
+	i16 event_y;
+	u16 state;
+	u8 same_screen;
+	u8 pad0;
+};
+struct xcb_motion_notify_event_t {
+	u8 response_type;
+	u8 detail;
+	u16 sequence;
+	xcb_timestamp_t time;
+	xcb_window_t root;
+	xcb_window_t event;
+	xcb_window_t child;
+	i16 root_x;
+	i16 root_y;
+	i16 event_x;
+	i16 event_y;
+	u16 state;
+	u8 same_screen;
+	u8 pad0;
+};
+struct xcb_configure_notify_event_t {
+	u8 response_type;
+	u8 pad0;
+	u16 sequence;
+	xcb_window_t event;
+	xcb_window_t window;
+	xcb_window_t above_sibling;
+	i16 x;
+	i16 y;
+	u16 width;
+	u16 height;
+	u16 border_width;
+	u8 override_redirect;
+	u8 pad1;
+};
+typedef struct xcb_selection_request_event_t {
+	u8 response_type;
+	u8 pad0;
+	u16 sequence;
+	xcb_timestamp_t time;
+	xcb_window_t owner;
+	xcb_window_t requestor;
+	xcb_atom_t selection;
+	xcb_atom_t target;
+	xcb_atom_t property;
+} xcb_selection_request_event_t;
+typedef struct xcb_selection_notify_event_t {
+	u8 response_type;
+	u8 pad0;
+	u16 sequence;
+	xcb_timestamp_t time;
+	xcb_window_t requestor;
+	xcb_atom_t selection;
+	xcb_atom_t target;
+	xcb_atom_t property;
+} xcb_selection_notify_event_t;
+typedef struct xcb_button_press_event_t {
+	u8 response_type;
+	xcb_button_t detail;
+	u16 sequence;
+	xcb_timestamp_t time;
+	xcb_window_t root;
+	xcb_window_t event;
+	xcb_window_t child;
+	i32 root_x;
+	i32 root_y;
+	i32 event_x;
+	i32 event_y;
+	u16 state;
+	u8 same_screen;
+	u8 pad0;
+} xcb_button_press_event_t;
+
+struct xcb_screen_t {
+	xcb_window_t root;
+	xcb_colormap_t default_colormap;
+	u32 white_pixel;
+	u32 black_pixel;
+	u32 current_input_masks;
+	u16 width_in_pixels;
+	u16 height_in_pixels;
+	u16 width_in_millimeters;
+	u16 height_in_millimeters;
+	u16 min_installed_maps;
+	u16 max_installed_maps;
+	xcb_visualid_t root_visual;
+	u8 backing_stores;
+	u8 save_unders;
+	u8 root_depth;
+	u8 allowed_depths_len;
+};
+
+struct xcb_intern_atom_reply_t {
+	u8 response_type;
+	u8 pad0;
+	u16 sequence;
+	u32 length;
+	xcb_atom_t atom;
+};
+
+struct xcb_screen_iterator_t {
+	xcb_screen_t* data;
+	i32 rem;
+	i32 index;
+};
+
+struct xcb_get_property_reply_t {
+	u8 response_type;
+	u8 format;
+	u16 sequence;
+	u32 length;
+	xcb_atom_t type;
+	u32 bytes_after;
+	u32 value_len;
+	u8 pad0[12];
+};
+
+extern "C" {
+xcb_intern_atom_cookie_t xcb_intern_atom(xcb_connection_t* c, u8 only_if_exists, u16 name_len, const char* name);
+xcb_intern_atom_reply_t* xcb_intern_atom_reply(xcb_connection_t* c, xcb_intern_atom_cookie_t cookie /**< */, xcb_generic_error_t** e);
+xcb_void_cookie_t xcb_change_property(xcb_connection_t* c, u8 mode, xcb_window_t window, xcb_atom_t property, xcb_atom_t type, u8 format, u32 data_len, const void* data);
+xcb_void_cookie_t xcb_send_event(xcb_connection_t* c, u8 propagate, xcb_window_t destination, u32 event_mask, const char* event);
+xcb_screen_iterator_t xcb_setup_roots_iterator(const xcb_setup_t* R);
+xcb_void_cookie_t xcb_create_window(xcb_connection_t* c,
+	u8 depth,
+	xcb_window_t wid,
+	xcb_window_t parent,
+	i16 x,
+	i16 y,
+	u16 width,
+	u16 height,
+	u16 border_width,
+	u16 _class,
+	xcb_visualid_t visual,
+	u32 value_mask,
+	const void* value_list);
+xcb_void_cookie_t xcb_create_cursor(
+	xcb_connection_t* c,
+	xcb_cursor_t cid,
+	xcb_pixmap_t source,
+	xcb_pixmap_t mask,
+	u16 fore_red,
+	u16 fore_green,
+	u16 fore_blue,
+	u16 back_red,
+	u16 back_green,
+	u16 back_blue,
+	u16 x,
+	u16 y);
+xcb_grab_pointer_cookie_t xcb_grab_pointer(
+	xcb_connection_t* c,
+	u8 owner_events,
+	xcb_window_t grab_window,
+	u16 event_mask,
+	u8 pointer_mode,
+	u8 keyboard_mode,
+	xcb_window_t confine_to,
+	xcb_cursor_t cursor,
+	xcb_timestamp_t time);
+xcb_void_cookie_t xcb_warp_pointer(
+	xcb_connection_t* c,
+	xcb_window_t src_window,
+	xcb_window_t dst_window,
+	i16 src_x,
+	i16 src_y,
+	u16 src_width,
+	u16 src_height,
+	i16 dst_x,
+	i16 dst_y);
+
+xcb_void_cookie_t xcb_map_window(xcb_connection_t* c, xcb_window_t window);
+xcb_void_cookie_t xcb_set_selection_owner(xcb_connection_t* c, xcb_window_t owner, xcb_atom_t selection, xcb_timestamp_t time);
+xcb_void_cookie_t xcb_convert_selection(xcb_connection_t* c, xcb_window_t requestor, xcb_atom_t selection, xcb_atom_t target, xcb_atom_t property, xcb_timestamp_t time);
+xcb_get_property_cookie_t xcb_get_property(xcb_connection_t* c, u8 _delete, xcb_window_t window, xcb_atom_t property, xcb_atom_t type, u32 long_offset, u32 long_length);
+xcb_get_property_reply_t* xcb_get_property_reply(xcb_connection_t* c, xcb_get_property_cookie_t cookie, xcb_generic_error_t** e);
+void* xcb_get_property_value(const xcb_get_property_reply_t* R);
+i32 xcb_get_property_value_length(const xcb_get_property_reply_t* R);
+xcb_void_cookie_t xcb_change_window_attributes(xcb_connection_t* c, xcb_window_t window, u32 value_mask, const void* value_list);
+xcb_void_cookie_t xcb_create_pixmap(xcb_connection_t* c, u8 depth, xcb_pixmap_t pid, xcb_drawable_t drawable, u16 width, u16 height);
+xcb_void_cookie_t xcb_ungrab_pointer(xcb_connection_t* c, xcb_timestamp_t time);
+}
+
+//////////////////////////////
+// <xcb/xcb_keysyms.h>
+typedef struct _XCBKeySymbols xcb_key_symbols_t;
+extern "C" {
+	xcb_keysym_t xcb_key_symbols_get_keysym(xcb_key_symbols_t* syms, xcb_keycode_t keycode, i32 col);
+	xcb_key_symbols_t* xcb_key_symbols_alloc(xcb_connection_t* c);
+}
+
+//////////////////////////////
+// <xcb/xinput.h>
+#define XCB_INPUT_RAW_MOTION 17
+
+typedef u16 xcb_input_device_id_t;
+
+enum {
+	XCB_INPUT_XI_EVENT_MASK_RAW_MOTION = 131072,
+};
+
+enum xcb_input_device_t {
+	XCB_INPUT_DEVICE_ALL = 0,
+	XCB_INPUT_DEVICE_ALL_MASTER = 1
+};
+
+struct xcb_input_raw_button_press_event_t {
+	u8 response_type;
+	u8 extension;
+	u16 sequence;
+	u32 length;
+	u16 event_type;
+	xcb_input_device_id_t deviceid;
+	xcb_timestamp_t time;
+	u32 detail;
+	xcb_input_device_id_t sourceid;
+	u16 valuators_len;
+	u32 flags;
+	u8 pad0[4];
+	u32 full_sequence;
+};
+typedef xcb_input_raw_button_press_event_t xcb_input_raw_motion_event_t;
+
+struct xcb_input_event_mask_t {
+	xcb_input_device_id_t deviceid;
+	u16              mask_len;
+};
+
+extern "C" {
+	xcb_void_cookie_t xcb_input_xi_select_events(xcb_connection_t* c, xcb_window_t window, u16 num_mask, const xcb_input_event_mask_t* masks);
+}
 
 enum {
 	X11_Button_Left = 1,
@@ -511,7 +1132,7 @@ String os_clipboard_text_get() {
 // Cursor ---------------------------
 void os_cursor_show() {
 	var& g = gfx_st;
-	uint32_t values[] = {XCB_NONE};
+	u32 values[] = {XCB_NONE};
 	xcb_change_window_attributes(g.connection, g.window, XCB_CW_CURSOR, values);
 	xcb_flush(g.connection);
 	g.cursor_is_hidden = false;
@@ -524,7 +1145,7 @@ void os_cursor_hide() {
 		g.blank_cursor = xcb_generate_id(g.connection);
 		xcb_create_cursor(g.connection, g.blank_cursor, pixmap, pixmap, 0, 0, 0, 0, 0, 0, 0, 0);
 	}
-	uint32_t values[] = {g.blank_cursor};
+	u32 values[] = {g.blank_cursor};
 	xcb_change_window_attributes(g.connection, g.window, XCB_CW_CURSOR, values);
 	xcb_flush(g.connection);
 	g.cursor_is_hidden = true;

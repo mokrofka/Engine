@@ -2242,10 +2242,11 @@ void sort_radix64(Slice<SortEntry64> arr);
 
 //////////////////////////////
 //~ OS Core
-
-//---------------------------
-
 struct OS_Fd { u64 v; };
+struct OS_Thread { u64 v; };
+struct OS_Lib { u64 v; };
+struct OS_Pid { u64 v; };
+struct OS_Watch { OS_Fd fd; };
 
 typedef u32 OS_FileFlags;
 enum {
@@ -2255,30 +2256,20 @@ enum {
 	OS_FileFlag_Trunc  = 1<<3,
 };
 
-typedef u32 OS_PermissionFlags;
-enum {
-	OS_PermissionFlag_ExecuteOther = 1<<0,
-	OS_PermissionFlag_WriteOther   = 1<<1,
-	OS_PermissionFlag_ReadOther    = 1<<2,
-	OS_PermissionFlag_ExecuteGroup = 1<<3,
-	OS_PermissionFlag_WriteGroup   = 1<<4,
-	OS_PermissionFlag_ReadGroup    = 1<<5,
-	OS_PermissionFlag_ExecuteUser  = 1<<6,
-	OS_PermissionFlag_WriteUser    = 1<<7,
-	OS_PermissionFlag_ReadUser     = 1<<8,
-};
-
+#if 0
 enum OS_Error {
 	OS_Error_None,
 	OS_Error_PermissionDenied,
 	OS_Error_Exist,
 	OS_Error_NotExist,
 };
-//---------------------------
+#endif
 
-typedef u32 FilePropertyFlags;
+typedef u32 OS_WatchFlags;
 enum {
-	FilePropertyFlag_IsFolder = 1<<0,
+	OS_WatchFlag_Create = 1<<0,
+	OS_WatchFlag_Delete = 1<<1,
+	OS_WatchFlag_Modify = 1<<2,
 };
 
 struct OS_FileInfo {
@@ -2288,46 +2279,9 @@ struct OS_FileInfo {
 	u64 created;
 	u64 modified;
 	u64 accessed;
-	FilePropertyFlags flags;
 };
 
-typedef u32 OS_FileIterFlags;
-enum {
-	OS_FileIterFlag_SkipFolders     = 1<<0,
-	OS_FileIterFlag_SkipFiles       = 1<<1,
-};
-
-struct OS_FileIter {
-	OS_FileIterFlags flags;
-	u8 memory[32];
-};
-
-typedef u32 OS_AccessFlags;
-enum {
-	OS_AccessFlag_Read       = 1<<0,
-	OS_AccessFlag_Write      = 1<<1,
-	OS_AccessFlag_Trunc      = 1<<2,
-	OS_AccessFlag_Append     = 1<<4,
-};
-
-typedef u32 OS_WatchFlags;
-enum {
-	OS_WatchFlag_Create = 1<<0,
-	OS_WatchFlag_Delete = 1<<1,
-	OS_WatchFlag_Modify = 1<<2,
-};
-
-struct Thread { u64 v; };
-struct File { u64 v; };
-struct OS_Descriptor { u64 v; };
-struct Lib { u64 v; };
-struct Pid { u64 v; };
-struct OS_Watch{
-	OS_Descriptor handle;
-	OS_WatchFlags flags;
-};
-
-typedef void ThreadEntryPointFn(void* p);
+typedef void OS_ThreadEntryPointFn(void* p);
 
 struct _MutexScope {
 	Mutex& mutex;
@@ -2360,50 +2314,36 @@ void os_decommit(void* ptr, u64 size);
 void os_release(void* ptr, u64 size);
 
 // Files ---------------------------
-File           os_file_open(String path, OS_AccessFlags flags);
-void           os_file_close(File file);
-u64            os_file_read(File file, Slice<u8> out_data);
-u64            os_file_write(File file, Slice<u8> data);
-u64            os_file_size(File file);
-OS_FileInfo os_file_properties(File file);
-Bytes          os_file_path_read_all(Allocator arena, String path);
-String         os_file_path_read_all_str(Allocator arena, String path);
-u64            os_file_path_write_all(String path, Slice<u8> data);
-b32            os_file_path_exists(String path);
-b32            os_file_path_copy(String src, String dst);
-void           os_file_path_copy_mtime(String src, String dst);
-OS_FileInfo os_file_path_properties(String path);
-u64      						os_file_path_mtime(String path);
-void           os_file_path_rename(String path, String new_name);
-void           os_file_path_remove(String path);
-void           os_file_path_move(String src, String dst);
+OS_Fd os_open(String path, OS_FileFlags flags = OS_FileFlag_Read);
+void os_close(OS_Fd fd);
+u64 os_read(OS_Fd fd, Bytes out);
+u64 os_write(OS_Fd fd, Bytes data);
+OS_FileInfo os_file_info(OS_Fd fd);
+OS_FileInfo os_file_info(String path);
+Bytes os_file_read_all(Allocator arena, String path);
+u64 os_file_write_all(String path, Bytes data);
+b32 os_file_exists(String path);
+void os_file_copy(String dst, String src);
+void os_file_copy_mtime(String dst, String src);
 
 // Directory ---------------------------
-File os_directory_open(String path);
-File os_directory_make(String path);
-b32  os_directory_path_exist(String path);
+void os_make_directory(String path);
+void os_make_directory_all(String path);
+Slice<String> os_iter_dir(Allocator arena, OS_Fd fd);
 
 // Watch ---------------------------
-OS_Watch      os_watch_open(OS_WatchFlags flags);
-void          os_watch_close(OS_Watch watch);
-OS_Descriptor os_watch_attach(OS_Watch watch, String name);
-void          os_watch_deattach(OS_Watch watch, OS_Descriptor attached);
-Slice<String> os_watch_check(Allocator arena, OS_Watch watch);
-
-// Directory iteration ---------------------------
-OS_FileIter*       os_file_iter_begin(Allocator arena, String path, OS_FileIterFlags flags);
-b32                os_file_iter_next(Allocator arena, OS_FileIter* iter, OS_FileInfo* info_out);
-void               os_file_iter_end(OS_FileIter* iter);
-Slice<OS_FileInfo> os_file_iter_directory(Allocator arena, String path, OS_FileIterFlags flags);
+OS_Watch os_open_watch();
+OS_Fd os_watch_attach(OS_Watch watch, String path, OS_WatchFlags flags);
+Slice<String> os_iter_watch(Allocator arena, OS_Watch watch);
 
 // Processes ---------------------------
-Pid os_process_make(Slice<String> arr);
-i32     os_process_join(Pid process);
+OS_Pid os_make_process(Slice<String> arr);
+i32 os_join_process(OS_Pid process);
 
 // Threads ---------------------------
-Thread os_thread_make(ThreadEntryPointFn* fn, void* ctx);
-b32 os_thread_join(Thread handle);
-void os_thread_detach(Thread handle);
+OS_Thread os_make_thread(OS_ThreadEntryPointFn* fn, void* ctx);
+b32 os_thread_join(OS_Thread handle);
+void os_thread_detach(OS_Thread handle);
 
 // Sync primitives ---------------------------
 void os_futex_wait(Futex* futex, u32 expect_val);
@@ -2422,9 +2362,9 @@ b32 os_sem_try_wait(Semaphore& s);
 void os_sem_post(Semaphore& s);
 
 // Lib ---------------------------
-Lib   os_lib_open(String path);
-void  os_lib_close(Lib lib);
-void* os_lib_get_proc(Lib lib, String name);
+OS_Lib os_lib_open(String path);
+void os_lib_close(OS_Lib lib);
+void* os_lib_get_proc(OS_Lib lib, String name);
 
 template<typename T> struct VArray {
 	u32 count;
@@ -2434,7 +2374,6 @@ template<typename T> struct VArray {
 	T* begin() { return data; }
 	T* end() { return data + count; }
 };
-
 template<typename T> void array_grow(VArray<T>& a, u32 min_cap) {
 	if(min_cap <= a.cap) return;
 	if(a.data) {
@@ -2703,7 +2642,7 @@ template<typename F> struct TaskDesc {
 };
 
 struct ThreadPool {
-	Thread threads[THREAD_WORKER_COUNT];
+	OS_Thread threads[THREAD_WORKER_COUNT];
 	QueueMPMC<Task, THREAD_MAX_TASKS> queues[TaskPriority_COUNT];
 	Futex     wake_seq;
 	u32       sleepers;

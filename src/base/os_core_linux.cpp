@@ -2,31 +2,8 @@
 
 #if OS_LINUX
 
-#include <dirent.h>
-#include <dlfcn.h>
-#include <fcntl.h>
-#include <pthread.h>
-#include <spawn.h>
-#include <sys/inotify.h>
-#include <sys/mman.h>
-#include <sys/sendfile.h>
-#include <sys/stat.h>
-#include <sys/time.h>
-#include <sys/uio.h>
-#include <sys/wait.h>
-#include <linux/futex.h>
-#include <time.h>
-#include <unistd.h>
-
 _MutexScope::_MutexScope(Mutex& mutex_) : mutex(mutex_) { os_mutex_lock(mutex); }
 _MutexScope::~_MutexScope() { os_mutex_unlock(mutex); }
-
-struct OS_LNX_FileIter {
-	DIR* dir;
-	struct dirent* dp;
-	String path;
-};
-static_assert(sizeof(OS_LNX_FileIter) >= sizeof(OS_FileIter::memory));
 
 struct OS_State {
 	String binary_filepath;
@@ -684,6 +661,10 @@ const read_only String lnx_error_strs[] = {
 	[OS_LNX_Error_EHWPOISON]       = "Memory page has hardware error",
 };
 
+struct OS_LNX_Fd {i32 v;};
+struct OS_LNX_Wd {i32 v;};
+struct OS_LNX_Pid {i32 v;};
+
 enum OS_LNX_ClockId {
 	OS_LNX_ClockId_REALTIME           = 0,
 	OS_LNX_ClockId_MONOTONIC          = 1,
@@ -710,13 +691,21 @@ enum {
  OS_LNX_OpenFlag_CREAT  = 1<<6,
  OS_LNX_OpenFlag_TRUNC  = 1<<9,
  OS_LNX_OpenFlag_APPEND = 1<<10,
+ OS_LNX_OpenFlag_DIRECT =	1<<16,
 	OS_LNX_OpenFlag_CLOEXEC = 1<<19,
+};
+
+typedef u32 OS_LNX_InotifyInitFlags;
+enum {
+	OS_LNX_InotifyInitFlag_NONBLOCK = 1<<11,
+	OS_LNX_InotifyInitFlag_CLOEXEC  = 1<<19,
 };
 
 #define OS_LNX_STDIN_FILENO OS_LNX_Fd(0)
 #define OS_LNX_STDOUT_FILENO OS_LNX_Fd(1)
 #define OS_LNX_STDERR_FILENO OS_LNX_Fd(2)
 #define OS_LNX_AT_FDCWD OS_LNX_Fd(-100)
+#define	OS_LNX_F_OK	0
 
 typedef u32 OS_LNX_MemProtectinFlags;
 enum {
@@ -732,7 +721,20 @@ enum {
 	OS_LNX_MapFlag_ANONYMOUS = 1<<5,
 };
 
-typedef i32 OS_LNX_Fd;
+typedef u32 OS_LNX_InotifyEventMask;
+enum {
+	OS_LNX_InotifyEventMask_MODIFY = 1<<1,
+	OS_LNX_InotifyEventMask_CREATE = 1<<8,
+	OS_LNX_InotifyEventMask_DELETE = 1<<9,
+};
+
+struct OS_LNX_InotifyEvent {
+	i32 wd;
+	OS_LNX_InotifyEventMask mask;
+	u32 cookie;
+	u32 len;
+	char name[];
+};
 
 struct OS_LNX_Stat {
 	u64 dev;
@@ -750,6 +752,24 @@ struct OS_LNX_Stat {
 	OS_LNX_TimeSpec mtime;
 	OS_LNX_TimeSpec ctime;
 	u64 _1[3];
+};
+
+struct OS_LNX_Dirent {
+	u64 ino;
+	i64 off;
+	u16 reclen;
+	u8 type;
+	char name[];
+};
+
+enum OS_LNX_FutexOp {
+	OS_LNX_FutexOp_WAIT	=	0,
+	OS_LNX_FutexOp_WAKE	=	1,
+};
+
+typedef u32 OS_LNX_FutexFlags;
+enum {
+	OS_LNX_FutexFlag_PRIVATE = 1<<7,
 };
 
 i64 os_syscall0(u64 n) {
@@ -827,24 +847,32 @@ OS_LNX_Error os_lnx_error_unwrap(i64 ret, i64* out) {
 		return OS_LNX_Error_None;
 	}
 }
+OS_LNX_Error os_lnx_error_unwrap(i64 ret, i32* out) {
+	if(ret < 0) {
+		return OS_LNX_Error(-ret);
+	} else {
+		*out = ret;
+		return OS_LNX_Error_None;
+	}
+}
 
 OS_LNX_Error os_lnx_read(OS_LNX_Fd fd, Bytes out_bytes, i64* out) {
-	i64 ret = os_syscall(SYS_read, fd, out_bytes.data, out_bytes.count);
+	i64 ret = os_syscall(SYS_read, fd.v, out_bytes.data, out_bytes.count);
 	return os_lnx_error_unwrap(ret, (i64*)out);
 }
 
 OS_LNX_Error os_lnx_write(OS_LNX_Fd fd, Bytes bytes, i64* out) {
-	i64 ret = os_syscall(SYS_write, fd, bytes.data, bytes.count);
+	i64 ret = os_syscall(SYS_write, fd.v, bytes.data, bytes.count);
 	return os_lnx_error_unwrap(ret, (i64*)out);
 }
 
-OS_LNX_Error os_lnx_open(OS_LNX_Fd* fd, u8* path, OS_LNX_OpenFlags flags, OS_PermissionFlags perm) {
+OS_LNX_Error os_lnx_open(OS_LNX_Fd* fd_out, u8* path, OS_LNX_OpenFlags flags, u32 perm) {
 	i64 ret = os_syscall(SYS_open, path, flags, perm);
-	return os_lnx_error_unwrap(ret, (i64*)fd);
+	return os_lnx_error_unwrap(ret, (i32*)fd_out);
 }
 
 OS_LNX_Error os_lnx_close(OS_LNX_Fd fd) {
-	i64 ret = os_syscall(SYS_close, fd);
+	i64 ret = os_syscall(SYS_close, fd.v);
 	return OS_LNX_Error(-ret);
 }
 
@@ -869,12 +897,12 @@ OS_LNX_Error os_lnx_nanosleep(OS_LNX_TimeSpec* ts) {
 }
 
 OS_LNX_Error os_lnx_writev(OS_LNX_Fd fd, Slice<Bytes> iov, i64* out) {
-	i64 ret = os_syscall(SYS_writev, fd, iov.data, iov.count);
+	i64 ret = os_syscall(SYS_writev, fd.v, iov.data, iov.count);
 	return os_lnx_error_unwrap(ret, out);
 }
 
-OS_LNX_Error os_lnx_mmap(void* out, u64 addr, u64 size, OS_LNX_MemProtectinFlags prot, OS_LNX_MapFlags flags, OS_LNX_Fd fd = -1, u64 offset = 0) {
-	i64 ret = os_syscall(SYS_mmap, addr, size, prot, flags, fd, offset);
+OS_LNX_Error os_lnx_mmap(void* out, u64 addr, u64 size, OS_LNX_MemProtectinFlags prot, OS_LNX_MapFlags flags, OS_LNX_Fd fd = {-1}, u64 offset = 0) {
+	i64 ret = os_syscall(SYS_mmap, addr, size, prot, flags, fd.v, offset);
 	return os_lnx_error_unwrap(ret, (i64*)out);
 }
 
@@ -893,19 +921,91 @@ OS_LNX_Error os_lnx_stat(u8* path, OS_LNX_Stat* stat) {
 	return OS_LNX_Error(-ret);
 }
 
-OS_LNX_Error os_lnx_fstat(OS_LNX_Fd fd, u8* path, OS_LNX_Stat* stat) {
-	i64 ret = os_syscall(SYS_fstat, fd, stat);
+OS_LNX_Error os_lnx_fstat(OS_LNX_Fd fd, OS_LNX_Stat* stat) {
+	i64 ret = os_syscall(SYS_fstat, fd.v, stat);
+	return OS_LNX_Error(-ret);
+}
+
+OS_LNX_Error os_lnx_access(u8* path, u32 mode = OS_LNX_F_OK) {
+	i64 ret = os_syscall(SYS_access, path, mode);
 	return OS_LNX_Error(-ret);
 }
 
 // time[0] is access time, time[1] is modification time
-OS_LNX_Error os_lnx_utimensat(OS_LNX_Fd fd, u8* path, OS_LNX_TimeSpec* time) {
-	i64 ret = os_syscall(SYS_utimensat, fd, path, time, 0);
+OS_LNX_Error os_lnx_utimensat(OS_LNX_Fd dirfd, u8* path, OS_LNX_TimeSpec* time) {
+	i64 ret = os_syscall(SYS_utimensat, dirfd.v, path, time, 0);
 	return OS_LNX_Error(-ret);
+}
+
+OS_LNX_Error os_lnx_getdents(OS_LNX_Fd fd, Bytes out_bytes, i64* out) {
+	i64 ret = os_syscall(SYS_getdents64, fd.v, out_bytes.data, out_bytes.count);
+	return os_lnx_error_unwrap(ret, out);
+}
+
+OS_LNX_Error os_lnx_mkdir(u8* path, u32 perm) {
+	i64 ret = os_syscall(SYS_mkdir, path, perm);
+	return OS_LNX_Error(-ret);
+}
+
+OS_LNX_Error os_lnx_sendfile(OS_LNX_Fd out_fd, OS_LNX_Fd in_fd, i64* offset, u64 count) {
+	i64 ret = os_syscall(SYS_sendfile, out_fd.v, in_fd.v, offset, count);
+	return OS_LNX_Error(-ret);
+}
+
+OS_LNX_Error os_lnx_inotify_init1(OS_LNX_InotifyInitFlags flags, OS_LNX_Fd* out) {
+	i64 ret = os_syscall(SYS_inotify_init1, flags);
+	return os_lnx_error_unwrap(ret, (i32*)out);
+}
+
+OS_LNX_Error os_lnx_inotify_add_watch(OS_LNX_Fd fd, u8* path, OS_LNX_InotifyEventMask mask, OS_LNX_Wd* out) {
+	i64 ret = os_syscall(SYS_inotify_add_watch, fd.v, path, mask);
+	return os_lnx_error_unwrap(ret, (i32*)out);
+}
+
+OS_LNX_Error os_lnx_wait4(OS_LNX_Pid pid, i32* status) {
+	i64 ret = os_syscall(SYS_wait4, pid.v, status, 0, nil);
+	return OS_LNX_Error(-ret);
+}
+
+OS_LNX_Error os_lnx_futex_wait(Futex* futex, OS_LNX_FutexOp op, OS_LNX_FutexFlags flags, u32 val, OS_LNX_TimeSpec* timeout = nil) {
+	i64 ret = os_syscall(SYS_futex, futex, op + flags, val, timeout);
+	return OS_LNX_Error(-ret);
+}
+
+OS_LNX_Error os_lnx_futex_wake(Futex* futex, OS_LNX_FutexOp op, OS_LNX_FutexFlags flags, u32 n_wakeup, i64* out) {
+	i64 ret = os_syscall(SYS_futex, futex, op | flags, n_wakeup);
+	return os_lnx_error_unwrap(ret, out);
+}
+
+//////////////////////////////
+// Posix
+#define __SIZEOF_PTHREAD_ATTR_T 56
+#define RTLD_NOW	0x00002
+
+typedef i32 pid_t;
+typedef u64 pthread_t;
+
+extern "C" {
+	i32 pthread_create(u64* thread, void* attr, void*(*start_routine)(void*), void* arg);
+	i32 posix_spawnp(pid_t* __pid, char* __file, void* __file_actions, void* __attrp, char* __argv[], char* __envp[]);
+	void* dlopen(const char* __file, int __mode);
+	i32 dlclose(void* __handle);
+	void* dlsym(void* __handle, const char* __name);
+	char *dlerror();
+}
+
+OS_FileInfo os_lnx_file_info_from_stat(OS_LNX_Stat stat) {
+	OS_FileInfo props = {
+		.size = stat.size,
+		.modified = stat.mtime.time_sec*Billion + stat.mtime.time_nsec,
+		.created = stat.ctime.time_sec*Billion + stat.ctime.time_nsec,
+	};
+	return props;
 }
 
 //////////////////////////////
 // OS api
+#if 0
 String os_lnx_error_str(OS_LNX_Error err) {
 	if(InRange(err, 0, OS_LNX_Error_COUNT)) {
 		return lnx_error_strs[err];
@@ -934,37 +1034,51 @@ String os_error_str(OS_Error err) {
 	}
 	return os_lnx_error_str(OS_LNX_Error(err));
 }
+#endif
 
-OS_Error os_open(OS_Fd* out, String path, OS_FileFlags flags, OS_PermissionFlags perm) {
+OS_Fd os_open(String path, OS_FileFlags flags) {
 	OS_LNX_OpenFlags lnx_flags = OS_LNX_OpenFlag_CLOEXEC;
-	u8* cpath = str_copy_alloca(path);
 	if(flags & OS_FileFlag_Read && flags & OS_FileFlag_Write) {
-		lnx_flags = OS_LNX_OpenFlag_RDWR;
-	} else if(flags & OS_FileFlag_Write) {
-		lnx_flags = OS_LNX_OpenFlag_WRONLY;
+		lnx_flags |= OS_LNX_OpenFlag_RDWR;
 	}
-	if(flags & OS_FileFlag_Trunc) {
-		lnx_flags |= OS_LNX_OpenFlag_TRUNC;
+	else if(flags & OS_FileFlag_Write) {
+		lnx_flags |= OS_LNX_OpenFlag_WRONLY;
 	}
-	if(flags & OS_FileFlag_Append) {
-		lnx_flags |= OS_LNX_OpenFlag_APPEND;
-	}
-	if(flags & (OS_FileFlag_Write|OS_FileFlag_Append)) {
-		lnx_flags |= OS_LNX_OpenFlag_CREAT;
-	}
-	OS_LNX_Fd fd = 0;
-	var err = os_lnx_open(&fd, cpath, lnx_flags, perm);
-	if(err != OS_LNX_Error_None) {
-		return os_lnx_platform_error(err);
-	}
-	out->v = fd;
-	return OS_Error_None;
+	if(flags & OS_FileFlag_Trunc) lnx_flags |= OS_LNX_OpenFlag_TRUNC;
+	if(flags & OS_FileFlag_Append) lnx_flags |= OS_LNX_OpenFlag_APPEND;
+	if(flags & (OS_FileFlag_Write|OS_FileFlag_Append)) lnx_flags |= OS_LNX_OpenFlag_CREAT;
+	OS_LNX_Fd fd = {};
+	os_lnx_open(&fd, str_copy_alloca(path), lnx_flags, 0755);
+	return OS_Fd{u64(fd.v)};
 }
 
-OS_Error os_close(OS_Fd fd) {
+void os_close(OS_Fd fd) {
+	if(fd.v == 0) return;
+	os_lnx_close(OS_LNX_Fd{i32(fd.v)});
+}
+
+u64 os_read(OS_Fd fd, Bytes out) {
 	if(fd.v == 0) return {};
-	var err = os_lnx_close(fd.v);
-	return os_lnx_platform_error(err);
+	i64 res = 0;
+	os_lnx_read(OS_LNX_Fd{i32(fd.v)}, out, &res);
+	return res;
+}
+u64 os_write(OS_Fd fd, Bytes data) {
+	if(fd.v == 0) return {};
+	i64 res = 0;
+	os_lnx_write(OS_LNX_Fd{i32(fd.v)}, data, &res);
+	return res;
+}
+
+OS_FileInfo os_file_info(OS_Fd fd) {
+	OS_LNX_Stat stat;
+	os_lnx_fstat(OS_LNX_Fd{i32(fd.v)}, &stat);
+	return os_lnx_file_info_from_stat(stat);
+}
+OS_FileInfo os_file_info(String path) {
+	OS_LNX_Stat stat;
+	os_lnx_stat(str_copy_alloca(path), &stat);
+	return os_lnx_file_info_from_stat(stat);
 }
 
 String os_cur_filepath()     { return os_st.binary_filepath; }
@@ -1055,398 +1169,131 @@ void os_release(void* ptr, u64 size) {
 	os_lnx_munmap(u64(ptr), size);
 }
 
-// Files ---------------------------
-OS_FileInfo os_lnx_file_properties_from_stat(struct stat fd_stat) {
-	OS_FileInfo props = {
-		.size = (u64)fd_stat.st_size,
-		.modified = (u64)fd_stat.st_mtim.tv_sec*Billion + fd_stat.st_mtim.tv_nsec,
-		.created = (u64)fd_stat.st_ctim.tv_sec*Billion + fd_stat.st_ctim.tv_nsec,
-	};
-	if(fd_stat.st_mode & S_IFDIR) {
-		props.flags |= FilePropertyFlag_IsFolder;
+b32 os_file_exists(String path) { return os_lnx_access(str_copy_alloca(path)) == 0; }
+
+void os_file_copy(String dst, String src) {
+	var src_fd = os_open(src, OS_FileFlag_Read);
+	var dst_fd = os_open(dst, OS_FileFlag_Write);
+	if(src_fd.v != 0 && dst_fd.v != 0) {
+		os_lnx_sendfile(OS_LNX_Fd{i32(dst_fd.v)}, OS_LNX_Fd{i32(src_fd.v)}, nil, os_file_info(src_fd).size);
 	}
-	return props;
+	os_close(src_fd);
+	os_close(dst_fd);
 }
 
-File os_file_open(String path, OS_AccessFlags flags) {
-	Scratch scratch;
-	String path_c = str_copy(scratch, path);
-	int lnx_flags = 0;
-	if(flags & OS_AccessFlag_Read && flags & OS_AccessFlag_Write) {
-		lnx_flags = O_RDWR;
-	}
-	else if(flags & OS_AccessFlag_Write) {
-		lnx_flags = O_WRONLY;
-	}
-	else if(flags & OS_AccessFlag_Read) {
-		lnx_flags = O_RDONLY;
-	}
-	if(flags & OS_AccessFlag_Trunc) {
-		lnx_flags |= O_TRUNC;
-	}
-	if(flags & OS_AccessFlag_Append) {
-		lnx_flags |= O_APPEND;
-	}
-	if(flags & (OS_AccessFlag_Write|OS_AccessFlag_Append)) {
-		lnx_flags |= O_CREAT;
-	}
-	int fd = open((char*)path_c.str, lnx_flags, 0755);
-	// if(fd == -1) {
-	//   String str = strerror(Error);
-	//   log_info("%s", str);
-	// }
-	File handle = {};
-	if(fd != -1) {
-		handle.v = fd;
-	}
-	return handle;
+void os_file_copy_mtime(String dst, String src) {
+	OS_LNX_Stat stat;
+	os_lnx_stat(str_copy_alloca(src), &stat);
+	OS_LNX_TimeSpec time[] = {stat.atime, stat.mtime};
+	os_lnx_utimensat(OS_LNX_AT_FDCWD, str_copy_alloca(dst), time);
 }
 
-void os_file_close(File file) {
-	if(file.v == 0) { return; }
-	int fd = file.v;
-	close(fd); 
-}
-
-u64 os_file_read(File file, Slice<u8> out_data) {
-	if(file.v == 0) { return 0; }
-	int fd = file.v;
-	u64 read_result = read(fd, out_data.data, out_data.count);
-	return read_result;
-}
-
-u64 os_file_write(File file, Slice<u8> data) {
-	if(file.v == 0) { return 0; }
-	int fd = file.v;
-	u64 size_written = write(fd, data.data, data.count);
-	return size_written;
-}
-
-u64 os_file_size(File file) {
-	OS_FileInfo props = os_file_properties(file);
-	return props.size;
-}
-
-OS_FileInfo os_file_properties(File file) {
-	if(file.v == 0) { return {}; }
-	Scratch scratch;
-	struct stat fd_stat = {};
-	int fd = file.v;
-	int fstat_result = fstat(fd, &fd_stat);
-	OS_FileInfo props = {};
-	if(fstat_result != -1) {
-		props = os_lnx_file_properties_from_stat(fd_stat);
-	}
-	return props;
-}
-
-b32 os_file_path_exists(String path) {
-	Scratch scratch;
-	String path_c = str_copy(scratch, path);
-	struct stat fd_stat = {};
-	int stat_result = stat((char*)path_c.str, &fd_stat);
-	if(stat_result != -1) {
-		return true;
-	}
-	return false;
-}
-
-b32 os_file_path_copy(String src, String dst) {
-	b32 result = 0;
-	File src_h = os_file_open(src, OS_AccessFlag_Read);
-	File dst_h = os_file_open(dst, OS_AccessFlag_Write);
-	if(src_h.v != 0 && dst_h.v != 0) {
-		OS_FileInfo props = os_file_properties(src_h);
-		int src_fd = src_h.v;
-		int dst_fd = dst_h.v;
-		sendfile(dst_fd, src_fd, nil, props.size);
-		result = true;
-	}
-	os_file_close(src_h);
-	os_file_close(dst_h);
-	return result;
-}
-
-void os_file_path_copy_mtime(String src, String dst) {
-	Scratch scratch;
-	String src_c = str_copy(scratch, src);
-	String dst_c = str_copy(scratch, dst);
-	struct stat fd_stat;
-	stat((char*)src_c.str, &fd_stat);
-	struct timespec times[2];
-	times[0] = fd_stat.st_atim;
-	times[1] = fd_stat.st_mtim;
-	utimensat(AT_FDCWD, (char*)dst_c.str, times, 0);
-}
-
-OS_FileInfo os_file_path_properties(String path) {
-	Scratch scratch;
-	String path_c = str_copy(scratch, path);
-	struct stat fd_stat = {};
-	stat((char*)path_c.str, &fd_stat);
-	OS_FileInfo props = os_lnx_file_properties_from_stat(fd_stat);
-	return props;
-}
-
-Bytes os_file_path_read_all(Allocator arena, String path) {
-	File f = os_file_open(path, OS_AccessFlag_Read);
-	u64 file_size = os_file_size(f);
-	var buffer = push_buffer_slice(arena, file_size);
-	u64 read_size = os_file_read(f, buffer);
-	os_file_close(f);
+Bytes os_file_read_all(Allocator arena, String path) {
+	var f = os_open(path, OS_FileFlag_Read);
+	var buffer = push_buffer_slice(arena, os_file_info(path).size);
+	u64 read_size = os_read(f, buffer);
+	os_close(f);
 	return {buffer.data, read_size};
 }
 
-String os_file_path_read_all_str(Allocator arena, String path) { return str_from_bytes(os_file_path_read_all(arena, path)); }
-
-u64 os_file_path_write_all(String path, Slice<u8> data) {
-	File file = os_file_open(path, OS_AccessFlag_Write | OS_AccessFlag_Trunc);
-	u64 write_size = os_file_write(file, data);
-	os_file_close(file);
+u64 os_file_write_all(String path, Bytes data) {
+	var f = os_open(path, OS_FileFlag_Write | OS_FileFlag_Trunc);
+	u64 write_size = os_write(f, data);
+	os_close(f);
 	return write_size;
 }
 
-u64 os_file_path_mtime(String path) {
-	return os_file_path_properties(path).modified;
-}
-
-void os_file_path_rename(String path, String new_name) {
-
-}
-
-void os_file_path_remove(String path) {
-
-}
-
-void os_file_path_move(String src, String dst) {
-
-}
-
 // Directory ---------------------------
-File os_directory_open(String path) {
-	u8* path_c = str_copy_alloca(path);
-	DIR* dir = opendir((char*)path_c);
-	File res = {};
-	if(dir != nil) {
-		res.v = u64(dir);
-	}
-	return res;
-}
-
-File os_directory_make(String path) {
-	Scratch scratch;
+void os_make_directory(String path) { os_lnx_mkdir(str_copy_alloca(path), 0755); }
+void os_make_directory_all(String path) {
 	Loop(i, path.size) {
 		if(char_is_slash(path.str[i])) {
-			String parent_dir = str_copy(scratch, str_prefix(path, i));
-			if(!os_directory_path_exist(parent_dir)) {
-				mkdir((char*)parent_dir.str, S_IRWXU);
-			}
+			String parent_dir = str_prefix(path, i);
+			os_make_directory(parent_dir);
 		}
 	}
-	File res = {};
-	String path_c = str_copy(scratch, path);
-	int fd = mkdir((char*)path_c.str, S_IRWXU);
-	if(fd != -1) {
-		res.v = fd;
-	}
-	return res;
+	os_make_directory(path);
 }
 
-b32 os_directory_path_exist(String path) {
-	Scratch scratch;
-	String path_c = str_copy(scratch, path);
-	os_file_path_properties(path);
-	struct stat st;
-	b32 success = stat((char*)path_c.str, &st);
-	if(success == 0 && S_ISDIR(st.st_mode)) {
-		return true;
+Slice<String> os_iter_dir(Allocator arena, OS_Fd fd) {
+	var res = array_make<String>(arena);
+	u8 buf[4096];
+	i64 n;
+	var err = os_lnx_getdents(OS_LNX_Fd{i32(fd.v)}, slice(buf), &n);
+	Assert(err >= 0);
+	for(u64 pos = 0; pos < n;) {
+		var e = (OS_LNX_Dirent*)(buf + pos);
+		pos += e->reclen;
+		if((e->name[0] == '.' && e->name[1] == 0) || (e->name[0] == '.' && e->name[1] == '.' && e->name[2] == 0)) continue;
+		array_push(res, str_copy(arena, str_cstr(e->name)));
 	}
-	return false;
+	return slice(res);
 }
 
-OS_Watch os_watch_open(OS_WatchFlags flags) {
-	int fd = inotify_init1(IN_NONBLOCK);
-	OS_Watch res = {
-		.handle = {(u64)fd},
-		.flags = flags,
-	};
-	return res;
+OS_Watch os_open_watch() {
+	OS_LNX_Fd fd;
+	os_lnx_inotify_init1(OS_LNX_InotifyInitFlag_NONBLOCK, &fd);
+	return {.fd.v = u64(fd.v)};
 }
 
-void os_watch_close(OS_Watch watch) {
-	int fd = watch.handle.v;
-	close(fd);
+OS_Fd os_watch_attach(OS_Watch watch, String path, OS_WatchFlags flags) {
+	OS_LNX_InotifyEventMask mask = 0;
+	if(flags & OS_WatchFlag_Create) mask |= OS_LNX_InotifyEventMask_CREATE;
+	if(flags & OS_WatchFlag_Delete) mask |= OS_LNX_InotifyEventMask_DELETE;
+	if(flags & OS_WatchFlag_Modify) mask |= OS_LNX_InotifyEventMask_MODIFY;
+	OS_LNX_Wd wd;
+	os_lnx_inotify_add_watch(OS_LNX_Fd{i32(watch.fd.v)}, str_copy_alloca(path), mask, &wd);
+	return OS_Fd{u64(wd.v)};
 }
 
-OS_Descriptor os_watch_attach(OS_Watch watch, String name) {
-	Scratch scratch;
-	String name_c = str_copy(scratch, name);
-	int lnx_flags = 0;
-	if(watch.flags & OS_WatchFlag_Create) {
-		lnx_flags |= IN_CREATE;
+Slice<String> os_iter_watch(Allocator arena, OS_Watch watch) {
+	var res = array_make<String>(arena);
+	u8 buf[4096];
+	i64 n = os_read(watch.fd, slice(buf));
+	for(u64 pos = 0; pos < n;) {
+		var e = (OS_LNX_InotifyEvent*)(buf + pos);
+		pos += e->len;
+		array_push(res, str_copy(arena, str_cstr(e->name)));
 	}
-	if(watch.flags & OS_WatchFlag_Delete) {
-		lnx_flags |= IN_DELETE;
-	}
-	if(watch.flags & OS_WatchFlag_Modify) {
-		lnx_flags |= IN_MODIFY;
-	}
-	int watch_fd = watch.handle.v;
-	int fd = inotify_add_watch(watch_fd, (char*)name_c.str, lnx_flags);
-	OS_Descriptor res = {};
-	if(fd != -1) {
-		res.v = fd;
-	}
-	return res;
-}
-
-void os_watch_deattach(OS_Watch watch, OS_Descriptor attached) {
-	int watch_fd = watch.handle.v;
-	int fd = attached.v;
-	inotify_rm_watch(watch_fd, fd);
-}
-
-Slice<String> os_watch_check(Allocator arena, OS_Watch watch) {
-	Slice buf = push_buffer_slice(arena, KB);
-	u64 read_size = os_file_read(File{watch.handle.v}, buf);
-	if(read_size == -1) {
-		return {};
-	}
-	var strs = array_make<String>(arena);
-	int offset = 0;
-	while(offset < read_size) {
-		struct inotify_event* event = (struct inotify_event*)&buf[offset];
-		if(event->len) {
-			array_push(strs, str_cstr(event->name));
-		}
-		offset += sizeof(struct inotify_event) + event->len;
-	}
-	return slice(strs);
-}
-
-// Directory iteration ---------------------------
-OS_FileIter* os_file_iter_begin(Allocator arena, String path, OS_FileIterFlags flags) {
-	OS_FileIter* base_iter = push_struct(arena, OS_FileIter);
-	base_iter->flags = flags;
-	OS_LNX_FileIter* iter = (OS_LNX_FileIter*)base_iter->memory;
-	String path_c = str_copy(arena, path);
-	iter->dir = opendir((char*)path_c.str);
-	iter->path = path_c;
-	return base_iter;
-}
-
-b32 os_file_iter_next(Allocator arena, OS_FileIter* iter, OS_FileInfo* info_out) {
-	b32 good = 0;
-	OS_LNX_FileIter* lnx_iter = (OS_LNX_FileIter*)iter->memory;
-	For {
-		// get next entry
-		lnx_iter->dp = readdir(lnx_iter->dir);
-		good = (lnx_iter->dp != 0);
-		if(!good) {
-			return false;
-		}
-
-		// filter
-		b32 filtered = 0;
-		struct stat fd_stat;
-		String full_path;
-		if(good) {
-			full_path = strf(arena, "%s/%s", lnx_iter->path, str_cstr(lnx_iter->dp->d_name));
-			stat((char*)full_path.str, &fd_stat);
-			filtered = ((S_ISDIR(fd_stat.st_mode) && iter->flags & OS_FileIterFlag_SkipFolders) ||
-															(S_ISREG(fd_stat.st_mode) && iter->flags & OS_FileIterFlag_SkipFiles) ||
-															(lnx_iter->dp->d_name[0] == '.' && lnx_iter->dp->d_name[1] == 0) ||
-															(lnx_iter->dp->d_name[0] == '.' && lnx_iter->dp->d_name[1] == '.' && lnx_iter->dp->d_name[2] == 0));
-		}
-
-		// write output
-		if(good && !filtered) {
-			info_out->name = str_path_file(full_path);
-			var info = os_lnx_file_properties_from_stat(fd_stat);
-			info_out->created = info.created;
-			info_out->modified = info.modified;
-			info_out->modified = info.modified;
-			break;
-		}
-	}
-	return good;
-}
-
-void os_file_iter_end(OS_FileIter *iter) {
-	OS_LNX_FileIter *lnx_iter = (OS_LNX_FileIter*)iter->memory;
-	closedir(lnx_iter->dir);
-}
-
-Slice<OS_FileInfo> os_file_iter_directory(Allocator arena, String path, OS_FileIterFlags flags) {
-	var file_pathes = array_make<OS_FileInfo>(arena);
-	OS_FileIter* it = os_file_iter_begin(arena, path, flags);
-	for(OS_FileInfo info = {}; os_file_iter_next(arena, it, &info);) {
-		array_push(file_pathes, info);
-	}
-	os_file_iter_end(it);
-	return slice(file_pathes);
+	return slice(res);
 }
 
 // Processes ---------------------------
-Pid os_process_make(Slice<String> arr) {
-	Scratch scratch;
-	char** argv = push_array(scratch, char*, arr.count + 1);
+OS_Pid os_make_process(Slice<String> arr) {
+	char** argv = alloca_array(char*, arr.count + 1);
 	argv[arr.count] = nil;
 	Loop(i, arr.count) {
 		argv[i] = (char*)arr[i].str;
 	}
 	pid_t pid = 0;
 	int spawn_code = posix_spawnp(&pid, argv[0], nil, nil, argv, nil);
-	Pid res = {};
+	OS_Pid res = {};
 	if(spawn_code == 0) {
 		res.v = spawn_code;
 	}
 	return res;
 }
 
-i32 os_process_join(Pid process) {
-	int pid = process.v;
-	int status;
-	waitpid(pid, &status, 0);
+i32 os_join_process(OS_Pid process) {
+	i32 status;
+	os_lnx_wait4(OS_LNX_Pid{i32(process.v)}, &status);
 	return status;
 }
 
 // Threads ---------------------------
-struct ThreadCtx {
-	void* ctx;
-	ThreadEntryPointFn* fn;
-};
-void* os_thread_entry(void* ctx) {
-	ThreadCtx* t_ctx = (ThreadCtx*)ctx;
-	t_ctx->fn(t_ctx->ctx);
-	return nil;
-}
-
-Thread os_thread_make(ThreadEntryPointFn* fn, void* ctx) {
-	ThreadCtx t_ctx = {ctx, fn};
+OS_Thread os_make_thread(OS_ThreadEntryPointFn* fn, void* ctx) {
 	pthread_t thread;
-	pthread_create(&thread, nil, os_thread_entry, &t_ctx);
+	pthread_create(&thread, nil, (void*(*)(void*))fn, ctx);
 	return {thread};
 }
 
-b32 os_thread_join(Thread handle) {
-	int join_result = pthread_join(handle.v, 0);
-	b32 result = (join_result == 0);
-	return result;
-}
-
-void os_thread_detach(Thread handle) { pthread_detach(handle.v); }
-
-//////////////////////////////
-// Sync primitives
-void futex_syscall(Futex* uaddr, u32 futex_op, u32 val, timespec* timeout, u32* uaddr2, u32 val3) {
-	syscall(SYS_futex, uaddr, futex_op, val, timeout, uaddr2, val3);
-}
+// Sync primitives ---------------------------
 void os_futex_wait(Futex* futex, u32 expect_val) {
-	futex_syscall(futex, FUTEX_WAIT_PRIVATE, expect_val, nil, nil, 0);
+	os_lnx_futex_wait(futex, OS_LNX_FutexOp_WAIT, OS_LNX_FutexFlag_PRIVATE, expect_val);
 }
 void os_futex_wake(Futex* futex, u32 num_waiters) {
-	futex_syscall(futex, FUTEX_WAKE_PRIVATE, num_waiters, nil, nil, 0);
+	i64 r;
+	os_lnx_futex_wake(futex, OS_LNX_FutexOp_WAKE, OS_LNX_FutexFlag_PRIVATE, num_waiters, &r);
 }
 
 #define MUTEX_UNLOCKED 0
@@ -1508,29 +1355,19 @@ void os_sem_post(Semaphore& s) {
 	os_futex_wake(&s.futex, 1);
 }
 
-//////////////////////////////
-// Lib
-Lib os_lib_open(String path) { 
-	Scratch scratch;
-	String path_c = str_copy(scratch, path);
-	void* so = dlopen((char*)path_c.str, RTLD_NOW); 
-	Lib res = {(u64)so};
-	AssertMsg(res.v, "dlopen failed: %s", str_cstr(dlerror()));
+// Lib ---------------------------
+OS_Lib os_lib_open(String path) { 
+	void* so = dlopen((char*)str_copy_alloca(path), RTLD_NOW); 
+	AssertMsg(so, "dlopen failed: %s", str_cstr(dlerror()));
+	return {u64(so)};
+}
+
+void os_lib_close(OS_Lib lib) { dlclose((void*)lib.v); }
+
+void* os_lib_get_proc(OS_Lib lib, String name) {
+	void* res = dlsym((void*)lib.v, (char*)str_copy_alloca(name));
+	AssertMsg(res, "dlsym failed: %s", str_cstr(dlerror()));
 	return res;
-}
-
-void os_lib_close(Lib lib) {
-	void* so = (void*)lib.v;
-	dlclose(so);
-}
-
-void* os_lib_get_proc(Lib lib, String name) {
-	Scratch scratch;
-	String name_c = str_copy(scratch, name);
-	void* so = (void*)lib.v;
-	void* result = dlsym(so, (char*)name_c.str);
-	AssertMsg(result, "dlsym failed: %s", str_cstr(dlerror()));
-	return result;
 }
 
 #endif

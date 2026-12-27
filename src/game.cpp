@@ -222,14 +222,14 @@ void load_texture(TextureDesc* desc) {
 		};
 		Loop(i, ArrayCount(sides)) {
 			String name = strf(scratch, "%s/%s/%s%s", st->texture_dir, desc->name, sides[i], S(".png"));
-			var buf = os_file_path_read_all(scratch, name);
+			var buf = os_file_read_all(scratch, name);
 			u8* res = stbi_load_from_memory(buf.data, buf.count, (i32*)&desc->width, (i32*)&desc->height, (i32*)&channel_count, required_channel_count);
 			Assert(res);
 			desc->cube[i] = res;
 		}
 	} else {
 		String path = strf(scratch, "%s/%s", st->texture_dir, desc->name);
-		var buf = os_file_path_read_all(scratch, path);
+		var buf = os_file_read_all(scratch, path);
 		u8* res = stbi_load_from_memory(buf.data, buf.count, (i32*)&desc->width, (i32*)&desc->height, (i32*)&channel_count, required_channel_count);
 		Assert(res);
 		desc->data = res;
@@ -494,11 +494,10 @@ void make_mesh_async_at(MeshId slot, MeshDesc desc) {
 // 	return res;
 // }
 
-void reload_shader(String name) {
+void reload_shader(String path) {
 	Scratch scratch;
 	var& g = *st;
-	log_info("reload '%s' shader", name);
-	var code = os_file_path_read_all(scratch, strf(scratch, "%s/%s.spv", st->shader_compiled_dir, name));
+	var code = os_file_read_all(scratch, path);
 	g.shd = gfx_make_shader(code);
 	for(var& pip : g.pipelines) {
 		pip.desc.shader = g.shd;
@@ -510,16 +509,15 @@ void shaders_compile() {
 	Scratch scratch;
 	var& g = *st;
 	String uber_path = strf(scratch, "%s/%s", g.shader_dir, S("uber.slang"));
-	u64 uber = os_file_path_mtime(uber_path);
-	u64 shared_header = os_file_path_mtime(strf(scratch, "%s/../src/shader_header.h", os_cur_directory()));
+	u64 uber = os_file_info(uber_path).modified;
+	u64 shared_header = os_file_info(strf(scratch, "%s/../src/shader_header.h", os_cur_directory())).modified;
 	struct TimeStamps {
 		u64 uber;
 		u64 shared_header;
 	};
 	String timestamps_path = strf(scratch, "%s/saved_time_stamps_for_shad", os_cur_directory());
 	// var timestamps = os_file_path_read_all(scratch, timestamps_path);
-	var timestamps = slice_cast<TimeStamps>(os_file_path_read_all(scratch, timestamps_path)).data;
-	#if 0
+	var timestamps = slice_cast<TimeStamps>(os_file_read_all(scratch, timestamps_path)).data;
 	b32 changed = false;
 	if(timestamps) {
 		if(uber != timestamps->uber || shared_header != timestamps->shared_header) {
@@ -530,25 +528,12 @@ void shaders_compile() {
 		.uber = uber,
 		.shared_header = shared_header,
 	};
-	os_file_path_write_all(timestamps_path, bytes_from(&ts));
+	os_file_write_all(timestamps_path, bytes_from(&ts));
 	if(changed) {
 		String args[] = {S("slangc"), uber_path, S("-target"), S("spirv"), S("-O0"), S("-g3"), S("-o"), strf(scratch, "%s/compiled/uber.spv", g.shader_dir)};
 		// String args[] = {S("slangc"), f.file_path, S("-target"), S("spirv"), S("-o"), f.compiled_file_path};
-		Pid pid = os_process_make(slice(args));
-		os_process_join(pid);
-	}
-	#endif
-}
-
-void shaders_compile_join() {
-	Scratch scratch;
-	var& g = *st;
-	Loop(i, g.shaders_compile.count) {
-		var s = g.shaders_compile[i];
-		os_process_join(s.pid);
-		String shader_file_path = strf(scratch, "%s/%s.slang", st->shader_dir, s.name);
-		String compiled_file_path = strf(scratch, "%s/%s.spv", st->shader_compiled_dir, s.name);
-		os_file_path_copy_mtime(shader_file_path, compiled_file_path);
+		OS_Pid pid = os_make_process(slice(args));
+		os_join_process(pid);
 	}
 }
 
@@ -761,11 +746,8 @@ void r_init() {
 	for(var& mesh : g.meshes) mesh = g.meshes[Mesh_Dummy];
 	for(var& tex : g.textures) tex = g.textures[Texture_Dummy];
 
-	ProfScope("Waiting for compiling shaders") {
-		shaders_compile_join();
-	}
 	ProfScope("load shaders") {
-		g.shd = gfx_make_shader(os_file_path_read_all(scratch, strf(scratch, "%s/%s.spv", st->shader_compiled_dir, S("uber"))));
+		g.shd = gfx_make_shader(os_file_read_all(scratch, strf(scratch, "%s/%s.spv", st->shader_compiled_dir, S("uber"))));
 		var make_pipeline = [](GFX_PipelineDesc desc) {
 			var& g = *st;
 			DefSet(desc.color, g.gfx.swapchain.format);
@@ -2723,7 +2705,7 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 			u32 chunk_length;
 			u32 chunk_type;
 		};
-		cursor = os_file_path_read_all(arena, path);
+		cursor = os_file_read_all(arena, path);
 
 		FileHeader* header = (FileHeader*)cursor.data;
 		NoOp(header);
@@ -2741,11 +2723,11 @@ GltfInfo2 load_gltf2(Allocator arena, String name, b32 is_glb) {
 		Assert(str_eq(String{(u8*)&bin_chunk->chunk_type, 3}, "BIN"));
 		cursor = slice_skip(cursor, sizeof(ChunkHeader));
 	} else {
-		json = os_file_path_read_all_str(scratch, path);
+		json = str_from_bytes((os_file_read_all(scratch, path)));
 	}
 
 	String bin_path = strf(scratch, "%s.bin", str_before_last(path, '.'));
-	Slice bin = is_glb ? cursor : os_file_path_read_all(arena, bin_path);
+	Slice bin = is_glb ? cursor : os_file_read_all(arena, bin_path);
 
 
 	GltfInfo2 res = {};
@@ -3413,76 +3395,6 @@ void camera_zoom_and_pan(Camera2& c, V2 screen_center, b32 linear) {
 	}
 }
 
-void watch_add(String watch_name, WatchOp op) {
-	var& g = *st;
-	OS_FileInfo props = os_file_path_properties(watch_name);
-	WatchFile file_watch = {
-		.path = watch_name,
-		.modified = props.modified,
-		.op = op,
-	};
-	array_push(g.watches, file_watch);
-}
-
-void watch_directory_add(String watch_name, WatchOp op, OS_WatchFlags flags) {
-	var& g = *st;
-	String dir_path = strf(st->arena, "%s", watch_name);
-	OS_Watch watch = os_watch_open(flags);
-	os_watch_attach(watch, dir_path);
-	WatchDirectory dir_watch = {
-		.path = dir_path,
-		.watch = watch,
-		.op = op,
-	};
-	array_push(g.watch_directories, dir_watch);
-}
-
-void watch_update() {
-	Scratch scratch;
-	var& g = *st;
-	for(var& watch : g.watches) {
-		var props = os_file_path_properties(watch.path);
-		if(props.modified > watch.modified) {
-			switch(watch.op) {
-				InvalidDefaultCase;
-				case WatchOp_NotifyHotreload: {
-					g.hotreload = true;
-				}break;
-				case WatchOp_ReloadUberShader: {
-					// String shader_filepath = strf(scratch, "%s/%s", g.shader_dir, S("uber.slang"));
-					// String shader_compiled_filepath = strf(scratch, "%s/%s", g.shader_compiled_dir, name);
-					// os_file_path_copy_mtime(shader_filepath, shader_compiled_filepath);
-					// reload_shader(shader_name);
-				}break;
-			}
-			watch.modified = props.modified;
-		}
-	}
-	for(var dir : g.watch_directories) {
-		var strs = os_watch_check(scratch, dir.watch);
-		Loop(i, strs.count) {
-			String name = strs[i];
-			switch(dir.op) {
-				InvalidDefaultCase;
-				case WatchOp_RecompileShader: {
-					String shader_filepath = strf(scratch, "%s/%s", g.shader_dir, name);
-					String shader_compiled_filepath = strf(scratch, "%s/%s%s", g.shader_compiled_dir, str_before_last(name, '.'), S(".spv"));
-					String args[] = {S("slangc"), shader_filepath, S("-target"), S("spirv"), S("-O0"), S("-g3"), S("-o"), shader_compiled_filepath};
-					os_process_make(slice(args));
-				}break;
-				case WatchOp_ReloadShader: {
-					String shader_name = str_before_last(name, '.');
-					String shader_name_slang = strf(scratch, "%s.slang", shader_name);
-					String shader_filepath = strf(scratch, "%s/%s", g.shader_dir, shader_name_slang);
-					String shader_compiled_filepath = strf(scratch, "%s/%s", g.shader_compiled_dir, name);
-					os_file_path_copy_mtime(shader_filepath, shader_compiled_filepath);
-					reload_shader(shader_name);
-				}break;
-			}
-		}
-	}
-}
-
 EntDesc default_thing_desc() {
 	EntDesc res = {
 		.scale = 1,
@@ -3802,14 +3714,20 @@ void init() {
 		if(str_eq(s, "compile_shaders")) {
 			u64 s = os_now_ns();
 			shaders_compile();
-			shaders_compile_join();
 			log_info("took: %fms", f64(os_now_ns()-s) / Million);
 			os_exit(0);
 		}
 	}
 
 	g.frame_arena = arena_make();
-	// shaders_compile();
+	
+	g.shared_header_path = strf(g.arena, "%s/../src/shared_header.h", os_cur_directory());
+	g.shared_header_modified = os_file_info(g.uber_path).modified;
+	g.uber_path = strf(g.arena, "%s/uber.slang", g.shader_dir);
+	g.uber_modified = os_file_info(g.uber_path).modified;
+	g.uber_bin_path = strf(g.arena, "%s/uber.spv", g.shader_compiled_dir);
+	g.uber_bin_modified = os_file_info(g.uber_bin_path).modified;
+
 	cpu_find_frequency();
 	ProfScope("init") {
 		os_gfx_init();
@@ -3818,35 +3736,32 @@ void init() {
 		r_init();
 		dev_init();
 		init_game();
-		watch_directory_add(g.shader_dir, WatchOp_RecompileShader);
-		watch_directory_add(g.shader_compiled_dir, WatchOp_ReloadShader);
 	}
 }
 
-extern "C" void update(void* ctx, String path) {
+extern "C" void update(void** ctx, String path) {
 	Scratch scratch;
-if(ctx == nil) {
+if(*ctx == nil) {
 		Arena arena = arena_make(.name = "common arena");
-		ctx = st = push_struct_zero(arena, GlobalState);
+		st = push_struct_zero(arena, GlobalState);
+		*ctx = st;
 		st->arena = arena;
 		u64 start = cpu_now();
 		init();
 		log_debug("init time: %fms", ms_from_tsc(cpu_now() - start));
 #if BUILD_HOTRELOAD
-		watch_add(path, WatchOp_NotifyHotreload);
-		watch_add(strf(st->arena, "%s/../src/shared_header.h", os_cur_directory()), WatchOp_ReloadUberShader);
+		st->bin_path = path;
+		st->bin_modified = os_file_info(path).modified;
 #endif
 	}
-	if(!st) {
-		st = (GlobalState*)ctx;
-		st->hotreload = false;
-	}
+	st = (GlobalState*)*ctx;
+	st->hotreload = false;
 
 	var& g = *st;
 	g.fps = 60;
 	u64 prev_ns = os_now_ns();
 	while(!os_window_should_close()) {
-		if(st->hotreload) goto hotreload;
+		if(g.hotreload) goto hotreload;
 		u64 target_fps = Billion / g.fps;
 		prof_begin_frame();
 		ProfScope("frame") {
@@ -3858,7 +3773,26 @@ if(ctx == nil) {
 			imgui_impl_new_frame();
 			update_game();
 			r_end();
-			watch_update();
+			
+			u64 bin_modified = os_file_info(g.bin_path).modified;
+			if(g.bin_modified != bin_modified) {
+				g.bin_modified = bin_modified;
+				g.hotreload = true;
+			}
+			u64 uber_modified = os_file_info(g.uber_path).modified;
+			if(g.uber_modified != uber_modified) {
+				g.uber_modified = uber_modified;
+				log_debug("compile '%s'", g.uber_path);
+				String args[] = {S("slangc"), g.uber_path, S("-target"), S("spirv"), S("-O0"), S("-g3"), S("-o"), g.uber_bin_path};
+				os_make_process(slice(args));
+			}
+			u64 uber_bin_modified = os_file_info(g.uber_bin_path).modified;
+			if(g.uber_bin_modified != uber_bin_modified) {
+				g.uber_bin_modified = uber_modified;
+				log_debug("reload '%s'", g.uber_bin_path);
+				os_file_copy_mtime(g.uber_bin_path, g.uber_path);
+				reload_shader(g.uber_bin_path);
+			}
 
 			u64 frame_duration = os_now_ns() - now_ns;
 			if(frame_duration < target_fps) {
@@ -4118,7 +4052,7 @@ void init_game() {
 		
 		{
 			// Bytes data = os_file_path_read_all(scratch, "/home/Mok/Blender/tmp/cube.bin");
-			Bytes data = os_file_path_read_all(scratch, "/home/Mok/dev/Engine/assets/models/tmp/Cube.001.bin");
+			Bytes data = os_file_read_all(scratch, "/home/Mok/dev/Engine/assets/models/tmp/Cube.001.bin");
 			// Bytes data = os_file_path_read_all(scratch, "/home/Mok/dev/Engine/assets/models/tmp/1_body.bin");
 			Header* h = (Header*)data.data;
 			struct Vertex2 {
@@ -4433,6 +4367,9 @@ void update_game() {
 	// draw_mesh({.mesh = Mesh_Cube, .flags = DrawFlag_Sky | DrawFlag_CubeMap});
 	draw_mesh({.mesh = Mesh_Cube, .tex = g.cur_cubemap.idx, .flags = DrawFlag_Sky | DrawFlag_CubeMap, .pip = PipState_Sky, .layer = Layer_Sky});
 }
+
+
+
 
 
 
