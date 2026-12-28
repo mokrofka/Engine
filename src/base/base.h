@@ -1,5 +1,8 @@
 #pragma once
 
+#define _GLIBCXX_INCLUDE_NEXT_C_HEADERS
+
+
 #if _WIN64
 	#define OS_WINDOWS 1
 #elif __linux__
@@ -2557,11 +2560,10 @@ struct OS_InputEvent {
 	u32 codepoint;
 };
 
-u8 os_key_to_character(Key key, OS_Modifiers modifiers);
+u8 os_char_from_key(Key key, OS_Modifiers modifiers);
 
 void os_gfx_init();
 
-// Window related ---------------------------
 void   os_pump_messages();
 b32    os_window_should_close();
 void   os_window_close();
@@ -2585,7 +2587,7 @@ void os_cursor_lock();
 void os_cursor_unlock();
 void os_mouse_set_pos(V2i pos); // works only when cursor is hidden
 
-// Input ---------------------------
+// Queries ---------------------------
 Slice<OS_InputEvent> os_get_input_events();
 u64* os_get_keys();
 OS_Modifiers os_key_modifiers();
@@ -2733,6 +2735,6 @@ forward_var ThreadPool thread_st;
 forward_var ProfState prof_st;
 forward_var thread_local TCTX tctx;
 
-
+#define DEG_PER_COUNT 0.022f
 
 

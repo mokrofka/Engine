@@ -7,7 +7,6 @@
 #include "../vendor/stb_image.h"
 #include "../vendor/stb_truetype.h"
 
-// make wayland backend work
 // obj mouse selection
 // that scene, lighting, cvar, console, double buffering, profiler, serialization
 // make infinite grid
@@ -18,7 +17,7 @@
 // tiled rendering?
 // debug camera
 // make superduper shaders
-// call syscall directly
+// make wayland backend work
 
 #define UnscopedEnum
 #include "shader_header.h"

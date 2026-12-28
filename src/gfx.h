@@ -1,6 +1,6 @@
 #pragma once
 #include "base/base.h"
-#include "vulkan/vulkan_core.h"
+#include <vulkan/vulkan_core.h>
 
 typedef VkShaderModule GFX_Shader;
 typedef VkPipeline GFX_Pipeline;

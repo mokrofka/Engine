@@ -7,8 +7,6 @@ _MutexScope::~_MutexScope() { os_mutex_unlock(mutex); }
 
 struct OS_State {
 	String binary_filepath;
-	String binary_directory;
-	String binary_name;
 	u64 mem_commited;
 	u64 mem_address_space_reserve;
 	Array<String, 20> args;

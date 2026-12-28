@@ -4242,8 +4242,9 @@ void update_game() {
 		}
 		if(g.cam.fps) {
 			f32 rot_speed = 10;
-			g.cam.pitch -= os_mouse_dt().y * time_dt * rot_speed;
-			g.cam.yaw -= os_mouse_dt().x * time_dt * rot_speed;
+			V2 mouse_dt = os_mouse_dt() * DEG_PER_COUNT * 10;
+			g.cam.pitch -= mouse_dt.y * time_dt * rot_speed;
+			g.cam.yaw -= mouse_dt.x * time_dt * rot_speed;
 		}
 		f32 speed = 1;
 		V3 mov = {};

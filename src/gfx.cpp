@@ -56,6 +56,7 @@ const GFX_SyncInfo vk_sync_table[GFX_Sync_COUNT] {
 
 #elif OS_LINUX
 	#if BUILD_X11
+#if 0
 		typedef u32 xcb_window_t;
 		typedef struct xcb_connection_t xcb_connection_t;
 		typedef u32 xcb_visualid_t;
@@ -78,6 +79,56 @@ const GFX_SyncInfo vk_sync_table[GFX_Sync_COUNT] {
 			log_info("Vulkan XCB surface created");
 		}
 		#define VK_SURFACE_NAME VK_KHR_XCB_SURFACE_EXTENSION_NAME
+#endif
+
+#if 1
+#include <X11/Xlib.h>
+#include "vulkan/vulkan_xlib.h"
+
+void vk_create_surface() {
+	ProfFunc;
+	var& g = st->gfx;
+
+	struct {
+		Display* display;
+		Window window;
+	} vk_surface;
+
+	os_get_gfx_handlers(&vk_surface);
+
+	VkXlibSurfaceCreateInfoKHR surfaceInfo = {
+		.sType = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR,
+		.dpy = vk_surface.display,
+		.window = vk_surface.window,
+	};
+
+	PFN_vkCreateXlibSurfaceKHR vkCreateXlibSurfaceKHR = (PFN_vkCreateXlibSurfaceKHR)g.GetInstanceProcAddr( g.instance, "vkCreateXlibSurfaceKHR");
+	vk_check(vkCreateXlibSurfaceKHR( g.instance, &surfaceInfo, g.allocator, &g.surface));
+	log_info("Vulkan Xlib surface created");
+}
+		#define VK_SURFACE_NAME VK_KHR_XLIB_SURFACE_EXTENSION_NAME
+#endif
+		
+#if 0
+		#include <vulkan/vulkan_wayland.h>
+		void vk_create_surface() {
+			var& g = st->gfx;
+			struct VK_Surface{
+				struct wl_display* wl_display;
+				struct wl_surface* wl_surface;
+			} vk_surface;
+			os_get_gfx_handlers(&vk_surface);
+			VkWaylandSurfaceCreateInfoKHR surfaceInfo = {
+				.sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR,
+				.display = vk_surface.wl_display,
+				.surface = vk_surface.wl_surface,
+			};
+			PFN_vkCreateWaylandSurfaceKHR vkCreateWaylandSurfaceKHR = (PFN_vkCreateWaylandSurfaceKHR)g.GetInstanceProcAddr(g.instance, "vkCreateWaylandSurfaceKHR");
+			vk_check(vkCreateWaylandSurfaceKHR(g.instance, &surfaceInfo, g.allocator, &g.surface));
+			log_info("Vulkan wayland surface created");
+		}
+		#define VK_SURFACE_NAME VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME
+#endif
 
 	#else
 		#include <vulkan/vulkan_wayland.h>
@@ -563,9 +614,8 @@ void vk_init_instance() {
 	};
 	var required_validation_layer_names = array_make<const char*>(scratch);
 	var required_extensions = array_make<const char*>(scratch);
-	const char* VK1_SURFACE_NAME = "VK_KHR_xcb_surface";
 	array_push(required_extensions, VK_KHR_SURFACE_EXTENSION_NAME);
-	array_push(required_extensions, VK1_SURFACE_NAME);
+	array_push(required_extensions, VK_SURFACE_NAME);
 
 #if BUILD_DEBUG
 	array_push(required_validation_layer_names, "VK_LAYER_KHRONOS_validation");
@@ -1573,7 +1623,7 @@ void gfx_cmd_reset_query(GFX_Cmd cmd, GFX_Query query, Rng1u range) { st->gfx.Cm
 
 void gfx_recreate_swapchain() {
 	var& g = st->gfx;
-	if(g.swapchain.h_old) {
+	if(g.swapchain.h) {
 		g.swapchain.h_old = g.swapchain.h;
 		ArrayCopy(g.swapchain.old_view, g.swapchain.views);
 	}

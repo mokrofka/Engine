@@ -2,6 +2,7 @@
 #define NO_OPTIMIZE_BEGIN _Pragma("clang optimize off")
 #define NO_OPTIMIZE_END _Pragma("clang optimize on")
 
+
 NO_OPTIMIZE_BEGIN
 
 #define STB_IMAGE_IMPLEMENTATION

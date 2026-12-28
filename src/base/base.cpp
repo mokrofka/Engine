@@ -1,11 +1,12 @@
+// #include "os_gfx_linux_wayland2.cpp"
 #include "base.h"
 #if OS_LINUX
-	#include "os_core_linux.cpp"
 	#if BUILD_X11
-		#include "os_gfx_linux_x11.cpp"
+		#include "os_gfx_linux_xlib.cpp"
 	#else
-		// #include "os_gfx_linux_wayland.cpp"
+		#include "os_gfx_linux_wayland.cpp"
 	#endif
+	#include "os_core_linux.cpp"
 #else
 	#include "os_core_win32.cpp"
 #endif
@@ -3656,7 +3657,7 @@ String strfv(Allocator arena, String fmt, VaList args) {
 		return {buf, n};
 	}
 #endif
-	u8 stack[KB];
+	u8 stack[4096];
 	VaList tmp;
 	va_copy(tmp, args); 
 	u32 n = str_fmt(stack, sizeof(stack), fmt, tmp);
@@ -3816,6 +3817,36 @@ void sort_radix64(Slice<SortEntry64> arr) {
 		swap(src, dst);
 	}
 	if(src != arr.data) mem_copy(arr.data, src, n * sizeof(*src));
+}
+
+u8 os_char_from_key(Key key, OS_Modifiers modifiers) {
+	b32 shift = modifiers & OS_Modifier_Shift;
+	#define LETTER(K, c)           case Key_##K: return shift ? (c - 'a' + 'A') : c;
+	#define PAIR(K, normal, shift_) case Key_##K: return shift ? shift_ : normal;
+	switch(key) {
+		default: return 0;
+		PAIR(Space, ' ', ' ')
+		PAIR(0, '0', ')') PAIR(1, '1', '!') PAIR(2, '2', '@') PAIR(3, '3', '#') PAIR(4, '4', '$')
+		PAIR(5, '5', '%') PAIR(6, '6', '^') PAIR(7, '7', '&') PAIR(8, '8', '*') PAIR(9, '9', '(')
+		LETTER(A, 'a') LETTER(B, 'b') LETTER(C, 'c') LETTER(D, 'd') LETTER(E, 'e') LETTER(F, 'f')
+		LETTER(G, 'g') LETTER(H, 'h') LETTER(I, 'i') LETTER(J, 'j') LETTER(K, 'k') LETTER(L, 'l')
+		LETTER(M, 'm') LETTER(N, 'n') LETTER(O, 'o') LETTER(P, 'p') LETTER(Q, 'q') LETTER(R, 'r')
+		LETTER(S, 's') LETTER(T, 't') LETTER(U, 'u') LETTER(V, 'v') LETTER(W, 'w') LETTER(X, 'x')
+		LETTER(Y, 'y') LETTER(Z, 'z')
+		PAIR(Semicolon,  ';',  ':')
+		PAIR(Apostrophe, '\'', '"')
+		PAIR(Comma,      ',',  '<')
+		PAIR(Dot,        '.',  '>')
+		PAIR(Equal,      '=',  '+')
+		PAIR(Minus,      '-',  '_')
+		PAIR(Grave,      '`',  '~')
+		PAIR(LBracket,   '[',  '{')
+		PAIR(RBracket,   ']',  '}')
+		PAIR(Slash,      '/',  '?')
+		PAIR(Backslash,  '\\', '|')
+	}
+	#undef LETTER
+	#undef PAIR
 }
 
 void prof_begin_block(String label) {

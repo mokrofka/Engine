@@ -9,7 +9,6 @@ i32 main(i32 count, char** args, char** env) {
 	tctx_init();
 	os_init(Slice{args, u64(count)}, env);
 	Scratch scratch;
-	// void (*com)(void*, String);
 	typeof(update)* com;
 	String path = {};
 	OS_Lib lib = {};
@@ -29,8 +28,6 @@ i32 main(i32 count, char** args, char** env) {
 		Assign(com, os_lib_get_proc(lib, "update"));
 	}
 }
-
-
 
 
 
